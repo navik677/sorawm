@@ -1,0 +1,10 @@
+# WLCS tests sora is not expected to pass yet (one test name per line).
+# Comments and blank lines are ignored. Keep sorted for easy diffing.
+#
+# Categories (see crates/sora-wlcs/src/lib.rs):
+# - input injection is a no-op in the integration module (pointer/touch),
+#   so every test asserting pointer/touch/keyboard-driven behaviour fails;
+# - absolute window positioning is a no-op (sora tiles), so popup
+#   placement tests fail;
+# - protocols sora does not serve are skipped via the descriptor, not
+#   listed here.

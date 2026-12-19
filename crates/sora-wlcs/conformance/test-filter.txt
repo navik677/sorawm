@@ -1,0 +1,2 @@
+# gtest filter for the conformance run (first non-comment line is used).
+# Empty = run everything.
