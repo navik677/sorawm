@@ -47,6 +47,8 @@ pub struct WindowEntry {
     /// Last tile rect assigned by the layout.
     pub rect: Rectangle<i32, Logical>,
     pub workspace: usize,
+    /// True when the window bypasses the tiling layout.
+    pub floating: bool,
     pub dirty: bool,
 }
 
@@ -67,6 +69,10 @@ pub struct Sora {
     pub layouts: Vec<Layout>,
     /// Index of the workspace currently displayed.
     pub active_workspace: usize,
+    /// Focused window of the active workspace (source of truth for keybinds).
+    pub focused: Option<WindowId>,
+    /// Last focused window per workspace, for restore on switch.
+    pub workspace_focus: Vec<Option<WindowId>>,
     /// Counter handing out stable window ids.
     pub next_window_id: WindowId,
     /// Set when tile geometry must be recomputed and re-sent to clients.
@@ -108,6 +114,9 @@ impl Sora {
                         layout.remove(id);
                     }
                 }
+            }
+            if !self.focused.is_some_and(|id| live.contains(&id)) {
+                self.focused = None;
             }
             self.layout_dirty = true;
             for entry in &mut self.windows {
@@ -163,10 +172,12 @@ impl Sora {
             loc: entry.loc,
             rect,
             workspace,
+            floating: entry.floating,
             dirty: true,
         });
         // Raising exposes pixels that belonged to the window underneath.
         self.full_damage = true;
+        self.focused = Some(id);
         self.layouts[workspace].set_focus(id);
         let keyboard = self.keyboard.clone();
         let surface = self
@@ -184,23 +195,33 @@ impl Sora {
         }
     }
 
-    /// Id of the focused window on the active workspace, if any.
+    /// Id of the focused window, if it lives on the active workspace.
     pub fn focused_window(&self) -> Option<WindowId> {
-        self.layouts[self.active_workspace].focus()
+        let id = self.focused?;
+        self.windows
+            .iter()
+            .any(|entry| entry.id == id && entry.workspace == self.active_workspace)
+            .then_some(id)
     }
 
-    /// Moves focus to the next/previous window of the active workspace.
+    /// Moves focus to the next/previous window of the active workspace,
+    /// cycling through all of them in z-order (tiled and floating).
     pub fn cycle_focus(&mut self, delta: i32, serial: Serial) {
-        let Some(id) = self.layouts[self.active_workspace].cycle_focus(delta) else {
+        let order = self.active_indices();
+        if order.is_empty() {
             return;
-        };
-        if let Some(index) = self
-            .windows
-            .iter()
-            .position(|entry| entry.id == id && entry.workspace == self.active_workspace)
-        {
-            self.focus_window(index, serial);
         }
+        let current = self
+            .focused
+            .and_then(|id| order.iter().position(|index| self.windows[*index].id == id));
+        let len = order.len() as i32;
+        let idx = match current {
+            Some(pos) => (pos as i32 + delta).rem_euclid(len) as usize,
+            None if delta > 0 => 0,
+            None => (len - 1) as usize,
+        };
+        let index = order[idx];
+        self.focus_window(index, serial);
     }
 
     /// Switches the displayed workspace and refocuses its windows.
@@ -208,23 +229,68 @@ impl Sora {
         if index >= self.layouts.len() || index == self.active_workspace {
             return;
         }
+        // Remember the focus of the workspace we leave.
+        if let Some(id) = self.focused_window() {
+            self.workspace_focus[self.active_workspace] = Some(id);
+        }
         self.active_workspace = index;
         self.layout_dirty = true;
         self.full_damage = true;
-        // Focus the last focused window of the target workspace, if any.
-        let focus = self.layouts[index].focus();
+        // Restore the last focused window of the target workspace, if alive.
+        let focus = self.workspace_focus[index];
         if let Some(id) = focus
-            && let Some(idx) = self
+            && self
                 .windows
                 .iter()
-                .position(|entry| entry.id == id && entry.workspace == index)
+                .any(|entry| entry.id == id && entry.workspace == index)
         {
+            self.focused = Some(id);
+            let idx = self
+                .windows
+                .iter()
+                .position(|entry| entry.id == id)
+                .expect("checked above");
             self.focus_window(idx, serial);
             return;
         }
         // No focus there: drop keyboard focus entirely.
+        self.focused = None;
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, None, serial);
+    }
+
+    /// Toggles the focused window between tiled and floating.
+    ///
+    /// Floating windows leave the dwindle tree, get a centered default
+    /// rect and a fresh configure; toggling back re-inserts them into the
+    /// layout and re-tiles the workspace.
+    pub fn toggle_floating(&mut self, area: Rectangle<i32, Logical>) {
+        let Some(id) = self.focused_window() else {
+            return;
+        };
+        let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
+            return;
+        };
+        if entry.floating {
+            let focus = self.layouts[entry.workspace].focus();
+            self.layouts[entry.workspace].insert(id, focus, Orientation::Horizontal);
+            entry.floating = false;
+        } else {
+            self.layouts[entry.workspace].remove(id);
+            entry.floating = true;
+            let size = Size::from(((800).min(area.size.w), (600).min(area.size.h)));
+            entry.loc = Point::from(((area.size.w - size.w) / 2, (area.size.h - size.h) / 2));
+            entry.rect = Rectangle::new(entry.loc, size);
+            if let Some(toplevel) = entry.window.toplevel() {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                });
+                toplevel.send_configure();
+            }
+        }
+        entry.dirty = true;
+        self.layout_dirty = true;
+        self.full_damage = true;
     }
 
     /// Moves the focused window of the active workspace to `index`.
@@ -347,6 +413,7 @@ impl XdgShellHandler for Sora {
             loc: Point::from((0, 0)),
             rect: Rectangle::from_size(Size::from((0, 0))),
             workspace,
+            floating: false,
             dirty: true,
         });
         let focus = self.layouts[workspace].focus();

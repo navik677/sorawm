@@ -35,7 +35,7 @@ use smithay::{
         wayland_server::{Client, Display, ListeningSocket},
         winit::platform::pump_events::PumpStatus,
     },
-    utils::{Physical, Point, Rectangle, Scale, Size, Transform},
+    utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{
         compositor::CompositorState, output::OutputManagerState, seat::WaylandFocus,
         selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState,
@@ -55,6 +55,7 @@ const KEY_SUPER_R: u32 = 126;
 const KEY_SHIFT_L: u32 = 42;
 const KEY_SHIFT_R: u32 = 54;
 const KEY_Q: u32 = 16;
+const KEY_V: u32 = 25;
 const KEY_1: u32 = 2;
 const KEY_9: u32 = 10;
 const KEY_H: u32 = 35;
@@ -63,10 +64,14 @@ const KEY_K: u32 = 37;
 const KEY_L: u32 = 38;
 
 /// Handles a key pressed while Super is held. Returns true if consumed.
-fn handle_keybind(state: &mut Sora, code: u32) -> bool {
+fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) -> bool {
     match code {
         KEY_Q => {
             state.close_focused();
+            true
+        }
+        KEY_V => {
+            state.toggle_floating(area);
             true
         }
         KEY_1..=KEY_9 => {
@@ -121,6 +126,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         windows: Vec::new(),
         layouts: (0..NUM_WORKSPACES).map(|_| Layout::new()).collect(),
         active_workspace: 0,
+        focused: None,
+        workspace_focus: vec![None; NUM_WORKSPACES],
         next_window_id: 0,
         layout_dirty: true,
         super_held: false,
@@ -229,9 +236,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => {}
                 }
                 let is_super = code == KEY_SUPER_L || code == KEY_SUPER_R;
-                if pressed && state.super_held && !is_super && handle_keybind(&mut state, code) {
-                    // Consumed by the compositor: never reaches clients.
-                    return;
+                if pressed && state.super_held && !is_super {
+                    let factor = backend.scale_factor();
+                    let size = backend.window_size();
+                    let area = Rectangle::from_size(Size::from((
+                        (size.w as f64 / factor).round() as i32,
+                        (size.h as f64 / factor).round() as i32,
+                    )));
+                    if handle_keybind(&mut state, code, area) {
+                        // Consumed by the compositor: never reaches clients.
+                        return;
+                    }
                 }
                 let serial = state.next_serial();
                 let time = event.time() as u32;
