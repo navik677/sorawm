@@ -49,6 +49,12 @@ file map. The roadmap (milestones M0–M6) lives in
   tree, gets a centered 800x600 rect + configure; toggling back re-inserts
   and re-tiles. Focus moved to `Sora.focused` (single source of truth) with
   per-workspace focus memory, so floating windows stay keyboard-reachable.
+- M3 step 1 — config (TOML via toml_edit): `~/.config/sora/config.toml`
+  with `[general] workspaces` and `[[bind]]` table (keys/key/action/arg);
+  defaults mirror the classic Hyprland-like keymap; unknown keys/actions
+  dropped with a warning; hot-reload by polling file mtime each frame;
+  2 unit tests. NOTE: fixed KEY_V — linux keycode 47, the old constant 25
+  was KEY_P. Start-up config file created with a commented sample.
 - ROOT CAUSE of the "partial rendering" artifact found and fixed: the loop
   cleared the ENTIRE frame every frame but passed the (partial) frame damage
   to `draw_render_elements`, which clips element drawing to it. Any window

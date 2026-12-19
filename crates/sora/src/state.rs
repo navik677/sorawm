@@ -77,10 +77,12 @@ pub struct Sora {
     pub next_window_id: WindowId,
     /// Set when tile geometry must be recomputed and re-sent to clients.
     pub layout_dirty: bool,
-    /// Whether the Super modifier is currently held.
-    pub super_held: bool,
-    /// Whether Shift is currently held.
-    pub shift_held: bool,
+    /// Bitmask of held modifiers (see `config::MOD_*`).
+    pub held_mods: u8,
+    /// Active user configuration (keybinds, workspace count).
+    pub config: crate::config::Config,
+    /// Set by the `exit` action; the main loop quits on it.
+    pub should_exit: bool,
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,

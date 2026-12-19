@@ -1,0 +1,312 @@
+//! User configuration (TOML) and its defaults.
+//!
+//! Example `~/.config/sora/config.toml`:
+//!
+//! ```toml
+//! [general]
+//! workspaces = 4
+//!
+//! [[bind]]
+//! keys = "super"
+//! key = "q"
+//! action = "close"
+//!
+//! [[bind]]
+//! keys = "super shift"
+//! key = "1"
+//! action = "movetoworkspace"
+//! arg = 1
+//! ```
+
+use std::path::Path;
+
+/// Key modifiers recognized in `keys`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modifier {
+    Super,
+    Shift,
+    Ctrl,
+    Alt,
+}
+
+pub const MOD_SUPER: u8 = 1 << 0;
+pub const MOD_SHIFT: u8 = 1 << 1;
+pub const MOD_CTRL: u8 = 1 << 2;
+pub const MOD_ALT: u8 = 1 << 3;
+
+impl Modifier {
+    /// Bitmask used to compare against the currently held modifiers.
+    pub fn mask(self) -> u8 {
+        match self {
+            Modifier::Super => MOD_SUPER,
+            Modifier::Shift => MOD_SHIFT,
+            Modifier::Ctrl => MOD_CTRL,
+            Modifier::Alt => MOD_ALT,
+        }
+    }
+}
+
+/// Bitmask of a modifier list.
+pub fn mods_mask(mods: &[Modifier]) -> u8 {
+    mods.iter().fold(0, |acc, m| acc | m.mask())
+}
+
+/// Actions a bind can trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Close,
+    Workspace(usize),
+    MoveToWorkspace(usize),
+    FocusNext,
+    FocusPrev,
+    ToggleFloating,
+    Exit,
+}
+
+/// A single key binding.
+#[derive(Debug, Clone)]
+pub struct Bind {
+    pub mods: Vec<Modifier>,
+    pub key: u32,
+    pub action: Action,
+}
+
+/// Parsed configuration.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub workspaces: usize,
+    pub binds: Vec<Bind>,
+}
+
+// Linux input keycodes (input-event-codes.h) for the keys we map by name.
+const KEY_MAP: &[(&str, u32)] = &[
+    ("q", 16),
+    ("w", 17),
+    ("e", 18),
+    ("r", 19),
+    ("t", 20),
+    ("y", 21),
+    ("u", 22),
+    ("i", 23),
+    ("o", 24),
+    ("p", 25),
+    ("a", 30),
+    ("s", 31),
+    ("d", 32),
+    ("f", 33),
+    ("g", 34),
+    ("h", 35),
+    ("j", 36),
+    ("k", 37),
+    ("l", 38),
+    ("z", 44),
+    ("x", 45),
+    ("c", 46),
+    ("v", 47),
+    ("b", 48),
+    ("n", 49),
+    ("m", 50),
+    ("1", 2),
+    ("2", 3),
+    ("3", 4),
+    ("4", 5),
+    ("5", 6),
+    ("6", 7),
+    ("7", 8),
+    ("8", 9),
+    ("9", 10),
+];
+
+fn key_code(name: &str) -> Option<u32> {
+    KEY_MAP
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, code)| *code)
+}
+
+fn modifier(name: &str) -> Option<Modifier> {
+    match name {
+        "super" => Some(Modifier::Super),
+        "shift" => Some(Modifier::Shift),
+        "ctrl" | "control" => Some(Modifier::Ctrl),
+        "alt" => Some(Modifier::Alt),
+        _ => None,
+    }
+}
+
+/// The binding table shipped when the user config is absent or incomplete.
+pub fn default_binds() -> Vec<Bind> {
+    let mut binds = Vec::new();
+    let mut push = |keys: &str, key: &str, action: Action| {
+        let mods = keys
+            .split_whitespace()
+            .filter_map(modifier)
+            .collect::<Vec<_>>();
+        if let Some(code) = key_code(key) {
+            binds.push(Bind {
+                mods,
+                key: code,
+                action,
+            });
+        }
+    };
+    push("super", "q", Action::Close);
+    push("super", "v", Action::ToggleFloating);
+    push("super shift", "q", Action::Exit);
+    for (index, digit) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        .into_iter()
+        .enumerate()
+    {
+        push("super", digit, Action::Workspace(index));
+        push("super shift", digit, Action::MoveToWorkspace(index));
+    }
+    push("super", "h", Action::FocusPrev);
+    push("super", "j", Action::FocusPrev);
+    push("super", "k", Action::FocusNext);
+    push("super", "l", Action::FocusNext);
+    binds
+}
+
+/// Defaults with no binds overridden.
+pub fn default_config() -> Config {
+    Config {
+        workspaces: 4,
+        binds: default_binds(),
+    }
+}
+
+/// Parses a TOML config file. Unknown keys are ignored, unknown binds are
+/// dropped with a warning so a typo cannot brick the keymap.
+pub fn load(path: &Path) -> Result<Config, String> {
+    let text = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
+    let doc = text
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|err| format!("parse error: {err}"))?;
+
+    let mut config = default_config();
+
+    if let Some(general) = doc.get("general").and_then(|g| g.as_table())
+        && let Some(workspaces) = general.get("workspaces").and_then(|w| w.as_integer())
+        && workspaces > 0
+    {
+        config.workspaces = workspaces as usize;
+    }
+
+    if let Some(items) = doc.get("bind").and_then(|b| b.as_array_of_tables()) {
+        let mut binds = Vec::new();
+        for table in items.iter() {
+            let keys = table
+                .get("keys")
+                .and_then(|k| k.as_str())
+                .unwrap_or("super");
+            let key_name = table.get("key").and_then(|k| k.as_str()).unwrap_or("");
+            let action = table.get("action").and_then(|a| a.as_str()).unwrap_or("");
+            let arg = table.get("arg").and_then(|a| a.as_integer()).unwrap_or(0);
+
+            let mods: Vec<Modifier> = keys.split_whitespace().filter_map(modifier).collect();
+            let Some(code) = key_code(key_name) else {
+                tracing::warn!(key = key_name, "config: unknown key name");
+                continue;
+            };
+            let action = match action {
+                "close" => Action::Close,
+                "togglefloating" => Action::ToggleFloating,
+                "exit" => Action::Exit,
+                "focusnext" => Action::FocusNext,
+                "focusprev" => Action::FocusPrev,
+                "workspace" => Action::Workspace(arg.max(0) as usize),
+                "movetoworkspace" => Action::MoveToWorkspace(arg.max(0) as usize),
+                _ => {
+                    tracing::warn!(action, "config: unknown action");
+                    continue;
+                }
+            };
+            binds.push(Bind {
+                mods,
+                key: code,
+                action,
+            });
+        }
+        config.binds = binds;
+    }
+
+    Ok(config)
+}
+
+/// Loads the config from `path`, falling back to defaults when missing.
+pub fn load_or_default(path: &Path) -> Config {
+    match load(path) {
+        Ok(config) => config,
+        Err(err) => {
+            tracing::warn!(error = %err, "config: load failed, using defaults");
+            default_config()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_cover_the_classic_keymap() {
+        let config = default_config();
+        assert_eq!(config.workspaces, 4);
+        // super+q closes, super+v toggles floating, super+shift+q exits.
+        assert!(config.binds.iter().any(|b| b.key == key_code("q").unwrap()
+            && b.mods == [Modifier::Super]
+            && b.action == Action::Close));
+        assert!(
+            config
+                .binds
+                .iter()
+                .any(|b| b.key == key_code("v").unwrap() && b.action == Action::ToggleFloating)
+        );
+        assert!(config.binds.iter().any(|b| b.key == key_code("q").unwrap()
+            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.action == Action::Exit));
+    }
+
+    #[test]
+    fn parses_custom_binds_and_workspaces() {
+        let toml = r#"
+            [general]
+            workspaces = 6
+
+            [[bind]]
+            keys = "super ctrl"
+            key = "space" # unknown key name: dropped
+
+            [[bind]]
+            keys = "super"
+            key = "d"
+            action = "focusnext"
+
+            [[bind]]
+            keys = "super shift"
+            key = "2"
+            action = "movetoworkspace"
+            arg = 1
+        "#;
+        let path = std::env::temp_dir().join("sora-config-test.toml");
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.workspaces, 6);
+        // Unknown key name is dropped, so exactly two binds survive.
+        assert_eq!(config.binds.len(), 2);
+        assert!(
+            config
+                .binds
+                .iter()
+                .any(|b| b.action == Action::FocusNext && b.mods == [Modifier::Super])
+        );
+        assert!(
+            config
+                .binds
+                .iter()
+                .any(|b| b.action == Action::MoveToWorkspace(1)
+                    && b.mods == [Modifier::Super, Modifier::Shift])
+        );
+    }
+}

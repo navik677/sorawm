@@ -3,6 +3,7 @@
 //! M1: nested (winit) backend with xdg-toplevel rendering, damage tracking,
 //! pointer/keyboard input routing and click-to-focus. Tiling arrives in M2.
 
+mod config;
 mod layout;
 mod state;
 
@@ -45,57 +46,63 @@ use state::{ClientState, Sora};
 
 const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.12, 1.0);
 
-/// Number of workspaces created at startup.
-const NUM_WORKSPACES: usize = 4;
-
-// Linux input keycodes (input-event-codes.h). Compositor-internal binds only;
-// a config-driven keymap arrives in M3.
+// Linux input keycodes (input-event-codes.h) for modifier tracking.
+// Binds themselves live in the config (see `config.rs`).
 const KEY_SUPER_L: u32 = 125;
 const KEY_SUPER_R: u32 = 126;
 const KEY_SHIFT_L: u32 = 42;
 const KEY_SHIFT_R: u32 = 54;
-const KEY_Q: u32 = 16;
-const KEY_V: u32 = 25;
-const KEY_1: u32 = 2;
-const KEY_9: u32 = 10;
-const KEY_H: u32 = 35;
-const KEY_J: u32 = 36;
-const KEY_K: u32 = 37;
-const KEY_L: u32 = 38;
+const KEY_CTRL_L: u32 = 29;
+const KEY_CTRL_R: u32 = 97;
+const KEY_ALT_L: u32 = 56;
+const KEY_ALT_R: u32 = 100;
 
-/// Handles a key pressed while Super is held. Returns true if consumed.
+/// Default config path (`$XDG_CONFIG_HOME/sora/config.toml`).
+fn config_path() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()))
+                .join(".config")
+        });
+    base.join("sora").join("config.toml")
+}
+
+/// Last-modified time of a file, for config hot-reload polling.
+fn mtime_of(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+/// Handles a key press against the config keymap. Returns true if consumed.
 fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) -> bool {
-    match code {
-        KEY_Q => {
-            state.close_focused();
-            true
+    let Some(bind) = state
+        .config
+        .binds
+        .iter()
+        .find(|bind| bind.key == code && config::mods_mask(&bind.mods) == state.held_mods)
+    else {
+        return false;
+    };
+    match bind.action.clone() {
+        config::Action::Close => state.close_focused(),
+        config::Action::ToggleFloating => state.toggle_floating(area),
+        config::Action::Exit => state.should_exit = true,
+        config::Action::Workspace(index) => {
+            let serial = state.next_serial();
+            state.switch_workspace(index, serial);
         }
-        KEY_V => {
-            state.toggle_floating(area);
-            true
-        }
-        KEY_1..=KEY_9 => {
-            let index = (code - KEY_1) as usize;
-            if state.shift_held {
-                state.move_focused_to_workspace(index);
+        config::Action::MoveToWorkspace(index) => state.move_focused_to_workspace(index),
+        config::Action::FocusNext | config::Action::FocusPrev => {
+            let delta = if bind.action == config::Action::FocusNext {
+                1
             } else {
-                let serial = state.next_serial();
-                state.switch_workspace(index, serial);
-            }
-            true
-        }
-        KEY_H | KEY_J => {
+                -1
+            };
             let serial = state.next_serial();
-            state.cycle_focus(-1, serial);
-            true
+            state.cycle_focus(delta, serial);
         }
-        KEY_K | KEY_L => {
-            let serial = state.next_serial();
-            state.cycle_focus(1, serial);
-            true
-        }
-        _ => false,
     }
+    true
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -115,6 +122,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let keyboard = seat.add_keyboard(Default::default(), 200, 200)?;
     let pointer = seat.add_pointer();
 
+    let config_path = config_path();
+    let config = config::load_or_default(&config_path);
+    let workspaces = config.workspaces;
+    let mut config_mtime = mtime_of(&config_path);
+    tracing::info!(
+        path = %config_path.display(),
+        workspaces,
+        binds = config.binds.len(),
+        "config loaded"
+    );
+
     let mut state = Sora {
         compositor_state: CompositorState::new::<Sora>(&dh),
         xdg_shell_state: XdgShellState::new::<Sora>(&dh),
@@ -124,14 +142,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         seat,
         keyboard,
         windows: Vec::new(),
-        layouts: (0..NUM_WORKSPACES).map(|_| Layout::new()).collect(),
+        layouts: (0..workspaces).map(|_| Layout::new()).collect(),
         active_workspace: 0,
         focused: None,
-        workspace_focus: vec![None; NUM_WORKSPACES],
+        workspace_focus: vec![None; workspaces],
         next_window_id: 0,
         layout_dirty: true,
-        super_held: false,
-        shift_held: false,
+        held_mods: 0,
+        config,
+        should_exit: false,
         popup_manager: PopupManager::default(),
         pointer_pos: Point::from((0.0, 0.0)),
         full_damage: true,
@@ -230,13 +249,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let keycode = event.key_code();
                 let code: u32 = keycode.raw();
                 let pressed = event.state() == KeyState::Pressed;
-                match code {
-                    KEY_SUPER_L | KEY_SUPER_R => state.super_held = pressed,
-                    KEY_SHIFT_L | KEY_SHIFT_R => state.shift_held = pressed,
-                    _ => {}
-                }
-                let is_super = code == KEY_SUPER_L || code == KEY_SUPER_R;
-                if pressed && state.super_held && !is_super {
+                let mod_bit = match code {
+                    KEY_SUPER_L | KEY_SUPER_R => config::MOD_SUPER,
+                    KEY_SHIFT_L | KEY_SHIFT_R => config::MOD_SHIFT,
+                    KEY_CTRL_L | KEY_CTRL_R => config::MOD_CTRL,
+                    KEY_ALT_L | KEY_ALT_R => config::MOD_ALT,
+                    _ => 0,
+                };
+                if mod_bit != 0 {
+                    if pressed {
+                        state.held_mods |= mod_bit;
+                    } else {
+                        state.held_mods &= !mod_bit;
+                    }
+                } else if pressed && state.held_mods != 0 {
                     let factor = backend.scale_factor();
                     let size = backend.window_size();
                     let area = Rectangle::from_size(Size::from((
@@ -268,6 +294,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 tracing::info!("window closed, shutting down");
                 return Ok(());
             }
+        }
+
+        if state.should_exit {
+            tracing::info!("exit requested via IPC or bind");
+            return Ok(());
+        }
+
+        // Hot-reload: poll the config file for changes (cheap stat per frame).
+        let mtime = mtime_of(&config_path);
+        if mtime != config_mtime {
+            config_mtime = mtime;
+            state.config = config::load_or_default(&config_path);
+            tracing::info!("config reloaded");
         }
 
         let scale = Scale::from(backend.scale_factor());
