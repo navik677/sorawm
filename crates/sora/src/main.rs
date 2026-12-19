@@ -661,6 +661,12 @@ fn accept_and_dispatch(
         clients.push(client);
     }
     display.dispatch_clients(state)?;
+    // Prune dead windows right after dispatch and before the flush: a
+    // window destroyed by the client in this batch gets its foreign-toplevel
+    // `closed` event queued in the same flush as any wl_display.sync the
+    // client sent afterwards, so roundtrip-based clients observe it
+    // deterministically (test: wlcs detects_toplevel_closed).
+    state.prune_dead();
     display.flush_clients()?;
     Ok(())
 }
