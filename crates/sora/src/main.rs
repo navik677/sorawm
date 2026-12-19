@@ -3,6 +3,7 @@
 //! M1: nested (winit) backend with xdg-toplevel rendering, damage tracking,
 //! pointer/keyboard input routing and click-to-focus. Tiling arrives in M2.
 
+mod layout;
 mod state;
 
 use std::{sync::Arc, time::Instant};

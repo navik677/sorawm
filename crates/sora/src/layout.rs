@@ -1,0 +1,421 @@
+//! Dwindle tiling layout engine.
+//!
+//! Pure logic, no compositor dependencies: a binary tree of splits whose
+//! leaves carry stable window ids. The compositor maps its windows to ids
+//! and assigns geometry via [`Layout::for_each_window`].
+
+// The layout is not wired into the compositor event loop yet (M2 step 2);
+// keep the linter quiet about unused API in the meantime.
+#![allow(dead_code)]
+
+use smithay::utils::{Logical, Point, Rectangle, Size};
+
+/// Stable identifier of a tiled window.
+pub type WindowId = u64;
+
+/// Direction in which a split container divides its area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Orientation {
+    /// Children are placed side by side (left/right).
+    Horizontal,
+    /// Children are stacked (top/bottom).
+    Vertical,
+}
+
+/// A node of the layout tree.
+#[derive(Debug, Clone)]
+pub enum Node {
+    /// A tiled window.
+    Leaf(WindowId),
+    /// Two children dividing an area by `ratio`.
+    Split(Split),
+}
+
+/// A split container: `first` gets `ratio` of the area, `second` the rest.
+#[derive(Debug, Clone)]
+pub struct Split {
+    pub orientation: Orientation,
+    pub first: Box<Node>,
+    pub second: Box<Node>,
+    /// Fraction of the divided axis given to `first`, clamped to 0.1..=0.9.
+    pub ratio: f32,
+}
+
+impl Split {
+    fn new(orientation: Orientation, first: Node, second: Node) -> Self {
+        Self {
+            orientation,
+            first: Box::new(first),
+            second: Box::new(second),
+            ratio: 0.5,
+        }
+    }
+}
+
+/// The dwindle layout of one workspace.
+#[derive(Debug, Clone, Default)]
+pub struct Layout {
+    root: Option<Node>,
+    focus: Option<WindowId>,
+}
+
+impl Layout {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether the tree contains `window`.
+    pub fn contains(&self, window: WindowId) -> bool {
+        self.root
+            .as_ref()
+            .is_some_and(|root| node_contains(root, window))
+    }
+
+    /// The currently focused window, if any.
+    pub fn focus(&self) -> Option<WindowId> {
+        self.focus
+    }
+
+    /// Sets the focused window without restructuring the tree.
+    pub fn set_focus(&mut self, window: WindowId) {
+        if self.contains(window) {
+            self.focus = Some(window);
+        }
+    }
+
+    /// Inserts `window` next to the focused one (dwindle behavior).
+    ///
+    /// Without a focus (or with a stale one) the window is appended as the
+    /// second child of the root. The inserted window becomes focused.
+    pub fn insert(&mut self, window: WindowId, focus: Option<WindowId>, orientation: Orientation) {
+        let mut wrapped = false;
+        if let (Some(root), Some(f)) = (&mut self.root, focus)
+            && node_contains(root, f)
+        {
+            wrapped = insert_at(root, window, f, orientation);
+        }
+        if !wrapped {
+            let leaf = Node::Leaf(window);
+            self.root = Some(match self.root.take() {
+                Some(root) => Node::Split(Split::new(orientation, root, leaf)),
+                None => leaf,
+            });
+        }
+        self.focus = Some(window);
+    }
+
+    /// Removes `window` from the tree, collapsing the split that held it.
+    ///
+    /// Returns whether the window was present.
+    pub fn remove(&mut self, window: WindowId) -> bool {
+        let removed = match &mut self.root {
+            Some(Node::Leaf(id)) if *id == window => {
+                self.root = None;
+                true
+            }
+            Some(root) => remove_at(root, window),
+            None => false,
+        };
+        if self.focus == Some(window) {
+            self.focus = None;
+        }
+        removed
+    }
+
+    /// Exchanges the positions of two windows, keeping the tree structure.
+    ///
+    /// Returns whether both windows were present.
+    pub fn swap(&mut self, a: WindowId, b: WindowId) -> bool {
+        if a == b {
+            return false;
+        }
+        let mut hit = [false, false];
+        if let Some(root) = &mut self.root {
+            swap_ids(root, a, b, &mut hit);
+        }
+        hit[0] && hit[1]
+    }
+
+    /// Moves focus to the next/previous window in tree order (wrapping).
+    ///
+    /// `delta` is +1 for next, -1 for previous. Returns the new focus.
+    pub fn cycle_focus(&mut self, delta: i32) -> Option<WindowId> {
+        let order = self.order();
+        if order.is_empty() {
+            self.focus = None;
+            return None;
+        }
+        let current = self.focus.and_then(|f| order.iter().position(|w| *w == f));
+        let len = order.len() as i32;
+        let idx = match current {
+            Some(i) => (i as i32 + delta).rem_euclid(len) as usize,
+            None => 0,
+        };
+        self.focus = Some(order[idx]);
+        self.focus
+    }
+
+    /// Windows in tree (visual) order.
+    pub fn order(&self) -> Vec<WindowId> {
+        let mut out = Vec::new();
+        if let Some(root) = &self.root {
+            collect_leaves(root, &mut out);
+        }
+        out
+    }
+
+    /// Calls `f` with every window and the area it should occupy.
+    pub fn for_each_window(
+        &self,
+        area: Rectangle<i32, Logical>,
+        mut f: impl FnMut(WindowId, Rectangle<i32, Logical>),
+    ) {
+        if let Some(root) = &self.root {
+            assign(root, area, &mut f);
+        }
+    }
+}
+
+fn node_contains(node: &Node, window: WindowId) -> bool {
+    match node {
+        Node::Leaf(id) => *id == window,
+        Node::Split(s) => node_contains(&s.first, window) || node_contains(&s.second, window),
+    }
+}
+
+/// Wraps the leaf `focus` into a new split with `window` as the second child.
+/// Returns false when the focus leaf was not found.
+fn insert_at(node: &mut Node, window: WindowId, focus: WindowId, orientation: Orientation) -> bool {
+    match node {
+        Node::Leaf(id) if *id == focus => {
+            let old = std::mem::replace(node, Node::Leaf(window));
+            *node = Node::Split(Split::new(orientation, old, Node::Leaf(window)));
+            true
+        }
+        Node::Leaf(_) => false,
+        Node::Split(s) => {
+            insert_at(&mut s.first, window, focus, orientation)
+                || insert_at(&mut s.second, window, focus, orientation)
+        }
+    }
+}
+
+/// Removes `window` from the subtree, fixing up splits in place.
+/// Returns whether the window was found. When a direct child leaf matched,
+/// the node itself is replaced by the other child.
+fn remove_at(node: &mut Node, window: WindowId) -> bool {
+    match node {
+        Node::Leaf(id) => *id == window,
+        Node::Split(s) => {
+            if matches!(*s.first, Node::Leaf(id) if id == window) {
+                *node = *s.second.clone();
+                return true;
+            }
+            if matches!(*s.second, Node::Leaf(id) if id == window) {
+                *node = *s.first.clone();
+                return true;
+            }
+            // Deeper match: the child already replaced itself with its sibling.
+            remove_at(&mut s.first, window) || remove_at(&mut s.second, window)
+        }
+    }
+}
+
+fn swap_ids(node: &mut Node, a: WindowId, b: WindowId, hit: &mut [bool; 2]) {
+    match node {
+        Node::Leaf(id) => {
+            if *id == a {
+                *id = b;
+                hit[0] = true;
+            } else if *id == b {
+                *id = a;
+                hit[1] = true;
+            }
+        }
+        Node::Split(s) => {
+            swap_ids(&mut s.first, a, b, hit);
+            if !hit[0] || !hit[1] {
+                swap_ids(&mut s.second, a, b, hit);
+            }
+        }
+    }
+}
+
+fn collect_leaves(node: &Node, out: &mut Vec<WindowId>) {
+    match node {
+        Node::Leaf(id) => out.push(*id),
+        Node::Split(s) => {
+            collect_leaves(&s.first, out);
+            collect_leaves(&s.second, out);
+        }
+    }
+}
+
+fn assign(
+    node: &Node,
+    area: Rectangle<i32, Logical>,
+    f: &mut impl FnMut(WindowId, Rectangle<i32, Logical>),
+) {
+    match node {
+        Node::Leaf(id) => f(*id, area),
+        Node::Split(s) => {
+            let ratio = s.ratio.clamp(0.1, 0.9);
+            let (aw, ah) = (area.size.w, area.size.h);
+            let (a, b) = match s.orientation {
+                Orientation::Horizontal => {
+                    let w = ((aw as f32) * ratio).round().clamp(1.0, aw as f32 - 1.0) as i32;
+                    (
+                        Rectangle::new(area.loc, Size::from((w, ah))),
+                        Rectangle::new(area.loc + Point::from((w, 0)), Size::from((aw - w, ah))),
+                    )
+                }
+                Orientation::Vertical => {
+                    let h = ((ah as f32) * ratio).round().clamp(1.0, ah as f32 - 1.0) as i32;
+                    (
+                        Rectangle::new(area.loc, Size::from((aw, h))),
+                        Rectangle::new(area.loc + Point::from((0, h)), Size::from((aw, ah - h))),
+                    )
+                }
+            };
+            assign(&s.first, a, f);
+            assign(&s.second, b, f);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn area(w: i32, h: i32) -> Rectangle<i32, Logical> {
+        Rectangle::from_size(Size::from((w, h)))
+    }
+
+    fn rects(layout: &Layout, w: i32, h: i32) -> Vec<(WindowId, Rectangle<i32, Logical>)> {
+        let mut out = Vec::new();
+        layout.for_each_window(area(w, h), |id, r| out.push((id, r)));
+        out
+    }
+
+    #[test]
+    fn insert_into_empty_tree_covers_area() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        assert_eq!(l.order(), vec![1]);
+        let rs = rects(&l, 100, 50);
+        assert_eq!(rs, vec![(1, area(100, 50))]);
+    }
+
+    #[test]
+    fn second_window_splits_focused_in_half() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, Some(1), Orientation::Horizontal);
+        assert_eq!(l.order(), vec![1, 2]);
+        let rs = rects(&l, 100, 50);
+        assert_eq!(rs[0].1.size.w, 50);
+        assert_eq!(rs[1].1.loc.x, 50);
+        assert_eq!(rs[0].1.size.h, 50);
+    }
+
+    #[test]
+    fn vertical_split_stacks() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Vertical);
+        l.insert(2, Some(1), Orientation::Vertical);
+        let rs = rects(&l, 100, 80);
+        assert_eq!(rs[0].1.size.h, 40);
+        assert_eq!(rs[1].1.loc.y, 40);
+    }
+
+    #[test]
+    fn insert_without_focus_appends() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, None, Orientation::Horizontal);
+        l.insert(3, Some(99), Orientation::Horizontal); // stale focus
+        assert_eq!(l.order(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn remove_collapses_split() {
+        let mut l = Layout::new();
+        for id in 1..=3 {
+            l.insert(id, Some(id - 1), Orientation::Horizontal);
+        }
+        l.insert(4, Some(3), Orientation::Vertical);
+        assert!(l.remove(2));
+        assert_eq!(l.order(), vec![1, 3, 4]);
+        // Remaining tree fully covers the area.
+        let rs = rects(&l, 100, 50);
+        let covered: i32 = rs.iter().map(|(_, r)| r.size.w * r.size.h).sum();
+        assert_eq!(covered, 100 * 50);
+        assert!(!l.remove(99));
+    }
+
+    #[test]
+    fn remove_last_window_empties_tree() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        assert!(l.remove(1));
+        assert!(l.order().is_empty());
+        assert_eq!(l.focus(), None);
+    }
+
+    #[test]
+    fn cycle_focus_wraps() {
+        let mut l = Layout::new();
+        for id in 1..=3 {
+            l.insert(id, Some(id - 1), Orientation::Horizontal);
+        }
+        assert_eq!(l.cycle_focus(1), Some(1)); // focus is 3 after inserts, wraps to first
+        assert_eq!(l.cycle_focus(1), Some(2));
+        assert_eq!(l.cycle_focus(1), Some(3));
+        assert_eq!(l.cycle_focus(-1), Some(2));
+    }
+
+    #[test]
+    fn swap_exchanges_positions() {
+        let mut l = Layout::new();
+        for id in 1..=3 {
+            l.insert(id, Some(id - 1), Orientation::Horizontal);
+        }
+        assert!(l.swap(1, 3));
+        assert_eq!(l.order(), vec![3, 2, 1]);
+        let rs = rects(&l, 100, 10);
+        assert_eq!(rs[0].0, 3);
+        assert!(!l.swap(1, 99));
+    }
+
+    #[test]
+    fn ratio_assigns_proportional_area() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, Some(1), Orientation::Horizontal);
+        if let Some(Node::Split(Split { ratio, .. })) = &mut l.root {
+            *ratio = 0.25;
+        }
+        let rs = rects(&l, 100, 10);
+        assert_eq!(rs[0].1.size.w, 25);
+        assert_eq!(rs[1].1.size.w, 75);
+        assert_eq!(rs[1].1.loc.x, 25);
+    }
+
+    #[test]
+    fn nested_splits_cover_area_without_overlap() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, Some(1), Orientation::Vertical);
+        l.insert(3, Some(2), Orientation::Horizontal);
+        let rs = rects(&l, 100, 100);
+        assert_eq!(rs.len(), 3);
+        // Every rect is inside the area and rects do not overlap.
+        for (_, r) in &rs {
+            assert!(r.loc.x >= 0 && r.loc.y >= 0);
+            assert!(r.loc.x + r.size.w <= 100 && r.loc.y + r.size.h <= 100);
+            assert!(r.size.w > 0 && r.size.h > 0);
+        }
+        let total: i32 = rs.iter().map(|(_, r)| r.size.w * r.size.h).sum();
+        assert_eq!(total, 100 * 100);
+    }
+}
