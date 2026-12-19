@@ -36,14 +36,56 @@ file map. The roadmap (milestones M0–M6) lives in
   ratio, insert-next-to-focus, remove with collapse, swap, focus cycling,
   proportional geometry assignment), 10 unit tests, `cargo test` in CI.
   Commit `ff4ec4a`.
+- M2 step 2 — layout wired into the compositor (ids, apply_layout with xdg
+  configure, sync on map/unmap/resize, focus follows layout) + fix of the
+  `draw_render_elements` scale argument. Commit `95dac13`. Tile dst rects
+  verified on screen; client texture content still broken (known issue).
 
 ## Next
 
-- M2 step 2 — wire layout into the compositor:
-  - map windows into the layout, apply tile rects on map/layout change,
-    keybinds come in step 4
-- M2 steps 3–5 — workspaces per output, keybinds, floating toggle.
+- M2 step 3 — workspaces per output (switch, move window); step 4 keybinds;
+  step 5 floating toggle.
+- IN PARALLEL: fix the surface-texture rendering artifact (see below),
+  it blocks visual QA of everything.
 - Then M3 (config + IPC), M4 (effects), M5 (Quickshell), M6 (polish).
+
+## Known issue: client surfaces render partially (BLOCKER for visual QA)
+
+Symptom: a mapped xdg client (foot, alacritty) shows only its first text row
+plus a pure-black rectangle; other regions show the clear color. Present
+since M1 (misread as "terminal background" in early crops).
+
+Facts established (do not re-derive):
+
+- `draw_solid` on the same frame works (verified with a temp green rect):
+  frame/clear/submit path is fine; the bug is in texture import or sampling.
+- Element dst rects became correct after fixing the `draw_render_elements`
+  scale argument (commit `95dac13`); content is still partial.
+- Element dump for one foot (9 elements: toplevel + 8 subsurfaces forming a
+  frame: top bar 906x26, four edge strips, three 26x26 corners): main element
+  geometry (0,0,1359,1680) physical, `src` (0,0,906,1120) BufferCoords,
+  `buffer_size` 906x1120 logical, view src==dst, offsets sane.
+- foot commits continuously (~7 commits per surface in 4 s): no
+  wl_buffer.release deadlock.
+- `Transform::Flipped180` in `renderer.render` is correct for the winit
+  backend (Normal flips the image vertically).
+- Scale bisect: artifact persists at internal scale 1.0 as well.
+- Black region == buffer logical size rendered 1:1 before the scale fix;
+  after the fix dst is right but texture content is still row-0 + zeros,
+  which looks like a partial/failed GL upload or a src-rect mismatch
+  (`src` in BufferCoords appears unscaled while `buffer_scale` handling
+  in `WaylandSurfaceRenderElement::src()` may assume the buffer is
+  logical-sized).
+
+Suggested next probes (in order):
+
+1. Tiny test client committing one solid-color shm buffer (no subsurfaces,
+   no resize): isolates foot/subsurface complexity from the texture path.
+2. If the solid buffer renders fine: suspect the 8 subsurfaces / frame
+   surfaces of foot overlapping; render only elements with area > threshold.
+3. Inspect `build_texture_mat` + `y_inverted` for shm textures and the
+   `src` BufferCoords units (buffer pixels vs logical pixels).
+4. Compare with niri's render loop (same smithay version family).
 
 ## File map
 
