@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=sora
+Comment=Tiling Wayland compositor (nested window)
+Exec=sora
+Type=Application
+Categories=System;
+# sora runs a nested compositor window; launch it from an existing session
+# to try it out, or wire it into your display manager as a session.

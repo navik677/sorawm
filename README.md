@@ -73,6 +73,17 @@ sudo dnf install rust cargo libwayland libxkbcommon libinput libseat gbm mesa-li
 cargo build
 ```
 
+## Installing
+
+```
+cargo install --path crates/sora
+cargo install --path crates/sora-cli
+```
+
+(installs `sora` and `sora-cli` into `~/.cargo/bin`; needs the same system
+dependencies as building). A nested-session desktop entry ships in
+`packaging/sora.desktop` for trying sora from an existing session.
+
 ## Running (nested, for development)
 
 ```
