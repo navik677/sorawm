@@ -38,18 +38,29 @@ file map. The roadmap (milestones M0–M6) lives in
   Commit `ff4ec4a`.
 - M2 step 2 — layout wired into the compositor (ids, apply_layout with xdg
   configure, sync on map/unmap/resize, focus follows layout) + fix of the
-  `draw_render_elements` scale argument. Commit `95dac13`. Tile dst rects
-  verified on screen; client texture content still broken (known issue).
+  `draw_render_elements` scale argument. Commit `95dac13`.
+- M2 step 3+4 — workspaces (per-workspace dwindle layouts, switch, move
+  focused window, focus restore) + compositor keybinds (Super+Q close,
+  Super+1..9 switch, Shift+Super+1..9 move, Super+H/J/K/L focus cycle),
+  render/damage/frame throttling filtered by active workspace. Keybinds not
+  yet exercised by hand (no wayland key injection tool on this machine);
+  logic covered by build + layout unit tests.
+- Rendering investigation RESOLVED — see below; foot and test-client render
+  fully. Visual QA unblocked.
 
 ## Next
 
-- M2 step 3 — workspaces per output (switch, move window); step 4 keybinds;
-  step 5 floating toggle.
-- IN PARALLEL: fix the surface-texture rendering artifact (see below),
-  it blocks visual QA of everything.
+- M2 step 5 — floating toggle (floating flag per window, bypass layout,
+  pointer drag + resize later).
+- Manual keybind check when a key-injection tool is available.
 - Then M3 (config + IPC), M4 (effects), M5 (Quickshell), M6 (polish).
 
-## Known issue: client surfaces render partially (BLOCKER for visual QA)
+## Resolved: "client surfaces render partially" was a misdiagnosis
+
+Conclusion: nothing was broken in the texture path. Empty foot shows "first
+row + black" (correct), non-empty foot renders fully, and several earlier
+screenshots were cropped at stale window positions. Original symptom text
+kept below for history.
 
 Symptom: a mapped xdg client (foot, alacritty) shows only its first text row
 plus a pure-black rectangle; other regions show the clear color. Present
@@ -90,21 +101,33 @@ Probe results (all with `crates/test-client`, a minimal wl_shm+xdg client):
 - CAVEAT: tracing to a redirected file is block-buffered; logs truncated on
   SIGTERM. Use stderr or flush before concluding anything from logs.
 
-Remaining suspects: foot CSD commit pattern (buffer_delta + frequent partial
-damage on child surfaces), or something in our commit/damage bookkeeping for
-subsurfaces. Next probes: replicate CSD-like child commits with buffer_delta
-and partial damage; or implement zxdg_toplevel_decoration_v1 (ServerSide) to
-make foot stop using CSD and see if it renders fully.
+RESOLVED (2026-12-19): the "partial texture" artifact was a misdiagnosis.
+Final probes with the extended test-client and foot:
 
-Suggested next probes (in order):
+- P6 opaque resize 400x300 after rotations: renders FULLY.
+- P7 same-size buffer with partial damage (foot-like pattern): renders FULLY.
+- P8 foot with output (`foot -e bash -c 'seq 1 40'`): renders FULLY; an empty
+  foot shows exactly "prompt line + black", which is what the old screenshots
+  showed — correct rendering of an empty terminal, not a bug. Some earlier
+  crops were also misaligned (Hyprland moves the sora window between runs;
+  always re-query `hyprctl clients -j` for the Smithay window position).
+- The semi-transparent look in screenshots is the user's Hyprland applying
+  opacity/blur to the Smithay window, not a sora bug.
 
-1. Tiny test client committing one solid-color shm buffer (no subsurfaces,
-   no resize): isolates foot/subsurface complexity from the texture path.
-2. If the solid buffer renders fine: suspect the 8 subsurfaces / frame
-   surfaces of foot overlapping; render only elements with area > threshold.
-3. Inspect `build_texture_mat` + `y_inverted` for shm textures and the
-   `src` BufferCoords units (buffer pixels vs logical pixels).
-4. Compare with niri's render loop (same smithay version family).
+Known smithay 0.7.1 limitation: `on_commit_buffer_handler` skips
+`is_sync_subsurface` surfaces, and sync is the DEFAULT (`SubsurfaceState.sync
+= true`), so sync subsurfaces never get a `RendererSurfaceState` and are not
+rendered by `draw_render_elements`. foot's CSD corners still appeared, but if
+a client relies on sync subsurfaces they will be invisible. Revisit in M6 if
+needed (set_async on our side is impossible; would need a custom buffer path).
+
+Unexplained minor: probe9 (transparent 400x300 resize after rotations) showed
+stale red at the new size. Not blocking (terminals use opaque buffers); keep
+in mind if alpha-buffer issues appear.
+
+Debug switches kept in code: `SORA_TREE_DEBUG` (surface-tree log),
+`SORA_RENDER_DEBUG` (per-frame window geometry + RendererSurfaceState buffer
+id/size/view via `with_renderer_surface_state`).
 
 ## File map
 
