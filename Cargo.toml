@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sora", "crates/sora-cli", "crates/test-client"]
+members = ["crates/sora", "crates/sora-cli", "crates/test-client", "crates/sora-wlcs"]
 
 [workspace.package]
 version = "0.1.0"

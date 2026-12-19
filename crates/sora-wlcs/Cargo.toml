@@ -1,0 +1,15 @@
+[package]
+name = "sora-wlcs"
+description = "WLCS integration module for the sora compositor (out-of-process)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wlcs = "0.1"
+wayland-sys = { version = "0.31", features = ["client"] }
