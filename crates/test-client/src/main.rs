@@ -13,6 +13,10 @@ use wayland_client::{
     },
 };
 use wayland_protocols::{
+    ext::foreign_toplevel_list::v1::client::{
+        ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
+        ext_foreign_toplevel_list_v1::{self, ExtForeignToplevelListV1},
+    },
     ext::session_lock::v1::client::{
         ext_session_lock_manager_v1::{self, ExtSessionLockManagerV1},
         ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
@@ -644,6 +648,115 @@ impl Dispatch<ExtSessionLockSurfaceV1, ()> for LockClient {
     }
 }
 
+// ── ext-foreign-toplevel-list probe (--toplevels) ───────────────────
+//
+// Binds the manager and prints every toplevel title/app_id seen for a few
+// seconds. Verifies the compositor's foreign-toplevel delivery, including
+// the replay of windows that were mapped before the client connected.
+
+#[derive(Default)]
+struct ToplevelClient {
+    manager: Option<ExtForeignToplevelListV1>,
+    handles: Vec<ExtForeignToplevelHandleV1>,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for ToplevelClient {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+            && interface == "ext_foreign_toplevel_list_v1"
+        {
+            state.manager =
+                Some(registry.bind::<ExtForeignToplevelListV1, _, _>(name, version, qh, ()));
+        }
+    }
+}
+
+impl Dispatch<ExtForeignToplevelListV1, ()> for ToplevelClient {
+    fn event(
+        state: &mut Self,
+        _proxy: &ExtForeignToplevelListV1,
+        event: ext_foreign_toplevel_list_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } => {
+                eprintln!("toplevel probe: toplevel event");
+                state.handles.push(toplevel);
+            }
+            ext_foreign_toplevel_list_v1::Event::Finished => {
+                eprintln!("toplevel probe: manager finished");
+            }
+            _ => {}
+        }
+    }
+
+    // The manager's toplevel event creates child handle objects.
+    wayland_client::event_created_child!(ToplevelClient, ExtForeignToplevelListV1, [
+        0 => (ExtForeignToplevelHandleV1, ()),
+    ]);
+}
+
+impl Dispatch<ExtForeignToplevelHandleV1, ()> for ToplevelClient {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ExtForeignToplevelHandleV1,
+        event: ext_foreign_toplevel_handle_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_foreign_toplevel_handle_v1::Event::Title { title } => {
+                eprintln!("toplevel probe: title = {title:?}");
+            }
+            ext_foreign_toplevel_handle_v1::Event::AppId { app_id } => {
+                eprintln!("toplevel probe: app_id = {app_id:?}");
+            }
+            ext_foreign_toplevel_handle_v1::Event::Closed => {
+                eprintln!("toplevel probe: closed");
+            }
+            _ => {}
+        }
+    }
+}
+
+fn run_toplevels() -> Result<(), Box<dyn std::error::Error>> {
+    let conn = Connection::connect_to_env()?;
+    let mut state = ToplevelClient::default();
+    let mut event_queue = conn.new_event_queue();
+    let qh = event_queue.handle();
+
+    let _registry = conn.display().get_registry::<(), _>(&qh, ());
+    event_queue.roundtrip(&mut state)?;
+    if state.manager.is_none() {
+        eprintln!("toplevel probe: no ext_foreign_toplevel_list_v1 global");
+        return Ok(());
+    }
+    // The manager bind queued during dispatch is not sent until a flush.
+    event_queue.flush()?;
+    event_queue.roundtrip(&mut state)?;
+
+    for _ in 0..60 {
+        event_queue.dispatch_pending(&mut state)?;
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    eprintln!("toplevel probe: done, handles = {}", state.handles.len());
+    Ok(())
+}
+
 fn run_lock() -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
     let mut state = LockClient::default();
@@ -685,6 +798,9 @@ fn run_lock() -> Result<(), Box<dyn std::error::Error>> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|arg| arg == "--lock") {
         return run_lock();
+    }
+    if std::env::args().any(|arg| arg == "--toplevels") {
+        return run_toplevels();
     }
     let conn = Connection::connect_to_env()?;
     let mut state = Client::default();

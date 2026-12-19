@@ -66,6 +66,8 @@ pub struct WindowEntry {
     pub app_id: String,
     /// Foreign-toplevel-management handle, kept for shells' taskbars.
     pub foreign: smithay::wayland::foreign_toplevel_list::ForeignToplevelHandle,
+    /// zwlr-foreign-toplevel handle for wlroots-style taskbar clients.
+    pub zwlr: crate::zwlr_toplevel::ZwlrHandle,
     pub window: Window,
     pub loc: Point<i32, Logical>,
     /// Last tile rect assigned by the layout.
@@ -82,6 +84,8 @@ pub struct Sora {
     pub xdg_shell_state: XdgShellState,
     pub layer_shell: WlrLayerShellState,
     pub foreign_toplevel: ForeignToplevelListState,
+    /// zwlr-foreign-toplevel-manager state for wlroots-style taskbar clients.
+    pub zwlr_toplevel: crate::zwlr_toplevel::ZwlrToplevelState,
     pub session_lock: SessionLockManagerState,
     /// ext-session-lock surfaces, one per locked output (empty when unlocked).
     pub lock_surfaces: Vec<LockSurface>,
@@ -157,6 +161,7 @@ impl Sora {
     pub fn prune_dead(&mut self) -> bool {
         let before = self.windows.len();
         let mut dead: Vec<ForeignToplevelHandle> = Vec::new();
+        let mut dead_zwlr: Vec<crate::zwlr_toplevel::ZwlrHandle> = Vec::new();
         self.windows.retain_mut(|entry| {
             let alive = entry
                 .window
@@ -165,11 +170,16 @@ impl Sora {
                 .unwrap_or(false);
             if !alive {
                 dead.push(entry.foreign.clone());
+                dead_zwlr.push(entry.zwlr.clone());
             }
             alive
         });
         for handle in dead {
             self.foreign_toplevel.remove_toplevel(&handle);
+        }
+        for handle in dead_zwlr {
+            handle.send_closed();
+            self.zwlr_toplevel.remove(&handle);
         }
         if self.windows.len() != before {
             let live: Vec<WindowId> = self.windows.iter().map(|entry| entry.id).collect();
@@ -278,6 +288,7 @@ impl Sora {
             title: entry.title,
             app_id: entry.app_id,
             foreign: entry.foreign.clone(),
+            zwlr: entry.zwlr.clone(),
             loc: entry.loc,
             rect,
             workspace,
@@ -297,10 +308,10 @@ impl Sora {
             keyboard.set_focus(self, Some(surface), serial);
         }
         for entry in &self.windows {
-            entry.window.set_activated(false);
-        }
-        if let Some(top) = self.windows.last() {
-            top.window.set_activated(true);
+            let active = entry.id == id;
+            entry.window.set_activated(active);
+            // Mirror focus into the zwlr taskbar handles.
+            entry.zwlr.send_activated(active);
         }
     }
 
@@ -526,6 +537,9 @@ impl XdgShellHandler for Sora {
         let foreign = self
             .foreign_toplevel
             .new_toplevel::<Sora>(title.clone(), app_id.clone());
+        let zwlr = self
+            .zwlr_toplevel
+            .new_handle::<Sora>(id, title.clone(), app_id.clone());
         self.windows.push(WindowEntry {
             id,
             window: Window::new_wayland_window(surface),
@@ -537,6 +551,7 @@ impl XdgShellHandler for Sora {
             title,
             app_id,
             foreign,
+            zwlr,
             loc: Point::from((0, 0)),
             rect: Rectangle::from_size(Size::from((0, 0))),
             workspace,
@@ -585,6 +600,7 @@ impl XdgShellHandler for Sora {
         entry.title = title;
         entry.foreign.send_title(&entry.title);
         entry.foreign.send_done();
+        entry.zwlr.send_title(&entry.title);
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
@@ -600,6 +616,7 @@ impl XdgShellHandler for Sora {
         entry.app_id = app_id;
         entry.foreign.send_app_id(&entry.app_id);
         entry.foreign.send_done();
+        entry.zwlr.send_app_id(&entry.app_id);
     }
 }
 
@@ -684,6 +701,29 @@ impl CompositorHandler for Sora {
 impl ForeignToplevelListHandler for Sora {
     fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
         &mut self.foreign_toplevel
+    }
+}
+
+impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
+    fn zwlr_toplevel_state(&mut self) -> &mut crate::zwlr_toplevel::ZwlrToplevelState {
+        &mut self.zwlr_toplevel
+    }
+
+    fn zwlr_activate_window(&mut self, window_id: WindowId) {
+        let Some(index) = self.windows.iter().position(|entry| entry.id == window_id) else {
+            return;
+        };
+        let serial = self.next_serial();
+        self.focus_window(index, serial);
+    }
+
+    fn zwlr_close_window(&mut self, window_id: WindowId) {
+        let Some(entry) = self.windows.iter().find(|entry| entry.id == window_id) else {
+            return;
+        };
+        if let Some(toplevel) = entry.window.toplevel() {
+            toplevel.send_close();
+        }
     }
 }
 
@@ -827,3 +867,15 @@ delegate_shm!(Sora);
 delegate_seat!(Sora);
 delegate_data_device!(Sora);
 delegate_output!(Sora);
+
+// zwlr-foreign-toplevel-management (wlroots-style taskbars) has no smithay
+// delegate macro, so wire it up with wayland-server's generic ones.
+smithay::reexports::wayland_server::delegate_global_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1: ()
+] => crate::zwlr_toplevel::ZwlrToplevelState);
+smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1: ()
+] => crate::zwlr_toplevel::ZwlrToplevelState);
+smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1: crate::zwlr_toplevel::ZwlrHandle
+] => crate::zwlr_toplevel::ZwlrToplevelState);

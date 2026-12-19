@@ -8,6 +8,7 @@ mod config;
 mod ipc;
 mod layout;
 mod state;
+mod zwlr_toplevel;
 
 use std::{sync::Arc, time::Instant};
 
@@ -182,6 +183,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         xdg_shell_state: XdgShellState::new::<Sora>(&dh),
         layer_shell: WlrLayerShellState::new::<Sora>(&dh),
         foreign_toplevel: ForeignToplevelListState::new::<Sora>(&dh),
+        zwlr_toplevel: crate::zwlr_toplevel::ZwlrToplevelState::new::<Sora>(&dh),
         session_lock: SessionLockManagerState::new::<Sora, _>(&dh, |_client: &Client| true),
         lock_surfaces: Vec::new(),
         locked: false,
