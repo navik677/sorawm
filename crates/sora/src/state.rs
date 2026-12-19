@@ -17,7 +17,7 @@ use smithay::{
             protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::{Logical, Point, Rectangle, Serial},
+    utils::{Logical, Point, Rectangle, Serial, Size},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -44,6 +44,9 @@ pub struct WindowEntry {
     pub id: WindowId,
     pub window: Window,
     pub loc: Point<i32, Logical>,
+    /// Last tile rect assigned by the layout.
+    pub rect: Rectangle<i32, Logical>,
+    pub workspace: usize,
     pub dirty: bool,
 }
 
@@ -60,12 +63,18 @@ pub struct Sora {
     pub keyboard: KeyboardHandle<Self>,
     /// Mapped windows, back to front in z-order.
     pub windows: Vec<WindowEntry>,
-    /// Dwindle layout of the single (nested) workspace.
-    pub layout: Layout,
+    /// Dwindle layouts, one per workspace.
+    pub layouts: Vec<Layout>,
+    /// Index of the workspace currently displayed.
+    pub active_workspace: usize,
     /// Counter handing out stable window ids.
     pub next_window_id: WindowId,
     /// Set when tile geometry must be recomputed and re-sent to clients.
     pub layout_dirty: bool,
+    /// Whether the Super modifier is currently held.
+    pub super_held: bool,
+    /// Whether Shift is currently held.
+    pub shift_held: bool,
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
@@ -93,9 +102,11 @@ impl Sora {
         });
         if self.windows.len() != before {
             let live: Vec<WindowId> = self.windows.iter().map(|entry| entry.id).collect();
-            for id in self.layout.order() {
-                if !live.contains(&id) {
-                    self.layout.remove(id);
+            for layout in &mut self.layouts {
+                for id in layout.order() {
+                    if !live.contains(&id) {
+                        layout.remove(id);
+                    }
                 }
             }
             self.layout_dirty = true;
@@ -108,18 +119,25 @@ impl Sora {
         false
     }
 
-    /// Index of the topmost window receiving input at a compositor-space point.
-    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
+    /// Indices of windows on the active workspace, back to front.
+    pub fn active_indices(&self) -> Vec<usize> {
         self.windows
             .iter()
-            .rev()
-            .position(|entry| {
-                entry
-                    .window
-                    .surface_under(entry_local(entry, pos), WindowSurfaceType::ALL)
-                    .is_some()
-            })
-            .map(|rev| self.windows.len() - 1 - rev)
+            .enumerate()
+            .filter(|(_, entry)| entry.workspace == self.active_workspace)
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Index of the topmost window receiving input at a compositor-space point.
+    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
+        self.active_indices().into_iter().rev().find(|index| {
+            let entry = &self.windows[*index];
+            entry
+                .window
+                .surface_under(entry_local(entry, pos), WindowSurfaceType::ALL)
+                .is_some()
+        })
     }
 
     /// Surface under a compositor-space point, with surface-local coordinates.
@@ -137,15 +155,19 @@ impl Sora {
     pub fn focus_window(&mut self, index: usize, serial: Serial) {
         let entry = self.windows.remove(index);
         let id = entry.id;
+        let workspace = entry.workspace;
+        let rect = entry.rect;
         self.windows.push(WindowEntry {
             id,
             window: entry.window.clone(),
             loc: entry.loc,
+            rect,
+            workspace,
             dirty: true,
         });
         // Raising exposes pixels that belonged to the window underneath.
         self.full_damage = true;
-        self.layout.set_focus(id);
+        self.layouts[workspace].set_focus(id);
         let keyboard = self.keyboard.clone();
         let surface = self
             .windows
@@ -162,17 +184,101 @@ impl Sora {
         }
     }
 
+    /// Id of the focused window on the active workspace, if any.
+    pub fn focused_window(&self) -> Option<WindowId> {
+        self.layouts[self.active_workspace].focus()
+    }
+
+    /// Moves focus to the next/previous window of the active workspace.
+    pub fn cycle_focus(&mut self, delta: i32, serial: Serial) {
+        let Some(id) = self.layouts[self.active_workspace].cycle_focus(delta) else {
+            return;
+        };
+        if let Some(index) = self
+            .windows
+            .iter()
+            .position(|entry| entry.id == id && entry.workspace == self.active_workspace)
+        {
+            self.focus_window(index, serial);
+        }
+    }
+
+    /// Switches the displayed workspace and refocuses its windows.
+    pub fn switch_workspace(&mut self, index: usize, serial: Serial) {
+        if index >= self.layouts.len() || index == self.active_workspace {
+            return;
+        }
+        self.active_workspace = index;
+        self.layout_dirty = true;
+        self.full_damage = true;
+        // Focus the last focused window of the target workspace, if any.
+        let focus = self.layouts[index].focus();
+        if let Some(id) = focus
+            && let Some(idx) = self
+                .windows
+                .iter()
+                .position(|entry| entry.id == id && entry.workspace == index)
+        {
+            self.focus_window(idx, serial);
+            return;
+        }
+        // No focus there: drop keyboard focus entirely.
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, None, serial);
+    }
+
+    /// Moves the focused window of the active workspace to `index`.
+    pub fn move_focused_to_workspace(&mut self, index: usize) {
+        if index >= self.layouts.len() {
+            return;
+        }
+        let Some(id) = self.focused_window() else {
+            return;
+        };
+        let Some(entry) = self.windows.iter().find(|entry| entry.id == id) else {
+            return;
+        };
+        let from = entry.workspace;
+        if from == index {
+            return;
+        }
+        self.layouts[from].remove(id);
+        let focus = self.layouts[index].focus();
+        self.layouts[index].insert(id, focus, Orientation::Horizontal);
+        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) {
+            entry.workspace = index;
+            entry.dirty = true;
+        }
+        if from == self.active_workspace || index == self.active_workspace {
+            self.layout_dirty = true;
+            self.full_damage = true;
+        }
+    }
+
+    /// Asks the focused window's client to close it.
+    pub fn close_focused(&mut self) {
+        let Some(id) = self.focused_window() else {
+            return;
+        };
+        if let Some(entry) = self.windows.iter().find(|entry| entry.id == id)
+            && let Some(toplevel) = entry.window.toplevel()
+        {
+            toplevel.send_close();
+        }
+    }
+
     /// Assigns tile geometry from the layout and informs clients of new sizes.
     pub fn apply_layout(&mut self, area: Rectangle<i32, Logical>) {
+        let workspace = self.active_workspace;
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
-        self.layout
-            .for_each_window(area, |id, rect| tiles.push((id, rect)));
+        self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
         for (id, rect) in tiles {
             let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
                 continue;
             };
             entry.loc = rect.loc;
+            entry.rect = rect;
             // Only notify the client when the size actually changes, otherwise
             // every layout pass would spam configure events.
             if entry.window.geometry().size != rect.size
@@ -234,14 +340,17 @@ impl XdgShellHandler for Sora {
         self.next_window_id += 1;
         let id = self.next_window_id;
         let index = self.windows.len();
+        let workspace = self.active_workspace;
         self.windows.push(WindowEntry {
             id,
             window: Window::new_wayland_window(surface),
             loc: Point::from((0, 0)),
+            rect: Rectangle::from_size(Size::from((0, 0))),
+            workspace,
             dirty: true,
         });
-        let focus = self.layout.focus();
-        self.layout.insert(id, focus, Orientation::Horizontal);
+        let focus = self.layouts[workspace].focus();
+        self.layouts[workspace].insert(id, focus, Orientation::Horizontal);
         self.layout_dirty = true;
         self.full_damage = true;
         let serial = self.next_serial();

@@ -9,10 +9,11 @@ mod state;
 use std::{sync::Arc, time::Instant};
 
 use crate::layout::Layout;
+use smithay::reexports::wayland_server::Resource as _;
 use smithay::{
     backend::{
         input::{
-            AbsolutePositionEvent, ButtonState, Event as _, InputEvent, KeyboardKeyEvent,
+            AbsolutePositionEvent, ButtonState, Event as _, InputEvent, KeyState, KeyboardKeyEvent,
             MouseButton, PointerButtonEvent,
         },
         renderer::{
@@ -40,10 +41,57 @@ use smithay::{
         selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState,
     },
 };
-use smithay::reexports::wayland_server::Resource as _;
 use state::{ClientState, Sora};
 
 const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.12, 1.0);
+
+/// Number of workspaces created at startup.
+const NUM_WORKSPACES: usize = 4;
+
+// Linux input keycodes (input-event-codes.h). Compositor-internal binds only;
+// a config-driven keymap arrives in M3.
+const KEY_SUPER_L: u32 = 125;
+const KEY_SUPER_R: u32 = 126;
+const KEY_SHIFT_L: u32 = 42;
+const KEY_SHIFT_R: u32 = 54;
+const KEY_Q: u32 = 16;
+const KEY_1: u32 = 2;
+const KEY_9: u32 = 10;
+const KEY_H: u32 = 35;
+const KEY_J: u32 = 36;
+const KEY_K: u32 = 37;
+const KEY_L: u32 = 38;
+
+/// Handles a key pressed while Super is held. Returns true if consumed.
+fn handle_keybind(state: &mut Sora, code: u32) -> bool {
+    match code {
+        KEY_Q => {
+            state.close_focused();
+            true
+        }
+        KEY_1..=KEY_9 => {
+            let index = (code - KEY_1) as usize;
+            if state.shift_held {
+                state.move_focused_to_workspace(index);
+            } else {
+                let serial = state.next_serial();
+                state.switch_workspace(index, serial);
+            }
+            true
+        }
+        KEY_H | KEY_J => {
+            let serial = state.next_serial();
+            state.cycle_focus(-1, serial);
+            true
+        }
+        KEY_K | KEY_L => {
+            let serial = state.next_serial();
+            state.cycle_focus(1, serial);
+            true
+        }
+        _ => false,
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
@@ -71,9 +119,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         seat,
         keyboard,
         windows: Vec::new(),
-        layout: Layout::new(),
+        layouts: (0..NUM_WORKSPACES).map(|_| Layout::new()).collect(),
+        active_workspace: 0,
         next_window_id: 0,
         layout_dirty: true,
+        super_held: false,
+        shift_held: false,
         popup_manager: PopupManager::default(),
         pointer_pos: Point::from((0.0, 0.0)),
         full_damage: true,
@@ -169,11 +220,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 pointer.button(&mut state, &button_event);
             }
             WinitEvent::Input(InputEvent::Keyboard { event }) => {
+                let keycode = event.key_code();
+                let code: u32 = keycode.raw();
+                let pressed = event.state() == KeyState::Pressed;
+                match code {
+                    KEY_SUPER_L | KEY_SUPER_R => state.super_held = pressed,
+                    KEY_SHIFT_L | KEY_SHIFT_R => state.shift_held = pressed,
+                    _ => {}
+                }
+                let is_super = code == KEY_SUPER_L || code == KEY_SUPER_R;
+                if pressed && state.super_held && !is_super && handle_keybind(&mut state, code) {
+                    // Consumed by the compositor: never reaches clients.
+                    return;
+                }
                 let serial = state.next_serial();
                 let time = event.time() as u32;
                 keyboard.input::<(), _>(
                     &mut state,
-                    event.key_code(),
+                    keycode,
                     event.state(),
                     serial,
                     time,
@@ -205,10 +269,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         // Union of the damaged regions of all dirty windows; structural
-        // changes repaint the whole frame.
+        // changes repaint the whole frame. Only the active workspace renders.
+        let active = state.active_workspace;
         let mut damage: Option<Rectangle<i32, Physical>> =
             state.full_damage.then(|| Rectangle::from_size(size));
-        for entry in &state.windows {
+        for entry in state.windows.iter().filter(|e| e.workspace == active) {
             if !entry.dirty {
                 continue;
             }
@@ -235,10 +300,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let (renderer, mut framebuffer) = backend.bind()?;
 
             if std::env::var_os("SORA_TREE_DEBUG").is_some() {
-                for entry in &state.windows {
+                for entry in state.windows.iter().filter(|e| e.workspace == active) {
                     entry.window.with_surfaces(|surface, _| {
-                        use smithay::wayland::compositor::with_states;
                         use smithay::wayland::compositor::SurfaceAttributes;
+                        use smithay::wayland::compositor::with_states;
                         let has_buffer = with_states(surface, |states| {
                             states
                                 .cached_state
@@ -252,7 +317,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let mut elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
-            for entry in &state.windows {
+            for entry in state.windows.iter().filter(|e| e.workspace == active) {
+                if std::env::var_os("SORA_RENDER_DEBUG").is_some()
+                    && let Some(surface) = entry.window.wl_surface()
+                {
+                    use smithay::backend::renderer::utils::with_renderer_surface_state;
+                    use smithay::reexports::wayland_server::Resource as _;
+                    let info = with_renderer_surface_state(surface.as_ref(), |state| {
+                        (
+                            state.buffer().map(|buffer| format!("{:?}", buffer.id())),
+                            state.buffer_size(),
+                            state.view().map(|view| format!("{:?}", view)),
+                        )
+                    });
+                    tracing::debug!(
+                        geometry = ?entry.window.geometry(),
+                        ?info,
+                        "render window state"
+                    );
+                }
                 let loc = entry.loc.to_physical_precise_round(scale);
                 elements.extend(AsRenderElements::render_elements(
                     &entry.window,
@@ -279,7 +362,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let _ = frame.finish()?;
 
             let time = start.elapsed().as_millis() as u32;
-            for entry in &mut state.windows {
+            for entry in state.windows.iter_mut().filter(|e| e.workspace == active) {
                 if let Some(surface) = entry.window.wl_surface() {
                     state::send_frames(&surface, time);
                 }
