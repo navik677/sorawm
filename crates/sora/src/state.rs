@@ -2,6 +2,7 @@
 
 use std::{borrow::Cow, os::unix::io::OwnedFd};
 
+use crate::layout::{Layout, Orientation, WindowId};
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
@@ -16,7 +17,7 @@ use smithay::{
             protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::{Logical, Point, Serial},
+    utils::{Logical, Point, Rectangle, Serial},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -37,11 +38,10 @@ use smithay::{
     },
 };
 
-/// Cascade offset applied to newly mapped windows.
-const CASCADE_STEP: i32 = 30;
-
 /// A mapped toplevel with compositor-controlled placement.
 pub struct WindowEntry {
+    /// Stable id used by the layout engine.
+    pub id: WindowId,
     pub window: Window,
     pub loc: Point<i32, Logical>,
     pub dirty: bool,
@@ -60,6 +60,12 @@ pub struct Sora {
     pub keyboard: KeyboardHandle<Self>,
     /// Mapped windows, back to front in z-order.
     pub windows: Vec<WindowEntry>,
+    /// Dwindle layout of the single (nested) workspace.
+    pub layout: Layout,
+    /// Counter handing out stable window ids.
+    pub next_window_id: WindowId,
+    /// Set when tile geometry must be recomputed and re-sent to clients.
+    pub layout_dirty: bool,
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
@@ -86,6 +92,13 @@ impl Sora {
                 .unwrap_or(false)
         });
         if self.windows.len() != before {
+            let live: Vec<WindowId> = self.windows.iter().map(|entry| entry.id).collect();
+            for id in self.layout.order() {
+                if !live.contains(&id) {
+                    self.layout.remove(id);
+                }
+            }
+            self.layout_dirty = true;
             for entry in &mut self.windows {
                 entry.dirty = true;
             }
@@ -123,13 +136,16 @@ impl Sora {
     /// Raises a window to the top and gives it keyboard focus plus activation.
     pub fn focus_window(&mut self, index: usize, serial: Serial) {
         let entry = self.windows.remove(index);
+        let id = entry.id;
         self.windows.push(WindowEntry {
+            id,
             window: entry.window.clone(),
             loc: entry.loc,
             dirty: true,
         });
         // Raising exposes pixels that belonged to the window underneath.
         self.full_damage = true;
+        self.layout.set_focus(id);
         let keyboard = self.keyboard.clone();
         let surface = self
             .windows
@@ -144,6 +160,33 @@ impl Sora {
         if let Some(top) = self.windows.last() {
             top.window.set_activated(true);
         }
+    }
+
+    /// Assigns tile geometry from the layout and informs clients of new sizes.
+    pub fn apply_layout(&mut self, area: Rectangle<i32, Logical>) {
+        let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
+        self.layout
+            .for_each_window(area, |id, rect| tiles.push((id, rect)));
+
+        for (id, rect) in tiles {
+            let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
+                continue;
+            };
+            entry.loc = rect.loc;
+            // Only notify the client when the size actually changes, otherwise
+            // every layout pass would spam configure events.
+            if entry.window.geometry().size != rect.size
+                && let Some(toplevel) = entry.window.toplevel()
+            {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(rect.size);
+                });
+                toplevel.send_configure();
+            }
+            entry.dirty = true;
+        }
+        // Tiles move and resize: repaint everything.
+        self.full_damage = true;
     }
 }
 
@@ -188,14 +231,18 @@ impl XdgShellHandler for Sora {
         });
         surface.send_configure();
 
-        let step = self.windows.len() as i32 * CASCADE_STEP;
-        let entry = WindowEntry {
-            window: Window::new_wayland_window(surface),
-            loc: Point::from((step, step)),
-            dirty: true,
-        };
+        self.next_window_id += 1;
+        let id = self.next_window_id;
         let index = self.windows.len();
-        self.windows.push(entry);
+        self.windows.push(WindowEntry {
+            id,
+            window: Window::new_wayland_window(surface),
+            loc: Point::from((0, 0)),
+            dirty: true,
+        });
+        let focus = self.layout.focus();
+        self.layout.insert(id, focus, Orientation::Horizontal);
+        self.layout_dirty = true;
         self.full_damage = true;
         let serial = self.next_serial();
         self.focus_window(index, serial);

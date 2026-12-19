@@ -32,18 +32,17 @@ file map. The roadmap (milestones M0–M6) lives in
   PopupManager), damage tracking with full-frame clear on structural changes,
   pointer/keyboard routing via Seat, click-to-focus + raise + activation.
   Verified: foot renders inside sora (grim screenshot). Commit `8ab5a9f`.
+- M2 step 1 — `layout.rs`: pure dwindle engine (splits with orientation and
+  ratio, insert-next-to-focus, remove with collapse, swap, focus cycling,
+  proportional geometry assignment), 10 unit tests, `cargo test` in CI.
+  Commit `ff4ec4a`.
 
 ## Next
 
-- M2 — dwindle tiling core, split into committed sub-steps:
-  1. `layout.rs`: pure dwindle tree (splits, ratios, append/remove/swap,
-     focus order, geometry assignment) + unit tests.
-  2. Wire layout into the compositor: apply tile rects to windows on
-     map/layout change (verify how xdg clients resize themselves).
-  3. Workspaces per output: switch, move window.
-  4. Keybinds (mod+...): close, workspace switch, focus move, swap,
-     split direction toggle, fullscreen.
-  5. Floating toggle + manual input verification in the nested window.
+- M2 step 2 — wire layout into the compositor:
+  - map windows into the layout, apply tile rects on map/layout change,
+    keybinds come in step 4
+- M2 steps 3–5 — workspaces per output, keybinds, floating toggle.
 - Then M3 (config + IPC), M4 (effects), M5 (Quickshell), M6 (polish).
 
 ## File map

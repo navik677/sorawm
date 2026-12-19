@@ -8,6 +8,7 @@ mod state;
 
 use std::{sync::Arc, time::Instant};
 
+use crate::layout::Layout;
 use smithay::{
     backend::{
         input::{
@@ -33,7 +34,7 @@ use smithay::{
         wayland_server::{Client, Display, ListeningSocket},
         winit::platform::pump_events::PumpStatus,
     },
-    utils::{Physical, Point, Rectangle, Scale, Transform},
+    utils::{Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{
         compositor::CompositorState, output::OutputManagerState, seat::WaylandFocus,
         selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState,
@@ -69,6 +70,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         seat,
         keyboard,
         windows: Vec::new(),
+        layout: Layout::new(),
+        next_window_id: 0,
+        layout_dirty: true,
         popup_manager: PopupManager::default(),
         pointer_pos: Point::from((0.0, 0.0)),
         full_damage: true,
@@ -116,6 +120,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let status = winit.dispatch_new_events(|event| match event {
             WinitEvent::Resized { .. } => {
                 state.full_damage = true;
+                state.layout_dirty = true;
                 output.change_current_state(
                     Some(Mode {
                         size: backend.window_size(),
@@ -188,6 +193,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let scale = Scale::from(backend.scale_factor());
         let size = backend.window_size();
 
+        if state.layout_dirty {
+            state.layout_dirty = false;
+            let factor = backend.scale_factor();
+            let logical = Size::from((
+                (size.w as f64 / factor).round() as i32,
+                (size.h as f64 / factor).round() as i32,
+            ));
+            state.apply_layout(Rectangle::from_size(logical));
+        }
+
         // Union of the damaged regions of all dirty windows; structural
         // changes repaint the whole frame.
         let mut damage: Option<Rectangle<i32, Physical>> =
@@ -240,7 +255,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Clear the full frame: regions outside the damage rectangle may
             // hold stale or uninitialized framebuffer contents.
             frame.clear(CLEAR_COLOR, &[Rectangle::from_size(size)])?;
-            draw_render_elements(&mut frame, 1.0, &elements, &[damage])?;
+            draw_render_elements(&mut frame, scale.to_f64(), &elements, &[damage])?;
             // The nested compositor handles presentation sync for us, so the
             // fence is intentionally ignored here (M1+ will await it on DRM).
             let _ = frame.finish()?;
