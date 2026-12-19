@@ -1,0 +1,8 @@
+[package]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+name = "sora-cli"
+description = "Command-line client for the sora compositor IPC socket"
+
+[dependencies]

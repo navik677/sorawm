@@ -83,6 +83,8 @@ pub struct Sora {
     pub config: crate::config::Config,
     /// Set by the `exit` action; the main loop quits on it.
     pub should_exit: bool,
+    /// Logical size of the nested output, for IPC-driven geometry.
+    pub output_size: Size<i32, Logical>,
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,

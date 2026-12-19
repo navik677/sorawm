@@ -4,6 +4,7 @@
 //! pointer/keyboard input routing and click-to-focus. Tiling arrives in M2.
 
 mod config;
+mod ipc;
 mod layout;
 mod state;
 
@@ -151,6 +152,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         held_mods: 0,
         config,
         should_exit: false,
+        output_size: Size::from((0, 0)),
         popup_manager: PopupManager::default(),
         pointer_pos: Point::from((0.0, 0.0)),
         full_damage: true,
@@ -164,6 +166,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let (mut backend, mut winit) = winit::init::<GlesRenderer>()?;
+    state.output_size = Size::from((
+        (backend.window_size().w as f64 / backend.scale_factor()).round() as i32,
+        (backend.window_size().h as f64 / backend.scale_factor()).round() as i32,
+    ));
+    let ipc = ipc::IpcServer::bind();
     let mut clients: Vec<Client> = Vec::new();
     let start = Instant::now();
 
@@ -199,6 +206,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             WinitEvent::Resized { .. } => {
                 state.full_damage = true;
                 state.layout_dirty = true;
+                state.output_size = Size::from((
+                    (backend.window_size().w as f64 / backend.scale_factor()).round() as i32,
+                    (backend.window_size().h as f64 / backend.scale_factor()).round() as i32,
+                ));
                 output.change_current_state(
                     Some(Mode {
                         size: backend.window_size(),
@@ -299,6 +310,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if state.should_exit {
             tracing::info!("exit requested via IPC or bind");
             return Ok(());
+        }
+
+        if let Some(ipc) = &ipc {
+            ipc.poll(&mut state);
         }
 
         // Hot-reload: poll the config file for changes (cheap stat per frame).

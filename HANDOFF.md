@@ -64,11 +64,19 @@ file map. The roadmap (milestones M0–M6) lives in
   draw ALL elements over the full frame. Verified: two test clients both
   render; foot with output renders fully on opaque background.
 
+- M3 step 2 — IPC: unix socket `$XDG_RUNTIME_DIR/sora.sock` (non-blocking,
+  polled per frame; a blocking listener froze the loop once), line protocol,
+  commands: close, workspace N, movetoworkspace N, focus next|prev,
+  togglefloating, exit, activewindow, workspaces, version. `crates/sora-cli`
+  sends them. Verified end-to-end with test-client. NOTE: activewindow
+  reports id+rect, not title — smithay 0.7 keeps titles in private role
+  data; track SetTitle ourselves if needed (M5).
+
 ## Next
 
 - M2 step 6 (optional polish): pointer drag/resize for floating windows.
 - Manual keybind check when a key-injection tool is available.
-- Then M3 (config + IPC), M4 (effects), M5 (Quickshell), M6 (polish).
+- Then M4 (effects), M5 (Quickshell), M6 (polish).
 
 ## Resolved: "client surfaces render partially" was a misdiagnosis
 

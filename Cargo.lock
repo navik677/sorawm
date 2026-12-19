@@ -1357,6 +1357,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sora-cli"
+version = "0.1.0"
+
+[[package]]
 name = "sora-client"
 version = "0.0.0"
 dependencies = [
