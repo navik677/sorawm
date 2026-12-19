@@ -683,6 +683,9 @@ impl WlrLayerShellHandler for Sora {
             return;
         }
         tracing::info!(namespace, "layer surface mapped");
+        // Exclusive zones change the tiling area: re-arrange and re-layout
+        // so tiles shrink/grow around the new bar.
+        self.layout_dirty = true;
         self.full_damage = true;
     }
 
@@ -693,6 +696,7 @@ impl WlrLayerShellHandler for Sora {
             .cloned();
         if let Some(layer) = found {
             layer_map_for_output(&self.output).unmap_layer(&layer);
+            self.layout_dirty = true;
             self.full_damage = true;
         }
     }

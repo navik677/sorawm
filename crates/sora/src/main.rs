@@ -12,7 +12,6 @@ mod state;
 use std::{sync::Arc, time::Instant};
 
 use crate::layout::Layout;
-use smithay::reexports::wayland_server::Resource as _;
 use smithay::{
     backend::{
         input::{
@@ -366,6 +365,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut map = layer_map_for_output(&output);
             map.arrange();
             let zone = map.non_exclusive_zone();
+            tracing::debug!(?zone, "tiling zone");
             state.apply_layout(Rectangle::new(zone.loc, zone.size));
         }
 
@@ -403,23 +403,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         {
             let (renderer, mut framebuffer) = backend.bind()?;
 
-            if std::env::var_os("SORA_TREE_DEBUG").is_some() {
-                for entry in state.windows.iter().filter(|e| e.workspace == active) {
-                    entry.window.with_surfaces(|surface, _| {
-                        use smithay::wayland::compositor::SurfaceAttributes;
-                        use smithay::wayland::compositor::with_states;
-                        let has_buffer = with_states(surface, |states| {
-                            states
-                                .cached_state
-                                .get::<SurfaceAttributes>()
-                                .current()
-                                .buffer
-                                .is_some()
-                        });
-                        tracing::debug!(surface = ?surface.id(), has_buffer, "tree surface");
-                    });
-                }
-            }
             // Build render elements up-front (the renderer is borrowed
             // mutably by `render` below), keeping them per window in z-order.
             let mut prepared: Vec<(
@@ -516,6 +499,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 tracing::debug!(
                     geometry = ?entry.window.geometry(),
                     elements = elements.len(),
+                    alpha = entry.alpha.value,
+                    loc = ?entry.loc,
+                    floating = entry.floating,
                     "rendering window"
                 );
                 let loc = entry.loc.to_physical_precise_round(scale);
