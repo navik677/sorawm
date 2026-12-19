@@ -6,7 +6,8 @@ use crate::layout::{Layout, Orientation, WindowId};
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_data_device, delegate_foreign_toplevel_list,
-    delegate_layer_shell, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
+    delegate_layer_shell, delegate_output, delegate_seat, delegate_session_lock, delegate_shm,
+    delegate_xdg_shell,
     desktop::{
         LayerSurface as DesktopLayerSurface, PopupKind, PopupManager, Window, WindowSurfaceType,
         layer_map_for_output,
@@ -18,7 +19,7 @@ use smithay::{
         wayland_server::{
             Client, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
-            protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
+            protocol::{wl_buffer, wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
         },
     },
     utils::{Logical, Point, Rectangle, Serial, Size},
@@ -38,6 +39,7 @@ use smithay::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
             },
         },
+        session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
         shell::{
             wlr_layer::{
                 Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
@@ -80,6 +82,13 @@ pub struct Sora {
     pub xdg_shell_state: XdgShellState,
     pub layer_shell: WlrLayerShellState,
     pub foreign_toplevel: ForeignToplevelListState,
+    pub session_lock: SessionLockManagerState,
+    /// ext-session-lock surfaces, one per locked output (empty when unlocked).
+    pub lock_surfaces: Vec<LockSurface>,
+    /// True while a session lock is active.
+    pub locked: bool,
+    /// True once a lock surface was mapped: gates auto-unlock on client death.
+    pub lock_surfaces_seen: bool,
     pub shm_state: ShmState,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
@@ -214,6 +223,11 @@ impl Sora {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        // While locked, all pointer input goes to the lock screen.
+        if self.locked {
+            let surface = self.lock_surfaces.first()?.wl_surface().clone();
+            return Some((surface, pos));
+        }
         if let Some(hit) = self.layer_surface_at(pos) {
             return Some(hit);
         }
@@ -632,6 +646,16 @@ impl CompositorHandler for Sora {
             }
         }
 
+        // Lock surfaces repaint through full-frame damage, like layer surfaces.
+        if self.locked
+            && self
+                .lock_surfaces
+                .iter()
+                .any(|ls| ls.wl_surface().id() == surface.id())
+        {
+            self.full_damage = true;
+        }
+
         // Layer surfaces: arrange on every commit (this sends pending
         // configures) and send the initial configure on the first commit,
         // as the wlr-layer-shell protocol requires.
@@ -660,6 +684,53 @@ impl CompositorHandler for Sora {
 impl ForeignToplevelListHandler for Sora {
     fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
         &mut self.foreign_toplevel
+    }
+}
+
+impl SessionLockHandler for Sora {
+    fn lock_state(&mut self) -> &mut SessionLockManagerState {
+        &mut self.session_lock
+    }
+
+    fn lock(&mut self, confirmation: SessionLocker) {
+        if self.locked {
+            // Dropping the confirmation notifies the client about the failure.
+            return;
+        }
+        self.locked = true;
+        tracing::info!("session locked");
+        self.full_damage = true;
+        confirmation.lock();
+    }
+
+    fn unlock(&mut self) {
+        if !self.locked {
+            return;
+        }
+        self.locked = false;
+        self.lock_surfaces.clear();
+        tracing::info!("session unlocked");
+        self.full_damage = true;
+    }
+
+    fn new_surface(&mut self, surface: LockSurface, _output: WlOutput) {
+        tracing::info!("lock surface mapped");
+        self.lock_surfaces_seen = true;
+        self.lock_surfaces.push(surface.clone());
+        // The lock screen covers the whole output: tell the client its size
+        // before smithay's bind-time configure goes out (send_configure is a
+        // no-op until the server sets a pending size, and a client that
+        // commits without ever seeing a configure violates the protocol).
+        let size = self.output_size;
+        surface.with_pending_state(|state| {
+            state.size = Some(Size::from((size.w.max(0) as u32, size.h.max(0) as u32)))
+        });
+        // Route keyboard input to the lock screen while locked.
+        let keyboard = self.keyboard.clone();
+        let owned = surface.wl_surface().clone();
+        let serial = self.next_serial();
+        keyboard.set_focus(self, Some(owned), serial);
+        self.full_damage = true;
     }
 }
 
@@ -750,6 +821,7 @@ impl ClientData for ClientState {
 delegate_xdg_shell!(Sora);
 delegate_layer_shell!(Sora);
 delegate_foreign_toplevel_list!(Sora);
+delegate_session_lock!(Sora);
 delegate_compositor!(Sora);
 delegate_shm!(Sora);
 delegate_seat!(Sora);

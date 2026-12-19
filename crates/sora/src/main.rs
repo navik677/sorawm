@@ -20,7 +20,7 @@ use smithay::{
         },
         renderer::{
             Color32F, Frame, Renderer,
-            element::{AsRenderElements, surface::WaylandSurfaceRenderElement},
+            element::{AsRenderElements, Kind, surface::WaylandSurfaceRenderElement},
             gles::GlesRenderer,
             utils::draw_render_elements,
         },
@@ -39,11 +39,12 @@ use smithay::{
     },
     utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{
-        compositor::CompositorState,
+        compositor::{CompositorState, with_states},
         foreign_toplevel_list::ForeignToplevelListState,
         output::OutputManagerState,
         seat::WaylandFocus,
         selection::data_device::DataDeviceState,
+        session_lock::{SessionLockHandler, SessionLockManagerState},
         shell::{
             wlr_layer::{Layer as WlrLayer, WlrLayerShellState},
             xdg::XdgShellState,
@@ -88,6 +89,10 @@ fn mtime_of(path: &std::path::Path) -> Option<std::time::SystemTime> {
 
 /// Handles a key press against the config keymap. Returns true if consumed.
 fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) -> bool {
+    // Keybinds are inert while a session lock is up.
+    if state.locked {
+        return false;
+    }
     let Some(bind) = state
         .config
         .binds
@@ -177,6 +182,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         xdg_shell_state: XdgShellState::new::<Sora>(&dh),
         layer_shell: WlrLayerShellState::new::<Sora>(&dh),
         foreign_toplevel: ForeignToplevelListState::new::<Sora>(&dh),
+        session_lock: SessionLockManagerState::new::<Sora, _>(&dh, |_client: &Client| true),
+        lock_surfaces: Vec::new(),
+        locked: false,
+        lock_surfaces_seen: false,
         output: output.clone(),
         shm_state: ShmState::new::<Sora>(&dh, vec![]),
         seat_state,
@@ -347,6 +356,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             ipc.poll(&mut state);
         }
 
+        // Auto-unlock if the lock client died: no lock surface left alive.
+        if state.locked && state.lock_surfaces_seen {
+            state.lock_surfaces.retain(|ls| ls.alive());
+            if state.lock_surfaces.is_empty() {
+                state.unlock();
+            }
+        }
+
         // Hot-reload: poll the config file for changes (cheap stat per frame).
         let mtime = mtime_of(&config_path);
         if mtime != config_mtime {
@@ -473,6 +490,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
 
+            // Session lock surfaces: built here because the renderer is
+            // borrowed mutably by `render` below.
+            let mut lock_elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
+            if state.locked {
+                for lock_surface in state.lock_surfaces.iter() {
+                    let surface = lock_surface.wl_surface().clone();
+                    let element = with_states(&surface, |states| {
+                        WaylandSurfaceRenderElement::from_surface(
+                            renderer,
+                            &surface,
+                            states,
+                            Point::<f64, Physical>::from((0.0, 0.0)),
+                            1.0,
+                            Kind::Unspecified,
+                        )
+                    });
+                    match element {
+                        Ok(Some(el)) => lock_elements.push(el),
+                        Ok(None) => {}
+                        Err(err) => tracing::warn!(error = ?err, "lock surface render failed"),
+                    }
+                }
+                tracing::debug!(count = lock_elements.len(), "lock elements prepared");
+            }
+
             let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
             // Clear the full frame: regions outside the damage rectangle may
             // hold stale or uninitialized framebuffer contents.
@@ -562,6 +604,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             layer_above.sort_by_key(|(order, _)| *order);
             for (_, elements) in layer_above {
                 draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
+            }
+
+            // Lock screens cover everything, including overlay layers.
+            if state.locked && !lock_elements.is_empty() {
+                draw_render_elements(&mut frame, scale.to_f64(), &lock_elements, &[full])?;
             }
             tracing::debug!(?damage, "rendering frame");
 

@@ -12,7 +12,16 @@ use wayland_client::{
         wl_subsurface, wl_surface,
     },
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::{
+    ext::session_lock::v1::client::{
+        ext_session_lock_manager_v1::{self, ExtSessionLockManagerV1},
+        ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
+        ext_session_lock_v1::{self, ExtSessionLockV1},
+    },
+    xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+};
+
+use wayland_client::protocol::wl_output;
 
 const WIDTH: i32 = 200;
 const HEIGHT: i32 = 150;
@@ -410,7 +419,273 @@ impl Dispatch<wl_compositor::WlCompositor, ()> for Client {
     }
 }
 
+// ── ext-session-lock test mode (--lock) ─────────────────────────────
+//
+// Protocol-compliant lock client: lock the session, wait for the first
+// configure, ack it, commit one solid buffer, hold the lock screen for
+// inspection, then unlock_and_destroy. Verifies the compositor side of
+// ext-session-lock-v1 (clients that commit before acking get killed by
+// smithay, so this client follows the protocol strictly).
+
+/// Solid ARGB8888 buffer of the given size via a shm pool.
+fn solid_buffer(
+    shm: &wl_shm::WlShm,
+    qh: &QueueHandle<LockClient>,
+    w: u32,
+    h: u32,
+    rgba: [u8; 4],
+    tag: &str,
+) -> Option<wl_buffer::WlBuffer> {
+    let size = (w as usize) * (h as usize) * 4;
+    let path = format!("/dev/shm/sora-lock-client-{tag}.bin");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .ok()?;
+    file.set_len(size as u64).ok()?;
+    let mut mmap = unsafe { memmap2::MmapMut::map_mut(&file) }.ok()?;
+    for px in mmap.as_chunks_mut::<4>().0 {
+        px.copy_from_slice(&rgba);
+    }
+    let pool = shm.create_pool(file.as_fd(), size as i32, qh, ());
+    let buffer = pool.create_buffer(
+        0,
+        w as i32,
+        h as i32,
+        w as i32 * 4,
+        wl_shm::Format::Argb8888,
+        qh,
+        (),
+    );
+    pool.destroy();
+    drop(mmap);
+    let _ = std::fs::remove_file(&path);
+    Some(buffer)
+}
+
+#[derive(Default)]
+struct LockClient {
+    compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
+    manager: Option<ExtSessionLockManagerV1>,
+    lock: Option<ExtSessionLockV1>,
+    output: Option<wl_output::WlOutput>,
+    surface: Option<wl_surface::WlSurface>,
+    buffer: Option<wl_buffer::WlBuffer>,
+    configured: bool,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for LockClient {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
+            match interface.as_str() {
+                "wl_compositor" => {
+                    state.compositor = Some(registry.bind::<wl_compositor::WlCompositor, _, _>(
+                        name,
+                        version,
+                        qh,
+                        (),
+                    ));
+                }
+                "wl_shm" => {
+                    state.shm =
+                        Some(registry.bind::<wl_shm::WlShm, _, _>(name, version.min(1), qh, ()));
+                }
+                "wl_output" if state.output.is_none() => {
+                    state.output = Some(registry.bind::<wl_output::WlOutput, _, _>(
+                        name,
+                        version.min(4),
+                        qh,
+                        (),
+                    ));
+                }
+                "ext_session_lock_manager_v1" => {
+                    state.manager =
+                        Some(registry.bind::<ExtSessionLockManagerV1, _, _>(name, version, qh, ()));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, ()> for LockClient {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_output::WlOutput,
+        _event: wl_output::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+macro_rules! empty_dispatch {
+    ($ty:ty, $event:ty) => {
+        impl Dispatch<$ty, ()> for LockClient {
+            fn event(
+                _state: &mut Self,
+                _proxy: &$ty,
+                _event: $event,
+                _data: &(),
+                _conn: &Connection,
+                _qh: &QueueHandle<Self>,
+            ) {
+            }
+        }
+    };
+}
+
+empty_dispatch!(wl_shm::WlShm, wl_shm::Event);
+empty_dispatch!(wl_shm_pool::WlShmPool, wl_shm_pool::Event);
+empty_dispatch!(wl_buffer::WlBuffer, wl_buffer::Event);
+empty_dispatch!(wl_compositor::WlCompositor, wl_compositor::Event);
+empty_dispatch!(wl_surface::WlSurface, wl_surface::Event);
+
+impl Dispatch<ExtSessionLockManagerV1, ()> for LockClient {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ExtSessionLockManagerV1,
+        _event: ext_session_lock_manager_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ExtSessionLockV1, ()> for LockClient {
+    fn event(
+        state: &mut Self,
+        _proxy: &ExtSessionLockV1,
+        event: ext_session_lock_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_session_lock_v1::Event::Locked => {
+                eprintln!("lock client: locked event");
+                let (Some(lock), Some(compositor), Some(output)) = (
+                    state.lock.clone(),
+                    state.compositor.clone(),
+                    state.output.clone(),
+                ) else {
+                    eprintln!("lock client: missing lock/compositor/output");
+                    return;
+                };
+                // Do not commit here: the protocol forbids committing the
+                // lock surface before the first configure ack.
+                let surface = compositor.create_surface(qh, ());
+                lock.get_lock_surface(&surface, &output, qh, ());
+                state.surface = Some(surface);
+                eprintln!("lock client: get_lock_surface sent");
+            }
+            ext_session_lock_v1::Event::Finished => {}
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ExtSessionLockSurfaceV1, ()> for LockClient {
+    fn event(
+        state: &mut Self,
+        _proxy: &ExtSessionLockSurfaceV1,
+        event: ext_session_lock_surface_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let ext_session_lock_surface_v1::Event::Configure {
+            serial,
+            width,
+            height,
+        } = event
+        {
+            {
+                if state.configured {
+                    return;
+                }
+                let Some(shm) = state.shm.clone() else {
+                    return;
+                };
+                // Teal lock screen, easy to spot against sora's dark clear.
+                let Some(buffer) =
+                    solid_buffer(&shm, qh, width, height, [0xff, 0x00, 0x80, 0x80], "lock")
+                else {
+                    return;
+                };
+                state.buffer = Some(buffer.clone());
+                _proxy.ack_configure(serial);
+                if let Some(surface) = state.surface.as_ref() {
+                    surface.attach(Some(&buffer), 0, 0);
+                    surface.commit();
+                    state.configured = true;
+                    eprintln!("lock client: committed {width}x{height} lock buffer");
+                }
+            }
+        }
+    }
+}
+
+fn run_lock() -> Result<(), Box<dyn std::error::Error>> {
+    let conn = Connection::connect_to_env()?;
+    let mut state = LockClient::default();
+    let mut event_queue = conn.new_event_queue();
+    let qh = event_queue.handle();
+
+    let _registry = conn.display().get_registry::<(), _>(&qh, ());
+    event_queue.roundtrip(&mut state)?;
+
+    let Some(manager) = state.manager.clone() else {
+        eprintln!("lock client: compositor has no ext_session_lock_manager_v1");
+        return Ok(());
+    };
+    // The lock request carries a new_id: keep the returned proxy so its
+    // events dispatch to this state and we can send requests on it.
+    state.lock = Some(manager.lock(&qh, ()));
+    // Locked -> get_lock_surface -> configure -> ack -> commit.
+    event_queue.roundtrip(&mut state)?;
+    event_queue.roundtrip(&mut state)?;
+    if !state.configured {
+        eprintln!("lock client: never got a configure");
+        return Ok(());
+    }
+    // Requests queued inside event handlers are not sent until the next
+    // flush: push the commit now so the lock screen is up during the hold.
+    event_queue.flush()?;
+    event_queue.roundtrip(&mut state)?;
+
+    // Hold the lock screen so it can be inspected from the test script.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    if let Some(lock) = state.lock.clone() {
+        lock.unlock_and_destroy();
+        event_queue.roundtrip(&mut state)?;
+        eprintln!("lock client: unlock_and_destroy sent");
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().any(|arg| arg == "--lock") {
+        return run_lock();
+    }
     let conn = Connection::connect_to_env()?;
     let mut state = Client::default();
     let mut event_queue = conn.new_event_queue();
