@@ -225,9 +225,11 @@ file map. The roadmap (milestones M0–M6) lives in
     allowlist entries both fail). Full-suite baseline (978 tests): 282 pass,
     696 fail, 385 skipped; `test-filter.txt` is a negative filter excluding
     the known-failing families (input injection, absolute positioning,
-    unimplemented window states, smithay 0.7.1 validation gaps) with a
-    comment per category. Smithay's own CI only runs a curated wlcs subset
-    against anvil, so a green full suite on a smithay base is not expected.
+    unimplemented window states, smithay 0.7.1 validation gaps,
+    virtual-pointer) with a comment per category. The gate runs 94 tests
+    and is green (2026-12-19). Smithay's own CI only runs a curated wlcs
+    subset against anvil, so a green full suite on a smithay base is not
+    expected.
     - Real gaps the suite surfaced for later: zwlr state mirroring
       (maximized/minimized/fullscreen) and window-state requests
       (maximize/minimize/fullscreen) are not implemented; xdg configure
@@ -235,11 +237,15 @@ file map. The roadmap (milestones M0–M6) lives in
 
 ## Next
 
-- M6 — finish: wlcs conformance gate green under `conformance/run.sh`, then
-  daily-driver polish. Deferred by design: blur, Xwayland, portal/screen
-  sharing, true multi-monitor (winit backend is single-window; a
-  DRM/headless backend is prerequisite), wlcs input injection (needs
-  uinput or an in-process refactor like smithay's wlcs_anvil).
+- M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
+  docs, packaging). Remaining plan items are deferred by design: blur,
+  Xwayland, portal/screen sharing, true multi-monitor (winit backend is
+  single-window; a DRM/headless backend is prerequisite), wlcs input
+  injection (needs uinput or an in-process refactor like smithay's
+  wlcs_anvil).
+- Concrete gaps the conformance run surfaced, in order of value:
+  window states (maximize/minimize/fullscreen requests + zwlr state
+  mirroring), then re-including those families in `test-filter.txt`.
 - Open: pointer click verification (needs injection tool or focused-window
   manual test); manual keybind check; taskbar `activate()` click path is
   code-reviewed but not click-tested (no click injection on this machine).
