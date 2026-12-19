@@ -234,7 +234,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         refresh: 60_000,
                     }),
                     None,
-                    None,
+                    // Keep the fractional scale: layer-shell geometry and
+                    // the tiling zone derive logical sizes from it.
+                    Some(smithay::output::Scale::Fractional(backend.scale_factor())),
                     None,
                 );
             }
