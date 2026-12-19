@@ -5,8 +5,8 @@ use std::{borrow::Cow, os::unix::io::OwnedFd};
 use crate::layout::{Layout, Orientation, WindowId};
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_data_device, delegate_layer_shell, delegate_output,
-    delegate_seat, delegate_shm, delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_foreign_toplevel_list,
+    delegate_layer_shell, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
     desktop::{
         LayerSurface as DesktopLayerSurface, PopupKind, PopupManager, Window, WindowSurfaceType,
         layer_map_for_output,
@@ -28,6 +28,9 @@ use smithay::{
             CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
             TraversalAction, with_states, with_surface_tree_downward,
         },
+        foreign_toplevel_list::{
+            ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState,
+        },
         seat::WaylandFocus,
         selection::{
             SelectionHandler,
@@ -40,7 +43,10 @@ use smithay::{
                 Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
                 WlrLayerShellHandler, WlrLayerShellState,
             },
-            xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
+            xdg::{
+                PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+                XdgToplevelSurfaceData,
+            },
         },
         shm::{ShmHandler, ShmState},
     },
@@ -52,6 +58,12 @@ pub struct WindowEntry {
     pub id: WindowId,
     /// Map fade-in alpha spring (M4 effects).
     pub alpha: crate::anim::Spring,
+    /// Current xdg toplevel title (tracked via `title_changed`).
+    pub title: String,
+    /// Current xdg toplevel app id (tracked via `app_id_changed`).
+    pub app_id: String,
+    /// Foreign-toplevel-management handle, kept for shells' taskbars.
+    pub foreign: smithay::wayland::foreign_toplevel_list::ForeignToplevelHandle,
     pub window: Window,
     pub loc: Point<i32, Logical>,
     /// Last tile rect assigned by the layout.
@@ -67,6 +79,7 @@ pub struct Sora {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub layer_shell: WlrLayerShellState,
+    pub foreign_toplevel: ForeignToplevelListState,
     pub shm_state: ShmState,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
@@ -113,16 +126,42 @@ impl Sora {
         Serial::from(self.serial)
     }
 
+    /// Reads the current xdg toplevel title/app id from the (public) role
+    /// data attached to the surface.
+    pub fn toplevel_meta(surface: &WlSurface) -> (String, String) {
+        with_states(surface, |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .map(|data| {
+                    let role = data.lock().unwrap();
+                    (
+                        role.title.clone().unwrap_or_default(),
+                        role.app_id.clone().unwrap_or_default(),
+                    )
+                })
+                .unwrap_or_default()
+        })
+    }
+
     /// Drops windows whose toplevel died. Returns true if the map changed.
     pub fn prune_dead(&mut self) -> bool {
         let before = self.windows.len();
-        self.windows.retain(|entry| {
-            entry
+        let mut dead: Vec<ForeignToplevelHandle> = Vec::new();
+        self.windows.retain_mut(|entry| {
+            let alive = entry
                 .window
                 .toplevel()
                 .map(|toplevel| toplevel.wl_surface().is_alive())
-                .unwrap_or(false)
+                .unwrap_or(false);
+            if !alive {
+                dead.push(entry.foreign.clone());
+            }
+            alive
         });
+        for handle in dead {
+            self.foreign_toplevel.remove_toplevel(&handle);
+        }
         if self.windows.len() != before {
             let live: Vec<WindowId> = self.windows.iter().map(|entry| entry.id).collect();
             for layout in &mut self.layouts {
@@ -222,6 +261,9 @@ impl Sora {
             id,
             window: entry.window.clone(),
             alpha: entry.alpha.clone(),
+            title: entry.title,
+            app_id: entry.app_id,
+            foreign: entry.foreign.clone(),
             loc: entry.loc,
             rect,
             workspace,
@@ -466,6 +508,10 @@ impl XdgShellHandler for Sora {
         let id = self.next_window_id;
         let index = self.windows.len();
         let workspace = self.active_workspace;
+        let (title, app_id) = Self::toplevel_meta(surface.wl_surface());
+        let foreign = self
+            .foreign_toplevel
+            .new_toplevel::<Sora>(title.clone(), app_id.clone());
         self.windows.push(WindowEntry {
             id,
             window: Window::new_wayland_window(surface),
@@ -474,6 +520,9 @@ impl XdgShellHandler for Sora {
                 spring.set_target(1.0);
                 spring
             },
+            title,
+            app_id,
+            foreign,
             loc: Point::from((0, 0)),
             rect: Rectangle::from_size(Size::from((0, 0))),
             workspace,
@@ -507,6 +556,36 @@ impl XdgShellHandler for Sora {
         _positioner: PositionerState,
         _token: u32,
     ) {
+    }
+
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        let (title, _) = Self::toplevel_meta(surface.wl_surface());
+        let Some(entry) = self.windows.iter_mut().find(|entry| {
+            entry
+                .window
+                .wl_surface()
+                .is_some_and(|s| s.id() == surface.wl_surface().id())
+        }) else {
+            return;
+        };
+        entry.title = title;
+        entry.foreign.send_title(&entry.title);
+        entry.foreign.send_done();
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        let (_, app_id) = Self::toplevel_meta(surface.wl_surface());
+        let Some(entry) = self.windows.iter_mut().find(|entry| {
+            entry
+                .window
+                .wl_surface()
+                .is_some_and(|s| s.id() == surface.wl_surface().id())
+        }) else {
+            return;
+        };
+        entry.app_id = app_id;
+        entry.foreign.send_app_id(&entry.app_id);
+        entry.foreign.send_done();
     }
 }
 
@@ -575,6 +654,12 @@ impl CompositorHandler for Sora {
             }
             self.full_damage = true;
         }
+    }
+}
+
+impl ForeignToplevelListHandler for Sora {
+    fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
+        &mut self.foreign_toplevel
     }
 }
 
@@ -660,6 +745,7 @@ impl ClientData for ClientState {
 // Macros used to delegate protocol handling to types in the app state.
 delegate_xdg_shell!(Sora);
 delegate_layer_shell!(Sora);
+delegate_foreign_toplevel_list!(Sora);
 delegate_compositor!(Sora);
 delegate_shm!(Sora);
 delegate_seat!(Sora);

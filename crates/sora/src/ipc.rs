@@ -115,14 +115,20 @@ fn process(state: &mut Sora, request: &str) -> String {
             "ok".to_string()
         }
         "activewindow" => {
-            // smithay 0.7 keeps the toplevel title in private role data;
-            // report id + geometry instead until we track SetTitle ourselves.
             let Some(id) = state.focused_window() else {
                 return "none".to_string();
             };
-            let entry = state.windows.iter().find(|entry| entry.id == id);
-            match entry {
-                Some(entry) => format!("{id} {}x{}", entry.rect.size.w, entry.rect.size.h),
+            match state.windows.iter().find(|entry| entry.id == id) {
+                Some(entry) if !entry.title.is_empty() => {
+                    format!(
+                        "{} {}x{}",
+                        entry.title, entry.rect.size.w, entry.rect.size.h
+                    )
+                }
+                Some(entry) => format!(
+                    "{} {}x{}",
+                    entry.app_id, entry.rect.size.w, entry.rect.size.h
+                ),
                 None => format!("{id}"),
             }
         }

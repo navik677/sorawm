@@ -41,6 +41,7 @@ use smithay::{
     utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{
         compositor::CompositorState,
+        foreign_toplevel_list::ForeignToplevelListState,
         output::OutputManagerState,
         seat::WaylandFocus,
         selection::data_device::DataDeviceState,
@@ -176,6 +177,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         compositor_state: CompositorState::new::<Sora>(&dh),
         xdg_shell_state: XdgShellState::new::<Sora>(&dh),
         layer_shell: WlrLayerShellState::new::<Sora>(&dh),
+        foreign_toplevel: ForeignToplevelListState::new::<Sora>(&dh),
         output: output.clone(),
         shm_state: ShmState::new::<Sora>(&dh, vec![]),
         seat_state,
