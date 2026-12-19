@@ -49,6 +49,8 @@ use state::{ClientState, Sora};
 const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.12, 1.0);
 const BORDER_ACTIVE: Color32F = Color32F::new(0.3, 0.55, 1.0, 1.0);
 const BORDER_INACTIVE: Color32F = Color32F::new(0.25, 0.25, 0.3, 1.0);
+/// Offset of the floating-window drop shadow, in physical pixels.
+const SHADOW_OFFSET: i32 = 6;
 
 // Linux input keycodes (input-event-codes.h) for modifier tracking.
 // Binds themselves live in the config (see `config.rs`).
@@ -400,7 +402,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     });
                 }
             }
-            let mut elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
+            // Build render elements up-front (the renderer is borrowed
+            // mutably by `render` below), keeping them per window in z-order.
+            let mut prepared: Vec<(
+                crate::layout::WindowId,
+                Vec<WaylandSurfaceRenderElement<GlesRenderer>>,
+            )> = Vec::new();
             for entry in state.windows.iter().filter(|e| e.workspace == active) {
                 if std::env::var_os("SORA_RENDER_DEBUG").is_some()
                     && let Some(surface) = entry.window.wl_surface()
@@ -421,20 +428,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     );
                 }
                 let loc = entry.loc.to_physical_precise_round(scale);
-                elements.extend(AsRenderElements::render_elements(
-                    &entry.window,
-                    renderer,
-                    loc,
-                    scale,
-                    entry.alpha.value as f32,
-                ));
-                tracing::debug!(
-                    geometry = ?entry.window.geometry(),
-                    loc = ?loc,
-                    "rendering window"
-                );
+                let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                    AsRenderElements::render_elements(
+                        &entry.window,
+                        renderer,
+                        loc,
+                        scale,
+                        entry.alpha.value as f32,
+                    );
+                prepared.push((entry.id, elements));
             }
-            tracing::debug!(?damage, elements = elements.len(), "rendering frame");
 
             let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
             // Clear the full frame: regions outside the damage rectangle may
@@ -443,18 +446,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Draw ALL elements over the full frame. The clear above wipes
             // everything, so clipping element drawing to the (partial) frame
             // damage would erase windows that are not dirty in this frame.
-            draw_render_elements(
-                &mut frame,
-                scale.to_f64(),
-                &elements,
-                &[Rectangle::from_size(size)],
-            )?;
-
-            // Window borders on top of the tiles: accent for the focused
-            // window, neutral for the rest. Drawn as four solid bars each.
-            let bw = (scale.x * 2.0).round().max(1.0) as i32;
             let full = Rectangle::from_size(size);
-            for entry in state.windows.iter().filter(|e| e.workspace == active) {
+            let bw = (scale.x * 2.0).round().max(1.0) as i32;
+
+            // Per window in z-order: shadow -> content -> border, so floating
+            // shadows sit under their window and upper borders sit above
+            // lower content.
+            for (id, elements) in prepared {
+                let Some(entry) = state.windows.iter().find(|entry| entry.id == id) else {
+                    continue;
+                };
+                tracing::debug!(
+                    geometry = ?entry.window.geometry(),
+                    elements = elements.len(),
+                    "rendering window"
+                );
                 let loc = entry.loc.to_physical_precise_round(scale);
                 let win_size = entry
                     .window
@@ -462,10 +468,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .size
                     .to_physical_precise_round(scale);
                 let outer = Rectangle::new(loc, win_size);
-                if outer.size.w <= 0 || outer.size.h <= 0 {
+                let visible = outer.size.w > 0 && outer.size.h > 0;
+
+                if visible && entry.floating {
+                    // Simple drop shadow: two offset dark layers.
+                    for (off, alpha) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)] {
+                        let rect = Rectangle::new(
+                            Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
+                            win_size,
+                        );
+                        frame.draw_solid(rect, &[full], Color32F::new(0.0, 0.0, 0.0, alpha))?;
+                    }
+                }
+
+                draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
+
+                if !visible {
                     continue;
                 }
-                let color = if state.focused_window() == Some(entry.id) {
+                // Border bars: accent for the focused window, neutral rest.
+                let color = if state.focused_window() == Some(id) {
                     BORDER_ACTIVE
                 } else {
                     BORDER_INACTIVE
@@ -492,6 +514,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     frame.draw_solid(bar, &[full], color)?;
                 }
             }
+            tracing::debug!(?damage, "rendering frame");
+
             // The nested compositor handles presentation sync for us, so the
             // fence is intentionally ignored here (M1+ will await it on DRM).
             let _ = frame.finish()?;

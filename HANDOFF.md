@@ -70,6 +70,15 @@ file map. The roadmap (milestones M0–M6) lives in
   elements. Verified: alpha ~0.87 at 0.25 s vs 1.0 settled.
 - M4 step 2 — borders: 2px*scale solid bars per window, accent blue for
   focused, neutral gray otherwise. Verified on screen (two clients).
+- M4 step 3 — render loop restructured per window in z-order with
+  shadow -> content -> border interleaving (fixes a borrow conflict:
+  elements are collected before `renderer.render`); floating windows get
+  a two-layer offset drop shadow (verified: 15,15,18 over 25,25,31);
+  close requests fade the window out (alpha spring to 0) while the
+  toplevel dies naturally.
+- M4 deferred (documented, not dropped): rounded corners (needs a custom
+  shader/element), move/workspace-switch animations, real blurred shadows.
+  "Hyprland feel" acceptance is partial: open/close/border/shadow/fade.
 - M3 step 2 — IPC: unix socket `$XDG_RUNTIME_DIR/sora.sock` (non-blocking,
   polled per frame; a blocking listener froze the loop once), line protocol,
   commands: close, workspace N, movetoworkspace N, focus next|prev,

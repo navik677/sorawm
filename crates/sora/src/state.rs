@@ -328,15 +328,21 @@ impl Sora {
         }
     }
 
-    /// Asks the focused window's client to close it.
+    /// Asks the focused window's client to close it, fading it out.
+    ///
+    /// The entry is removed once the toplevel actually dies (`prune_dead`);
+    /// the fade is cosmetic and does not force-unmap anything.
     pub fn close_focused(&mut self) {
         let Some(id) = self.focused_window() else {
             return;
         };
-        if let Some(entry) = self.windows.iter().find(|entry| entry.id == id)
-            && let Some(toplevel) = entry.window.toplevel()
-        {
-            toplevel.send_close();
+        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) {
+            entry.alpha.set_target(0.0);
+            entry.dirty = true;
+            self.full_damage = true;
+            if let Some(toplevel) = entry.window.toplevel() {
+                toplevel.send_close();
+            }
         }
     }
 
