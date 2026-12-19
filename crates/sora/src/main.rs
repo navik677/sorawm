@@ -377,7 +377,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let Some(damage) = damage else {
-            // Idle: nothing changed, skip rendering and submission.
+            // Idle: nothing changed, skip rendering and submission. winit's
+            // pump is non-blocking by design (zero-timeout pump_app_events),
+            // so sleep briefly to keep the loop from spinning at 100% CPU.
+            std::thread::sleep(std::time::Duration::from_millis(2));
             accept_and_dispatch(&mut display, &mut state, &listener, &mut clients)?;
             continue;
         };
