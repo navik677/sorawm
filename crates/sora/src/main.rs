@@ -3,6 +3,7 @@
 //! M1: nested (winit) backend with xdg-toplevel rendering, damage tracking,
 //! pointer/keyboard input routing and click-to-focus. Tiling arrives in M2.
 
+mod anim;
 mod config;
 mod ipc;
 mod layout;
@@ -173,6 +174,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let ipc = ipc::IpcServer::bind();
     let mut clients: Vec<Client> = Vec::new();
     let start = Instant::now();
+    let mut prev = start;
 
     // Advertise a single nested output so clients can see a screen.
     let output = Output::new(
@@ -312,6 +314,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
 
+        // Advance animations; keep repainting while any spring moves.
+        let now = Instant::now();
+        let dt = (now - prev).as_secs_f64().min(0.05);
+        prev = now;
+        for entry in state.windows.iter_mut() {
+            if entry.alpha.step(dt) {
+                entry.dirty = true;
+                state.full_damage = true;
+            }
+        }
+
         if let Some(ipc) = &ipc {
             ipc.poll(&mut state);
         }
@@ -411,7 +424,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     renderer,
                     loc,
                     scale,
-                    1.0,
+                    entry.alpha.value as f32,
                 ));
                 tracing::debug!(
                     geometry = ?entry.window.geometry(),

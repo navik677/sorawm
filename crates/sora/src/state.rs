@@ -42,6 +42,8 @@ use smithay::{
 pub struct WindowEntry {
     /// Stable id used by the layout engine.
     pub id: WindowId,
+    /// Map fade-in alpha spring (M4 effects).
+    pub alpha: crate::anim::Spring,
     pub window: Window,
     pub loc: Point<i32, Logical>,
     /// Last tile rect assigned by the layout.
@@ -173,6 +175,7 @@ impl Sora {
         self.windows.push(WindowEntry {
             id,
             window: entry.window.clone(),
+            alpha: entry.alpha.clone(),
             loc: entry.loc,
             rect,
             workspace,
@@ -414,6 +417,11 @@ impl XdgShellHandler for Sora {
         self.windows.push(WindowEntry {
             id,
             window: Window::new_wayland_window(surface),
+            alpha: {
+                let mut spring = crate::anim::Spring::new(0.0);
+                spring.set_target(1.0);
+                spring
+            },
             loc: Point::from((0, 0)),
             rect: Rectangle::from_size(Size::from((0, 0))),
             workspace,
