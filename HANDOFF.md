@@ -185,9 +185,61 @@ file map. The roadmap (milestones M0–M6) lives in
     before every E2E run (never `pkill -f` a pattern matching the shell
     command itself — it kills the running shell).
 
+- M6 progress (2026-12-19):
+  - Commit `e45bb30` — idle-inhibit: `zwp_idle_inhibit_manager_v1` global,
+    inhibitor surfaces tracked in `idle_inhibitors` (dead ones pruned each
+    loop) for future power management; `sora-client --inhibit` probe
+    verifies add/remove end to end.
+  - Commits `cec6368`/`355f853` — README rewritten for the M0–M5 state
+    (architecture, protocols, IPC, config) plus packaging basics
+    (`packaging/sora.desktop`, `cargo install` instructions verified with
+    a release install into a test root).
+  - Commit `f2af7c8` — `sora-wlcs` cdylib: the wlcs runner dlopens it and
+    drives sora **out-of-process** (unlike smithay's in-process wlcs_anvil):
+    `start` spawns the compositor with a private `XDG_RUNTIME_DIR` (the
+    parent-session socket is symlinked in, because sora's winit backend
+    reaches the parent through the same variable), `create_client_socket`
+    hands wlcs a fresh connected stream, `stop` kills the child.
+    Pointer/touch handles are no-ops and `position_window_absolute` does
+    nothing (sora tiles), so input- and placement-dependent tests fail by
+    design; the descriptor advertises exactly the globals sora serves,
+    which makes wlcs skip unsupported protocol groups.
+    - wlcs (canonical/wlcs main) requires such an integration module;
+      older standalone runs against `WAYLAND_DISPLAY` no longer exist.
+      Building it needed: googletest built+installed locally (no system
+      gtest), Boost headers from the boostorg 1.93 release tarball (only
+      header-only parts are used), and two local build fixes in the wlcs
+      tree: `-DHAVE_INSTANTIATE_TEST_SUITE_P=ON` (its check runs before
+      find_package(GtestGmock) and false-positives) and
+      `-Wno-error=subobject-linkage` for newer GCC.
+  - Commit `a1c5ae0` — fix: dead windows are pruned between
+    `dispatch_clients` and `flush_clients`. Foreign-toplevel handles learn
+    about a destroyed window only in `prune_dead`; when that ran at the top
+    of the event loop, a client that destroyed a window and immediately
+    roundtripped (`wl_display.sync` barrier) could see the sync callback
+    before `closed` was ever queued. Found by wlcs
+    `ExtForeignToplevelListTest.detects_toplevel_closed`.
+  - Conformance harness `crates/sora-wlcs/conformance/`: `run.sh` runs wlcs
+    against the module and diffs failures against
+    `expected-failures.txt` (prism-style gate: regressions and stale
+    allowlist entries both fail). Full-suite baseline (978 tests): 282 pass,
+    696 fail, 385 skipped; `test-filter.txt` is a negative filter excluding
+    the known-failing families (input injection, absolute positioning,
+    unimplemented window states, smithay 0.7.1 validation gaps) with a
+    comment per category. Smithay's own CI only runs a curated wlcs subset
+    against anvil, so a green full suite on a smithay base is not expected.
+    - Real gaps the suite surfaced for later: zwlr state mirroring
+      (maximized/minimized/fullscreen) and window-state requests
+      (maximize/minimize/fullscreen) are not implemented; xdg configure
+      ack validation order differs from the protocol tests (smithay 0.7.1).
+
 ## Next
 
-- M6 — polish / daily driver (per sora-plan.md).
+- M6 — finish: wlcs conformance gate green under `conformance/run.sh`, then
+  daily-driver polish. Deferred by design: blur, Xwayland, portal/screen
+  sharing, true multi-monitor (winit backend is single-window; a
+  DRM/headless backend is prerequisite), wlcs input injection (needs
+  uinput or an in-process refactor like smithay's wlcs_anvil).
 - Open: pointer click verification (needs injection tool or focused-window
   manual test); manual keybind check; taskbar `activate()` click path is
   code-reviewed but not click-tested (no click injection on this machine).

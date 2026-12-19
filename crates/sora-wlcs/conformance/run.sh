@@ -42,7 +42,7 @@ if [[ ! -x "$sora_bin" ]]; then
     echo "error: sora binary not found: '$sora_bin' (build with: cargo build -p sora)" >&2
     exit 2
 fi
-export SORA_BIN
+export SORA_BIN="$sora_bin"
 
 filter="$(grep -vE '^\s*(#|$)' "$here/test-filter.txt" | head -n1)"
 
