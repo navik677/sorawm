@@ -64,6 +64,12 @@ file map. The roadmap (milestones M0–M6) lives in
   draw ALL elements over the full frame. Verified: two test clients both
   render; foot with output renders fully on opaque background.
 
+- M4 step 1 — animation engine (`anim.rs`, damped spring + 2 tests):
+  window map fade-in (alpha 0->1), spring stepped per frame with clamped
+  dt, animating windows keep frames dirty, alpha passed to render
+  elements. Verified: alpha ~0.87 at 0.25 s vs 1.0 settled.
+- M4 step 2 — borders: 2px*scale solid bars per window, accent blue for
+  focused, neutral gray otherwise. Verified on screen (two clients).
 - M3 step 2 — IPC: unix socket `$XDG_RUNTIME_DIR/sora.sock` (non-blocking,
   polled per frame; a blocking listener froze the loop once), line protocol,
   commands: close, workspace N, movetoworkspace N, focus next|prev,

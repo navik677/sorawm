@@ -47,6 +47,8 @@ use smithay::{
 use state::{ClientState, Sora};
 
 const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.12, 1.0);
+const BORDER_ACTIVE: Color32F = Color32F::new(0.3, 0.55, 1.0, 1.0);
+const BORDER_INACTIVE: Color32F = Color32F::new(0.25, 0.25, 0.3, 1.0);
 
 // Linux input keycodes (input-event-codes.h) for modifier tracking.
 // Binds themselves live in the config (see `config.rs`).
@@ -447,6 +449,49 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 &elements,
                 &[Rectangle::from_size(size)],
             )?;
+
+            // Window borders on top of the tiles: accent for the focused
+            // window, neutral for the rest. Drawn as four solid bars each.
+            let bw = (scale.x * 2.0).round().max(1.0) as i32;
+            let full = Rectangle::from_size(size);
+            for entry in state.windows.iter().filter(|e| e.workspace == active) {
+                let loc = entry.loc.to_physical_precise_round(scale);
+                let win_size = entry
+                    .window
+                    .geometry()
+                    .size
+                    .to_physical_precise_round(scale);
+                let outer = Rectangle::new(loc, win_size);
+                if outer.size.w <= 0 || outer.size.h <= 0 {
+                    continue;
+                }
+                let color = if state.focused_window() == Some(entry.id) {
+                    BORDER_ACTIVE
+                } else {
+                    BORDER_INACTIVE
+                };
+                let bars = [
+                    Rectangle::new(outer.loc, Size::from((outer.size.w, bw))),
+                    Rectangle::new(
+                        Point::<i32, Physical>::from((
+                            outer.loc.x,
+                            outer.loc.y + outer.size.h - bw,
+                        )),
+                        Size::from((outer.size.w, bw)),
+                    ),
+                    Rectangle::new(outer.loc, Size::from((bw, outer.size.h))),
+                    Rectangle::new(
+                        Point::<i32, Physical>::from((
+                            outer.loc.x + outer.size.w - bw,
+                            outer.loc.y,
+                        )),
+                        Size::from((bw, outer.size.h)),
+                    ),
+                ];
+                for bar in bars {
+                    frame.draw_solid(bar, &[full], color)?;
+                }
+            }
             // The nested compositor handles presentation sync for us, so the
             // fence is intentionally ignored here (M1+ will await it on DRM).
             let _ = frame.finish()?;
