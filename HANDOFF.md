@@ -86,12 +86,39 @@ file map. The roadmap (milestones M0–M6) lives in
   sends them. Verified end-to-end with test-client. NOTE: activewindow
   reports id+rect, not title — smithay 0.7 keeps titles in private role
   data; track SetTitle ourselves if needed (M5).
+- Architecture (user directive): sora is the compositor CORE only — no UI
+  code in the repo. Bars/shells are separate modular components outside the
+  repo (waybar-like bar, Quickshell shell), coupled to sora solely through
+  the IPC socket. Demo shell lives at `~/.config/quickshell/sora-demo/`
+  (external Quickshell config; discovers workspace count via
+  `sora-cli workspaces`, switches via `sora-cli workspace N`, path
+  overridable with `SORA_CLI` env).
+- Idle CPU fix: winit `dispatch_new_events` pumps with a zero timeout, so
+  the loop spun at ~98% CPU when idle; added a 2 ms sleep on the no-damage
+  path. Verified: 97.6% -> sleeping (`Sl`), exits on TERM.
+- M5 step 1 — wlr-layer-shell (commit `8dd0fc2`): WlrLayerShellState +
+  handler; layer surfaces map onto the nested output via smithay LayerMap;
+  initial configure on first commit, arrange() per commit; Background/
+  Bottom layers render below windows, Top/Overlay above; tiling area =
+  non-exclusive zone (bars reserve space); pointer_focus checks layer
+  surfaces first (click-to-focus stays window-only). Verified on screen:
+  Quickshell demo bar renders at top with exclusive zone (pixel check:
+  bar #1e1e2e rows 0..53 phys, window border starts at 54).
+- Pointer input findings (open): under Hyprland 0.57 the nested sora window
+  receives wl_pointer motion only while it is FOCUSED in Hyprland
+  (`hl.dsp.focus({window='<address>'})` then hover -> motion flows, probe
+  scripts in /tmp/opencode/pointer-probe*.sh); unfocused hover and button
+  injection remain unverified — no click injection tool on this machine.
+  Layer-surface pointer routing is implemented but not end-to-end verified.
 
 ## Next
 
-- M2 step 6 (optional polish): pointer drag/resize for floating windows.
-- Manual keybind check when a key-injection tool is available.
-- Then M4 (effects), M5 (Quickshell), M6 (polish).
+- M5 step 2 — foreign-toplevel-management (taskbar support for shells).
+- M5 step 3 — output-management is already advertised (OutputManagerState);
+  verify xdg-output works for shells; session-lock only if the plan demands.
+- M6 — polish / daily driver.
+- Open: pointer click verification (needs injection tool or focused-window
+  manual test); manual keybind check.
 
 ## Resolved: "client surfaces render partially" was a misdiagnosis
 
