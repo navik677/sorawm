@@ -22,6 +22,10 @@ use wayland_protocols::{
         ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
         ext_session_lock_v1::{self, ExtSessionLockV1},
     },
+    wp::idle_inhibit::zv1::client::{
+        zwp_idle_inhibit_manager_v1::{self, ZwpIdleInhibitManagerV1},
+        zwp_idle_inhibitor_v1::{self, ZwpIdleInhibitorV1},
+    },
     xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
 };
 
@@ -757,6 +761,127 @@ fn run_toplevels() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// ── idle-inhibit probe (--inhibit) ──────────────────────────────
+//
+// Creates an idle inhibitor on a dummy surface, holds it for a couple of
+// seconds and destroys it; the compositor should log add/remove.
+
+#[derive(Default)]
+struct InhibitClient {
+    compositor: Option<wl_compositor::WlCompositor>,
+    manager: Option<ZwpIdleInhibitManagerV1>,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for InhibitClient {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
+            match interface.as_str() {
+                "wl_compositor" => {
+                    state.compositor = Some(registry.bind::<wl_compositor::WlCompositor, _, _>(
+                        name,
+                        version,
+                        qh,
+                        (),
+                    ));
+                }
+                "zwp_idle_inhibit_manager_v1" => {
+                    state.manager =
+                        Some(registry.bind::<ZwpIdleInhibitManagerV1, _, _>(name, version, qh, ()));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_compositor::WlCompositor, ()> for InhibitClient {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_compositor::WlCompositor,
+        _event: wl_compositor::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZwpIdleInhibitManagerV1, ()> for InhibitClient {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwpIdleInhibitManagerV1,
+        _event: zwp_idle_inhibit_manager_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZwpIdleInhibitorV1, ()> for InhibitClient {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwpIdleInhibitorV1,
+        _event: zwp_idle_inhibitor_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for InhibitClient {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_surface::WlSurface,
+        _event: wl_surface::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+fn run_inhibit() -> Result<(), Box<dyn std::error::Error>> {
+    let conn = Connection::connect_to_env()?;
+    let mut state = InhibitClient::default();
+    let mut event_queue = conn.new_event_queue();
+    let qh = event_queue.handle();
+
+    let _registry = conn.display().get_registry::<(), _>(&qh, ());
+    event_queue.roundtrip(&mut state)?;
+    // Binds queued during dispatch are not sent until a flush.
+    event_queue.flush()?;
+    event_queue.roundtrip(&mut state)?;
+    let (Some(compositor), Some(manager)) = (state.compositor.clone(), state.manager.clone())
+    else {
+        eprintln!("inhibit probe: missing wl_compositor/zwp_idle_inhibit_manager_v1");
+        return Ok(());
+    };
+
+    let surface = compositor.create_surface(&qh, ());
+    let inhibitor = manager.create_inhibitor(&surface, &qh, ());
+    event_queue.roundtrip(&mut state)?;
+    eprintln!("inhibit probe: inhibitor created, holding 2 s");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    inhibitor.destroy();
+    event_queue.roundtrip(&mut state)?;
+    eprintln!("inhibit probe: inhibitor destroyed");
+    Ok(())
+}
+
 fn run_lock() -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
     let mut state = LockClient::default();
@@ -801,6 +926,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if std::env::args().any(|arg| arg == "--toplevels") {
         return run_toplevels();
+    }
+    if std::env::args().any(|arg| arg == "--inhibit") {
+        return run_inhibit();
     }
     let conn = Connection::connect_to_env()?;
     let mut state = Client::default();

@@ -42,6 +42,7 @@ use smithay::{
     wayland::{
         compositor::{CompositorState, with_states},
         foreign_toplevel_list::ForeignToplevelListState,
+        idle_inhibit::IdleInhibitManagerState,
         output::OutputManagerState,
         seat::WaylandFocus,
         selection::data_device::DataDeviceState,
@@ -177,6 +178,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     output.set_preferred(mode);
     let _wl_output_global = output.create_global::<Sora>(&dh);
     let _output_manager = OutputManagerState::new_with_xdg_output::<Sora>(&dh);
+    // Idle-inhibit global: dispatch delegates to the stateless manager type,
+    // so only the global registration matters here.
+    let _idle_inhibit = IdleInhibitManagerState::new::<Sora>(&dh);
 
     let mut state = Sora {
         compositor_state: CompositorState::new::<Sora>(&dh),
@@ -184,6 +188,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         layer_shell: WlrLayerShellState::new::<Sora>(&dh),
         foreign_toplevel: ForeignToplevelListState::new::<Sora>(&dh),
         zwlr_toplevel: crate::zwlr_toplevel::ZwlrToplevelState::new::<Sora>(&dh),
+        idle_inhibitors: Vec::new(),
         session_lock: SessionLockManagerState::new::<Sora, _>(&dh, |_client: &Client| true),
         lock_surfaces: Vec::new(),
         locked: false,

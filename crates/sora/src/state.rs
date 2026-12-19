@@ -6,8 +6,8 @@ use crate::layout::{Layout, Orientation, WindowId};
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_data_device, delegate_foreign_toplevel_list,
-    delegate_layer_shell, delegate_output, delegate_seat, delegate_session_lock, delegate_shm,
-    delegate_xdg_shell,
+    delegate_idle_inhibit, delegate_layer_shell, delegate_output, delegate_seat,
+    delegate_session_lock, delegate_shm, delegate_xdg_shell,
     desktop::{
         LayerSurface as DesktopLayerSurface, PopupKind, PopupManager, Window, WindowSurfaceType,
         layer_map_for_output,
@@ -32,6 +32,7 @@ use smithay::{
         foreign_toplevel_list::{
             ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState,
         },
+        idle_inhibit::IdleInhibitHandler,
         seat::WaylandFocus,
         selection::{
             SelectionHandler,
@@ -86,6 +87,8 @@ pub struct Sora {
     pub foreign_toplevel: ForeignToplevelListState,
     /// zwlr-foreign-toplevel-manager state for wlroots-style taskbar clients.
     pub zwlr_toplevel: crate::zwlr_toplevel::ZwlrToplevelState,
+    /// Surfaces currently holding an idle inhibitor (dead ones pruned on read).
+    pub idle_inhibitors: Vec<WlSurface>,
     pub session_lock: SessionLockManagerState,
     /// ext-session-lock surfaces, one per locked output (empty when unlocked).
     pub lock_surfaces: Vec<LockSurface>,
@@ -159,6 +162,8 @@ impl Sora {
 
     /// Drops windows whose toplevel died. Returns true if the map changed.
     pub fn prune_dead(&mut self) -> bool {
+        // Inhibitor surfaces can die without an explicit destroy request.
+        self.idle_inhibitors.retain(|surface| surface.is_alive());
         let before = self.windows.len();
         let mut dead: Vec<ForeignToplevelHandle> = Vec::new();
         let mut dead_zwlr: Vec<crate::zwlr_toplevel::ZwlrHandle> = Vec::new();
@@ -704,6 +709,26 @@ impl ForeignToplevelListHandler for Sora {
     }
 }
 
+impl IdleInhibitHandler for Sora {
+    /// Track inhibitor surfaces so power management (when it arrives) can
+    /// ask whether anything is inhibiting idle. sora has no blanking of its
+    /// own yet; the outer session (logind/DPMS) still owns the physical panel.
+    fn inhibit(&mut self, surface: WlSurface) {
+        if !self.idle_inhibitors.iter().any(|s| s == &surface) {
+            tracing::info!("idle inhibitor added");
+            self.idle_inhibitors.push(surface);
+        }
+    }
+
+    fn uninhibit(&mut self, surface: WlSurface) {
+        let before = self.idle_inhibitors.len();
+        self.idle_inhibitors.retain(|s| s != &surface);
+        if self.idle_inhibitors.len() != before {
+            tracing::info!("idle inhibitor removed");
+        }
+    }
+}
+
 impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
     fn zwlr_toplevel_state(&mut self) -> &mut crate::zwlr_toplevel::ZwlrToplevelState {
         &mut self.zwlr_toplevel
@@ -861,6 +886,7 @@ impl ClientData for ClientState {
 delegate_xdg_shell!(Sora);
 delegate_layer_shell!(Sora);
 delegate_foreign_toplevel_list!(Sora);
+delegate_idle_inhibit!(Sora);
 delegate_session_lock!(Sora);
 delegate_compositor!(Sora);
 delegate_shm!(Sora);
