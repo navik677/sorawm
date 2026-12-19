@@ -77,6 +77,25 @@ Facts established (do not re-derive):
   in `WaylandSurfaceRenderElement::src()` may assume the buffer is
   logical-sized).
 
+Probe results (all with `crates/test-client`, a minimal wl_shm+xdg client):
+
+- P1 single 200x150 commit: renders FULLY. Texture path OK.
+- P2 five same-size buffer rotations: FULLY. Not the update path.
+- P3 resize to 400x300: FULLY. Not the resize path.
+- P4 wl_surface.damage on every commit: FULLY. Not the damage path.
+- P5 one subsurface child at offset: FULLY. Not subsurfaces per se.
+- foot 1.27 log reveals: "no decoration manager available - using CSDs
+  unconditionally" -> foot draws its window frame (top bar, edges, corners
+  = the 9/10 surfaces in its tree) as client-side decorations.
+- CAVEAT: tracing to a redirected file is block-buffered; logs truncated on
+  SIGTERM. Use stderr or flush before concluding anything from logs.
+
+Remaining suspects: foot CSD commit pattern (buffer_delta + frequent partial
+damage on child surfaces), or something in our commit/damage bookkeeping for
+subsurfaces. Next probes: replicate CSD-like child commits with buffer_delta
+and partial damage; or implement zxdg_toplevel_decoration_v1 (ServerSide) to
+make foot stop using CSD and see if it renders fully.
+
 Suggested next probes (in order):
 
 1. Tiny test client committing one solid-color shm buffer (no subsurfaces,

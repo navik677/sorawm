@@ -40,6 +40,7 @@ use smithay::{
         selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState,
     },
 };
+use smithay::reexports::wayland_server::Resource as _;
 use state::{ClientState, Sora};
 
 const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.12, 1.0);
@@ -233,6 +234,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         {
             let (renderer, mut framebuffer) = backend.bind()?;
 
+            if std::env::var_os("SORA_TREE_DEBUG").is_some() {
+                for entry in &state.windows {
+                    entry.window.with_surfaces(|surface, _| {
+                        use smithay::wayland::compositor::with_states;
+                        use smithay::wayland::compositor::SurfaceAttributes;
+                        let has_buffer = with_states(surface, |states| {
+                            states
+                                .cached_state
+                                .get::<SurfaceAttributes>()
+                                .current()
+                                .buffer
+                                .is_some()
+                        });
+                        tracing::debug!(surface = ?surface.id(), has_buffer, "tree surface");
+                    });
+                }
+            }
             let mut elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
             for entry in &state.windows {
                 let loc = entry.loc.to_physical_precise_round(scale);
