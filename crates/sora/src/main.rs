@@ -371,7 +371,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Clear the full frame: regions outside the damage rectangle may
             // hold stale or uninitialized framebuffer contents.
             frame.clear(CLEAR_COLOR, &[Rectangle::from_size(size)])?;
-            draw_render_elements(&mut frame, scale.to_f64(), &elements, &[damage])?;
+            // Draw ALL elements over the full frame. The clear above wipes
+            // everything, so clipping element drawing to the (partial) frame
+            // damage would erase windows that are not dirty in this frame.
+            draw_render_elements(
+                &mut frame,
+                scale.to_f64(),
+                &elements,
+                &[Rectangle::from_size(size)],
+            )?;
             // The nested compositor handles presentation sync for us, so the
             // fence is intentionally ignored here (M1+ will await it on DRM).
             let _ = frame.finish()?;

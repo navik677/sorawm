@@ -45,22 +45,35 @@ file map. The roadmap (milestones M0–M6) lives in
   render/damage/frame throttling filtered by active workspace. Keybinds not
   yet exercised by hand (no wayland key injection tool on this machine);
   logic covered by build + layout unit tests.
-- Rendering investigation RESOLVED — see below; foot and test-client render
-  fully. Visual QA unblocked.
+- M2 step 5 — floating toggle (Super+V): focused window leaves the dwindle
+  tree, gets a centered 800x600 rect + configure; toggling back re-inserts
+  and re-tiles. Focus moved to `Sora.focused` (single source of truth) with
+  per-workspace focus memory, so floating windows stay keyboard-reachable.
+- ROOT CAUSE of the "partial rendering" artifact found and fixed: the loop
+  cleared the ENTIRE frame every frame but passed the (partial) frame damage
+  to `draw_render_elements`, which clips element drawing to it. Any window
+  not dirty in the current frame was therefore erased to the clear color —
+  foot (continuous partial damage) showed only its last damage region, and
+  with two clients only the last-dirty one survived. Fix: clear full frame,
+  draw ALL elements over the full frame. Verified: two test clients both
+  render; foot with output renders fully on opaque background.
 
 ## Next
 
-- M2 step 5 — floating toggle (floating flag per window, bypass layout,
-  pointer drag + resize later).
+- M2 step 6 (optional polish): pointer drag/resize for floating windows.
 - Manual keybind check when a key-injection tool is available.
 - Then M3 (config + IPC), M4 (effects), M5 (Quickshell), M6 (polish).
 
 ## Resolved: "client surfaces render partially" was a misdiagnosis
 
-Conclusion: nothing was broken in the texture path. Empty foot shows "first
-row + black" (correct), non-empty foot renders fully, and several earlier
-screenshots were cropped at stale window positions. Original symptom text
-kept below for history.
+Conclusion (2026-12-19, final): the texture path was never broken. The real
+bug was frame-damage handling: full-frame clear + damage-clipped element
+drawing erased every window that was not dirty in the current frame (see
+Done section). With that fixed, empty foot shows "first row + black"
+(correct for an empty terminal), foot with output renders fully, and several
+earlier screenshots were also cropped at stale window positions. Colour
+calibration: wl_shm argb8888 is B,G,R,A in memory; yellow bytes render cyan.
+Original symptom text kept below for history.
 
 Symptom: a mapped xdg client (foot, alacritty) shows only its first text row
 plus a pure-black rectangle; other regions show the clear color. Present
