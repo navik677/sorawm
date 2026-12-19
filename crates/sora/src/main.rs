@@ -27,7 +27,7 @@ use smithay::{
         },
         winit::{self, WinitEvent},
     },
-    desktop::PopupManager,
+    desktop::{PopupManager, layer_map_for_output},
     input::{
         SeatState,
         keyboard::FilterResult,
@@ -40,8 +40,15 @@ use smithay::{
     },
     utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{
-        compositor::CompositorState, output::OutputManagerState, seat::WaylandFocus,
-        selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState,
+        compositor::CompositorState,
+        output::OutputManagerState,
+        seat::WaylandFocus,
+        selection::data_device::DataDeviceState,
+        shell::{
+            wlr_layer::{Layer as WlrLayer, WlrLayerShellState},
+            xdg::XdgShellState,
+        },
+        shm::ShmState,
     },
 };
 use state::{ClientState, Sora};
@@ -139,9 +146,37 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "config loaded"
     );
 
+    let (mut backend, mut winit) = winit::init::<GlesRenderer>()?;
+
+    // Advertise a single nested output so clients can see a screen.
+    let output = Output::new(
+        "NESTED-0".to_string(),
+        PhysicalProperties {
+            size: (508, 305).into(),
+            subpixel: Subpixel::Unknown,
+            make: "sora".to_string(),
+            model: "nested".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: backend.window_size(),
+        refresh: 60_000,
+    };
+    output.change_current_state(
+        Some(mode),
+        None,
+        Some(smithay::output::Scale::Fractional(backend.scale_factor())),
+        None,
+    );
+    output.set_preferred(mode);
+    let _wl_output_global = output.create_global::<Sora>(&dh);
+    let _output_manager = OutputManagerState::new_with_xdg_output::<Sora>(&dh);
+
     let mut state = Sora {
         compositor_state: CompositorState::new::<Sora>(&dh),
         xdg_shell_state: XdgShellState::new::<Sora>(&dh),
+        layer_shell: WlrLayerShellState::new::<Sora>(&dh),
+        output: output.clone(),
         shm_state: ShmState::new::<Sora>(&dh, vec![]),
         seat_state,
         data_device_state: DataDeviceState::new::<Sora>(&dh),
@@ -170,7 +205,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "sora listening for Wayland clients"
     );
 
-    let (mut backend, mut winit) = winit::init::<GlesRenderer>()?;
     state.output_size = Size::from((
         (backend.window_size().w as f64 / backend.scale_factor()).round() as i32,
         (backend.window_size().h as f64 / backend.scale_factor()).round() as i32,
@@ -179,30 +213,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut clients: Vec<Client> = Vec::new();
     let start = Instant::now();
     let mut prev = start;
-
-    // Advertise a single nested output so clients can see a screen.
-    let output = Output::new(
-        "NESTED-0".to_string(),
-        PhysicalProperties {
-            size: (508, 305).into(),
-            subpixel: Subpixel::Unknown,
-            make: "sora".to_string(),
-            model: "nested".to_string(),
-        },
-    );
-    let mode = Mode {
-        size: backend.window_size(),
-        refresh: 60_000,
-    };
-    output.change_current_state(
-        Some(mode),
-        None,
-        Some(smithay::output::Scale::Fractional(backend.scale_factor())),
-        None,
-    );
-    output.set_preferred(mode);
-    let _wl_output_global = output.create_global::<Sora>(&dh);
-    let _output_manager = OutputManagerState::new_with_xdg_output::<Sora>(&dh);
 
     loop {
         state.prune_dead();
@@ -230,6 +240,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let scale = Scale::from(backend.scale_factor());
                 let pos = Point::<f64, Physical>::from((event.x(), event.y()));
                 let logical = pos.to_logical(scale);
+                tracing::debug!(?logical, "pointer motion");
                 state.pointer_pos = logical;
                 let focus = state.pointer_focus(logical);
                 let location = focus.as_ref().map(|(_, local)| *local).unwrap_or(logical);
@@ -346,12 +357,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
         if state.layout_dirty {
             state.layout_dirty = false;
-            let factor = backend.scale_factor();
-            let logical = Size::from((
-                (size.w as f64 / factor).round() as i32,
-                (size.h as f64 / factor).round() as i32,
-            ));
-            state.apply_layout(Rectangle::from_size(logical));
+            // Re-arrange layer surfaces first: their exclusive zones shrink
+            // the area available to tiles.
+            let mut map = layer_map_for_output(&output);
+            map.arrange();
+            let zone = map.non_exclusive_zone();
+            state.apply_layout(Rectangle::new(zone.loc, zone.size));
         }
 
         // Union of the damaged regions of all dirty windows; structural
@@ -442,6 +453,39 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 prepared.push((entry.id, elements));
             }
 
+            // Layer surfaces: Background/Bottom render below normal windows,
+            // Top/Overlay above. Collected up-front for the same borrow reason.
+            let mut layer_below: Vec<(u8, Vec<WaylandSurfaceRenderElement<GlesRenderer>>)> =
+                Vec::new();
+            let mut layer_above: Vec<(u8, Vec<WaylandSurfaceRenderElement<GlesRenderer>>)> =
+                Vec::new();
+            {
+                let map = layer_map_for_output(&output);
+                for layer in map.layers() {
+                    let Some(geom) = map.layer_geometry(layer) else {
+                        continue;
+                    };
+                    if geom.size.w <= 0 || geom.size.h <= 0 {
+                        continue;
+                    }
+                    let loc = geom.loc.to_physical_precise_round(scale);
+                    let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                        AsRenderElements::render_elements(layer, renderer, loc, scale, 1.0);
+                    let order = match layer.layer() {
+                        WlrLayer::Background => 0,
+                        WlrLayer::Bottom => 1,
+                        WlrLayer::Top => 2,
+                        WlrLayer::Overlay => 3,
+                    };
+                    let bucket = if order <= 1 {
+                        &mut layer_below
+                    } else {
+                        &mut layer_above
+                    };
+                    bucket.push((order, elements));
+                }
+            }
+
             let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
             // Clear the full frame: regions outside the damage rectangle may
             // hold stale or uninitialized framebuffer contents.
@@ -451,6 +495,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // damage would erase windows that are not dirty in this frame.
             let full = Rectangle::from_size(size);
             let bw = (scale.x * 2.0).round().max(1.0) as i32;
+
+            // Background/Bottom layer surfaces below the windows.
+            layer_below.sort_by_key(|(order, _)| *order);
+            for (_, elements) in layer_below {
+                draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
+            }
 
             // Per window in z-order: shadow -> content -> border, so floating
             // shadows sit under their window and upper borders sit above
@@ -516,6 +566,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 for bar in bars {
                     frame.draw_solid(bar, &[full], color)?;
                 }
+            }
+
+            // Top/Overlay layer surfaces (bars, launchers) above everything.
+            layer_above.sort_by_key(|(order, _)| *order);
+            for (_, elements) in layer_above {
+                draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
             }
             tracing::debug!(?damage, "rendering frame");
 

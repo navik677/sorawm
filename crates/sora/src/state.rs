@@ -5,10 +5,14 @@ use std::{borrow::Cow, os::unix::io::OwnedFd};
 use crate::layout::{Layout, Orientation, WindowId};
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_shell,
-    desktop::{PopupKind, PopupManager, Window, WindowSurfaceType},
+    delegate_compositor, delegate_data_device, delegate_layer_shell, delegate_output,
+    delegate_seat, delegate_shm, delegate_xdg_shell,
+    desktop::{
+        LayerSurface as DesktopLayerSurface, PopupKind, PopupManager, Window, WindowSurfaceType,
+        layer_map_for_output,
+    },
     input::{Seat, SeatHandler, SeatState, keyboard::KeyboardHandle},
+    output::Output,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
@@ -22,7 +26,7 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
-            TraversalAction, with_surface_tree_downward,
+            TraversalAction, with_states, with_surface_tree_downward,
         },
         seat::WaylandFocus,
         selection::{
@@ -31,8 +35,12 @@ use smithay::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
             },
         },
-        shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+        shell::{
+            wlr_layer::{
+                Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
+                WlrLayerShellHandler, WlrLayerShellState,
+            },
+            xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
         },
         shm::{ShmHandler, ShmState},
     },
@@ -58,6 +66,7 @@ pub struct WindowEntry {
 pub struct Sora {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
+    pub layer_shell: WlrLayerShellState,
     pub shm_state: ShmState,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
@@ -87,6 +96,8 @@ pub struct Sora {
     pub should_exit: bool,
     /// Logical size of the nested output, for IPC-driven geometry.
     pub output_size: Size<i32, Logical>,
+    /// The single nested output; layer-shell surfaces are mapped onto it.
+    pub output: Output,
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
@@ -156,14 +167,49 @@ impl Sora {
     }
 
     /// Surface under a compositor-space point, with surface-local coordinates.
+    ///
+    /// Layer surfaces (bars, launchers) are checked first: they sit above
+    /// normal windows. Background/Bottom layers are technically below
+    /// windows; accepting that approximation keeps input routing simple.
     pub fn pointer_focus(
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if let Some(hit) = self.layer_surface_at(pos) {
+            return Some(hit);
+        }
         let entry = &self.windows[self.window_at(pos)?];
         let local = entry_local(entry, pos);
         let (surface, _) = entry.window.surface_under(local, WindowSurfaceType::ALL)?;
         Some((surface, local))
+    }
+
+    /// Mapped layer surface under a compositor-space point, with
+    /// surface-local coordinates.
+    pub fn layer_surface_at(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let map = layer_map_for_output(&self.output);
+        // Topmost mapped surface wins.
+        for layer in map.layers().rev() {
+            let Some(geom) = map.layer_geometry(layer) else {
+                continue;
+            };
+            if pos.x < geom.loc.x as f64
+                || pos.y < geom.loc.y as f64
+                || pos.x >= (geom.loc.x + geom.size.w) as f64
+                || pos.y >= (geom.loc.y + geom.size.h) as f64
+            {
+                continue;
+            }
+            let local = Point::from((pos.x - geom.loc.x as f64, pos.y - geom.loc.y as f64));
+            if let Some((surface, _)) = layer.surface_under(local, WindowSurfaceType::ALL) {
+                tracing::debug!(surface = ?surface.id(), "pointer over layer surface");
+                return Some((surface, local));
+            }
+        }
+        None
     }
 
     /// Raises a window to the top and gives it keyboard focus plus activation.
@@ -506,6 +552,64 @@ impl CompositorHandler for Sora {
                 entry.dirty = true;
             }
         }
+
+        // Layer surfaces: arrange on every commit (this sends pending
+        // configures) and send the initial configure on the first commit,
+        // as the wlr-layer-shell protocol requires.
+        if layer_map_for_output(&self.output)
+            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+            .is_some()
+        {
+            let mut map = layer_map_for_output(&self.output);
+            map.arrange();
+            let initial_sent = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<LayerSurfaceData>()
+                    .map(|data| data.lock().unwrap().initial_configure_sent)
+            });
+            if initial_sent == Some(false)
+                && let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+            {
+                layer.layer_surface().send_configure();
+            }
+            self.full_damage = true;
+        }
+    }
+}
+
+impl WlrLayerShellHandler for Sora {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        &mut self.layer_shell
+    }
+
+    fn new_layer_surface(
+        &mut self,
+        surface: WlrLayerSurface,
+        _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+        _layer: WlrLayer,
+        namespace: String,
+    ) {
+        // Single nested output: every layer surface maps onto it. Mapping
+        // triggers an arrange; the initial configure goes out on first commit.
+        let mut map = layer_map_for_output(&self.output);
+        if let Err(err) = map.map_layer(&DesktopLayerSurface::new(surface, namespace.clone())) {
+            tracing::warn!(error = %err, "failed to map layer surface");
+            return;
+        }
+        tracing::info!(namespace, "layer surface mapped");
+        self.full_damage = true;
+    }
+
+    fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        let found = layer_map_for_output(&self.output)
+            .layers()
+            .find(|layer| layer.layer_surface() == &surface)
+            .cloned();
+        if let Some(layer) = found {
+            layer_map_for_output(&self.output).unmap_layer(&layer);
+            self.full_damage = true;
+        }
     }
 }
 
@@ -555,6 +659,7 @@ impl ClientData for ClientState {
 
 // Macros used to delegate protocol handling to types in the app state.
 delegate_xdg_shell!(Sora);
+delegate_layer_shell!(Sora);
 delegate_compositor!(Sora);
 delegate_shm!(Sora);
 delegate_seat!(Sora);
