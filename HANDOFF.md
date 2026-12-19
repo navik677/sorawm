@@ -130,13 +130,34 @@ file map. The roadmap (milestones M0–M6) lives in
   surface states (traversal holds the lock); nesting `with_states` inside it
   deadlocks. The exploratory SORA_TREE_DEBUG block was removed for this.
 
+- M5 step 3 — output-management verified: `wayland-info` against sora-0
+  shows wl_output v4 + zxdg_output_manager_v1 v3 (plus layer_shell and
+  ext_foreign_toplevel_list).
+- M5 session-lock (commit `8316297`): ext-session-lock-v1 server via
+  smithay SessionLockManagerState; lock grabs keyboard focus for the lock
+  screen and renders it as a full-output overlay above layer surfaces;
+  pointer_focus routes to the lock screen while locked; keybinds inert;
+  dead lock surfaces auto-unlock. Verified E2E with `sora-client --lock`
+  (protocol-compliant test client): lock screen covers the output,
+  unlock restores the desktop.
+  - smithay gotcha: `LockSurface::send_configure` is a no-op until the
+    server sets a pending size (`server_pending`); set the size in
+    `new_surface` before smithay's bind-time configure goes out, or the
+    client never sees a configure and any commit is a protocol error.
+  - wayland-client gotcha: requests queued inside event handlers are not
+    sent until the next flush/roundtrip — flush explicitly before sleeping.
+  - Quickshell 0.3.1 lock client is NOT protocol compliant: it commits the
+    lock surface before acking the first configure (smithay kills the
+    client), and `WlSessionLock.unlock()` is missing at runtime although
+    the qmltypes lists it (unlock via `locked = false`). The demo config
+    `~/.config/quickshell/sora-lock/` stays for reference but cannot work
+    against smithay's strict hook; `sora-client --lock` is the verifier.
+
 ## Next
 
-- M5 step 3 — output-management: verify xdg-output/wl-output binding works
-  for shells (OutputManagerState already advertised); demo-shell acceptance
-  (bar polls workspaces, active highlight, click switching via sora-cli).
-- Session-lock: only if the plan demands (check sora-plan.md M5 scope).
-- M6 — polish / daily driver.
+- M5 demo-shell acceptance: taskbar section in the demo bar via Quickshell
+  `ToplevelManager` (ext-foreign-toplevel client) — proves M5 step 2
+  end-to-end; then M6 (polish / daily driver).
 - Open: pointer click verification (needs injection tool or focused-window
   manual test); manual keybind check.
 
