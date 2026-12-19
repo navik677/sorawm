@@ -1,0 +1,321 @@
+//! Global compositor state: window map, protocol handlers and focus management.
+
+use std::{borrow::Cow, os::unix::io::OwnedFd};
+
+use smithay::{
+    backend::renderer::utils::on_commit_buffer_handler,
+    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
+    delegate_xdg_shell,
+    desktop::{PopupKind, PopupManager, Window, WindowSurfaceType},
+    input::{Seat, SeatHandler, SeatState, keyboard::KeyboardHandle},
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            Client, Resource,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
+        },
+    },
+    utils::{Logical, Point, Serial},
+    wayland::{
+        buffer::BufferHandler,
+        compositor::{
+            CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
+            TraversalAction, with_surface_tree_downward,
+        },
+        seat::WaylandFocus,
+        selection::{
+            SelectionHandler,
+            data_device::{
+                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+            },
+        },
+        shell::xdg::{
+            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+        },
+        shm::{ShmHandler, ShmState},
+    },
+};
+
+/// Cascade offset applied to newly mapped windows.
+const CASCADE_STEP: i32 = 30;
+
+/// A mapped toplevel with compositor-controlled placement.
+pub struct WindowEntry {
+    pub window: Window,
+    pub loc: Point<i32, Logical>,
+    pub dirty: bool,
+}
+
+/// Global compositor state.
+pub struct Sora {
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    pub shm_state: ShmState,
+    pub seat_state: SeatState<Self>,
+    pub data_device_state: DataDeviceState,
+    /// Kept for dispatch commands and grabs (M2+).
+    #[allow(dead_code)]
+    pub seat: Seat<Self>,
+    pub keyboard: KeyboardHandle<Self>,
+    /// Mapped windows, back to front in z-order.
+    pub windows: Vec<WindowEntry>,
+    pub popup_manager: PopupManager,
+    /// Last pointer position in compositor-logical space.
+    pub pointer_pos: Point<f64, Logical>,
+    /// Set when the whole frame must be repainted (startup, structural changes).
+    pub full_damage: bool,
+    /// Monotonic serial counter for input events.
+    pub serial: u32,
+}
+
+impl Sora {
+    pub fn next_serial(&mut self) -> Serial {
+        self.serial += 1;
+        Serial::from(self.serial)
+    }
+
+    /// Drops windows whose toplevel died. Returns true if the map changed.
+    pub fn prune_dead(&mut self) -> bool {
+        let before = self.windows.len();
+        self.windows.retain(|entry| {
+            entry
+                .window
+                .toplevel()
+                .map(|toplevel| toplevel.wl_surface().is_alive())
+                .unwrap_or(false)
+        });
+        if self.windows.len() != before {
+            for entry in &mut self.windows {
+                entry.dirty = true;
+            }
+            self.full_damage = true;
+            return true;
+        }
+        false
+    }
+
+    /// Index of the topmost window receiving input at a compositor-space point.
+    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
+        self.windows
+            .iter()
+            .rev()
+            .position(|entry| {
+                entry
+                    .window
+                    .surface_under(entry_local(entry, pos), WindowSurfaceType::ALL)
+                    .is_some()
+            })
+            .map(|rev| self.windows.len() - 1 - rev)
+    }
+
+    /// Surface under a compositor-space point, with surface-local coordinates.
+    pub fn pointer_focus(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let entry = &self.windows[self.window_at(pos)?];
+        let local = entry_local(entry, pos);
+        let (surface, _) = entry.window.surface_under(local, WindowSurfaceType::ALL)?;
+        Some((surface, local))
+    }
+
+    /// Raises a window to the top and gives it keyboard focus plus activation.
+    pub fn focus_window(&mut self, index: usize, serial: Serial) {
+        let entry = self.windows.remove(index);
+        self.windows.push(WindowEntry {
+            window: entry.window.clone(),
+            loc: entry.loc,
+            dirty: true,
+        });
+        // Raising exposes pixels that belonged to the window underneath.
+        self.full_damage = true;
+        let keyboard = self.keyboard.clone();
+        let surface = self
+            .windows
+            .last()
+            .and_then(|entry| entry.window.wl_surface().map(Cow::into_owned));
+        if let Some(surface) = surface {
+            keyboard.set_focus(self, Some(surface), serial);
+        }
+        for entry in &self.windows {
+            entry.window.set_activated(false);
+        }
+        if let Some(top) = self.windows.last() {
+            top.window.set_activated(true);
+        }
+    }
+}
+
+fn entry_local(entry: &WindowEntry, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+    Point::from((pos.x - entry.loc.x as f64, pos.y - entry.loc.y as f64))
+}
+
+/// Sends pending frame callbacks to a surface tree.
+pub fn send_frames(surface: &WlSurface, time: u32) {
+    with_surface_tree_downward(
+        surface,
+        (),
+        |_, _, &()| TraversalAction::DoChildren(()),
+        |_surface, states, &()| {
+            // Subsurfaces may not have committed user data yet.
+            for callback in states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .frame_callbacks
+                .drain(..)
+            {
+                callback.done(time);
+            }
+        },
+        |_, _, &()| true,
+    );
+}
+
+impl BufferHandler for Sora {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl XdgShellHandler for Sora {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell_state
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        surface.with_pending_state(|state| {
+            state.states.set(xdg_toplevel::State::Activated);
+        });
+        surface.send_configure();
+
+        let step = self.windows.len() as i32 * CASCADE_STEP;
+        let entry = WindowEntry {
+            window: Window::new_wayland_window(surface),
+            loc: Point::from((step, step)),
+            dirty: true,
+        };
+        let index = self.windows.len();
+        self.windows.push(entry);
+        self.full_damage = true;
+        let serial = self.next_serial();
+        self.focus_window(index, serial);
+    }
+
+    fn new_popup(&mut self, popup: PopupSurface, _positioner: PositionerState) {
+        // Tracking lets the popup render above its parent; grab handling and
+        // proper geometry arrive with the tiling work in M2.
+        let _ = self
+            .popup_manager
+            .track_popup(PopupKind::Xdg(popup.clone()));
+        if let Err(err) = popup.send_configure() {
+            tracing::warn!(error = %err, "failed to configure popup");
+        }
+    }
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+
+    fn reposition_request(
+        &mut self,
+        _surface: PopupSurface,
+        _positioner: PositionerState,
+        _token: u32,
+    ) {
+    }
+}
+
+impl SelectionHandler for Sora {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for Sora {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+
+impl ClientDndGrabHandler for Sora {}
+
+impl ServerDndGrabHandler for Sora {
+    fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
+}
+
+impl CompositorHandler for Sora {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor_state
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client
+            .get_data::<ClientState>()
+            .expect("client without state")
+            .compositor_state
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        self.popup_manager.commit(surface);
+
+        for entry in &mut self.windows {
+            let mut hit = false;
+            entry.window.with_surfaces(|other, _| {
+                hit |= other.id() == surface.id();
+            });
+            if hit {
+                entry.window.on_commit();
+                entry.dirty = true;
+            }
+        }
+    }
+}
+
+impl ShmHandler for Sora {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm_state
+    }
+}
+
+impl smithay::wayland::output::OutputHandler for Sora {
+    // wl_output binding needs no extra handling in M1.
+}
+
+impl SeatHandler for Sora {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<Self> {
+        &mut self.seat_state
+    }
+
+    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+
+    fn cursor_image(
+        &mut self,
+        _seat: &Seat<Self>,
+        _image: smithay::input::pointer::CursorImageStatus,
+    ) {
+    }
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, client_id: ClientId) {
+        tracing::info!(?client_id, "client initialized");
+    }
+
+    fn disconnected(&self, client_id: ClientId, reason: DisconnectReason) {
+        tracing::info!(?client_id, ?reason, "client disconnected");
+    }
+}
+
+// Macros used to delegate protocol handling to types in the app state.
+delegate_xdg_shell!(Sora);
+delegate_compositor!(Sora);
+delegate_shm!(Sora);
+delegate_seat!(Sora);
+delegate_data_device!(Sora);
+delegate_output!(Sora);

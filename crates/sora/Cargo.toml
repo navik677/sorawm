@@ -11,6 +11,7 @@ smithay = { workspace = true, features = [
     "backend_winit",
     "renderer_gl",
     "wayland_frontend",
+    "desktop",
 ] }
 tracing = { version = "0.1", features = ["max_level_trace", "release_max_level_debug"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
