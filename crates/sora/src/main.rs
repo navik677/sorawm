@@ -623,6 +623,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 entry.dirty = false;
             }
+            // Layer and lock surfaces need frame callbacks too: Qt-style
+            // clients pace their rendering with wl_surface.frame and stall
+            // after the first buffer without them.
+            for layer in layer_map_for_output(&output).layers() {
+                state::send_frames(layer.layer_surface().wl_surface(), time);
+            }
+            for lock in &state.lock_surfaces {
+                state::send_frames(lock.wl_surface(), time);
+            }
             state.full_damage = false;
         }
 
