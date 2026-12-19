@@ -110,12 +110,32 @@ file map. The roadmap (milestones M0–M6) lives in
   scripts in /tmp/opencode/pointer-probe*.sh); unfocused hover and button
   injection remain unverified — no click injection tool on this machine.
   Layer-surface pointer routing is implemented but not end-to-end verified.
+- M5 step 2 — foreign-toplevel-management (commit `7c3eb8b`): every mapped
+  toplevel gets a ForeignToplevelHandle; title/app_id read from the public
+  XdgToplevelSurfaceData role data and kept fresh via title_changed /
+  app_id_changed (send_title + send_done), handles closed on window death.
+  IPC `activewindow` now reports the real title (M3 limitation resolved).
+- Output scale fix (commit `d05f3cf`): the Resized handler reset scale to
+  None, so layer geometry and the tiling zone treated physical as logical
+  (clients configured ~1.5x too large). Now keeps Fractional(scale).
+- Layer zone re-layout (commit `4b76e76`): new_layer_surface /
+  layer_destroyed now set layout_dirty, so mapping a bar after windows
+  re-applies the non-exclusive zone. Verified: zone shrinks to y=36 h=1120
+  when the demo bar maps, foot text renders below the bar, focus border ok.
+- Misdiagnosis resolved: "black foot" was a crop offset artifact — the foot
+  prompt/text sits at the very top of the window and the crop started below
+  it; the terminal background is genuinely near-black so empty areas look
+  like "not rendered". Foot renders correctly with and without the bar.
+- Deadlock note: `Window::with_surfaces` hands the closure already-locked
+  surface states (traversal holds the lock); nesting `with_states` inside it
+  deadlocks. The exploratory SORA_TREE_DEBUG block was removed for this.
 
 ## Next
 
-- M5 step 2 — foreign-toplevel-management (taskbar support for shells).
-- M5 step 3 — output-management is already advertised (OutputManagerState);
-  verify xdg-output works for shells; session-lock only if the plan demands.
+- M5 step 3 — output-management: verify xdg-output/wl-output binding works
+  for shells (OutputManagerState already advertised); demo-shell acceptance
+  (bar polls workspaces, active highlight, click switching via sora-cli).
+- Session-lock: only if the plan demands (check sora-plan.md M5 scope).
 - M6 — polish / daily driver.
 - Open: pointer click verification (needs injection tool or focused-window
   manual test); manual keybind check.
