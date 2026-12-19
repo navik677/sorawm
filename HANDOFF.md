@@ -153,13 +153,44 @@ file map. The roadmap (milestones M0–M6) lives in
     `~/.config/quickshell/sora-lock/` stays for reference but cannot work
     against smithay's strict hook; `sora-client --lock` is the verifier.
 
+- M5 demo-shell acceptance (2026-12-19): the external demo bar
+  (`~/.config/quickshell/sora-demo/`) is verified live under sora:
+  workspaces poll over IPC (`sora-cli workspaces`, 1 Hz), active one
+  highlighted, taskbar entries from foreign toplevels with the focused
+  window highlighted, clock ticks. Screenshot-verified; poll counters and
+  clock advance between captures, so the bar repaints live.
+  - Commit `1ac6dc8` — zwlr-foreign-toplevel-management server: Quickshell
+    0.3.1's `ToplevelManager` is a **zwlr** client (Hyprland advertises
+    both variants, which is why the bar worked there but not here), so
+    sora now serves the wlroots protocol next to smithay's ext one:
+    manager v3, per-window handles, title/app_id/activated mirroring,
+    closed events, initial burst + replay to late-binding managers,
+    activate/close forwarded to the compositor.
+    - wayland-rs gotcha: protocol `array` events marshal as raw bytes with
+      a byte-count header; the zwlr `state` event needs each enum value
+      as little-endian u32 bytes (Qt divides the byte size by 4).
+  - Commit `b94d1bc` — fix: frame callbacks now drained for layer and lock
+    surfaces. Qt-style clients pace rendering with `wl_surface.frame`;
+    without them a bar commits exactly one buffer and stalls forever
+    (this is why bars/clocks looked "frozen" in earlier probes).
+  - Quickshell 0.3.1 `Process` signals are `started`/`exited`: assigning
+    `onFinished`/`onErrorOccurred` fails config load ("non-existent
+    property") because those are C++ virtuals, not QML signals.
+  - Hyprland 0.57 focus dispatch needs the selector prefix:
+    `hyprctl dispatch 'hl.dsp.focus({window="address:0x..."})'`; a bare
+    address string is silently ignored (dispatch says ok, focus stays).
+  - Test hygiene: killed probe scripts can leak sora/foot/quickshell
+    processes; leaked instances poison screenshots (stale bars, wrong
+    sockets). `pkill -x quickshell; pkill -x foot; pkill -f 'debug/sora$'`
+    before every E2E run (never `pkill -f` a pattern matching the shell
+    command itself — it kills the running shell).
+
 ## Next
 
-- M5 demo-shell acceptance: taskbar section in the demo bar via Quickshell
-  `ToplevelManager` (ext-foreign-toplevel client) — proves M5 step 2
-  end-to-end; then M6 (polish / daily driver).
+- M6 — polish / daily driver (per sora-plan.md).
 - Open: pointer click verification (needs injection tool or focused-window
-  manual test); manual keybind check.
+  manual test); manual keybind check; taskbar `activate()` click path is
+  code-reviewed but not click-tested (no click injection on this machine).
 
 ## Resolved: "client surfaces render partially" was a misdiagnosis
 
