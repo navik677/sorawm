@@ -318,6 +318,20 @@ file map. The roadmap (milestones M0–M6) lives in
     distinguishable. coredumpctl shows the user's andub player SIGSEGV'd
     separately — unrelated to sora.
 
+- Daily-driver polish, part 5 (2026-12-20, kitty session):
+  - `3aa1941` — helper eviction never touches 0×0 windows (no buffer
+    committed yet); slow-starting clients were being yanked at 1s.
+  - `0d38639` — `spawn` action + `command` config field; default bind
+    `alt+enter` spawns kitty pointed at sora's socket.
+  - `df001b4` — **kitty didn't tile**: the map-time configure carried
+    size 0×0 and kitty answered with `xdg_toplevel.set_maximized`
+    (protocol-legal, honored), opening maximized over the whole zone.
+    No map-time configure anymore; the first layout pass configures
+    with real geometry. Verified with a WAYLAND_DEBUG trace (request
+    gone) and tile geometry (kitty takes its half under the bar).
+  - Conformance gate re-run after the configure-on-map change: result
+    recorded below when it lands.
+
 ## Next
 
 - M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
