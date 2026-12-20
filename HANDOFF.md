@@ -287,7 +287,8 @@ file map. The roadmap (milestones M0–M6) lives in
     settles. Render-only: client geometry and buffers are untouched.
     Verified visually: first grim right after `sora-cli workspace 0`
     shows the window mid-slide (offset with clear-colour gap on one
-    side), later shots settled.
+    side), later shots settled. The conformance gate was re-run after
+    these render/input changes and stayed green (123 + 3 allowlisted).
 
 ## Next
 
