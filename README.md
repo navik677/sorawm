@@ -118,8 +118,8 @@ action = "close"
 ```
 
 Actions: `close`, `togglefloating`, `togglemaximized`, `togglefullscreen`,
-`toggleminimized`, `exit`, `focusnext`, `focusprev`, `workspace` /
-`movetoworkspace` (with `arg` = workspace number).
+`toggleminimized`, `swapnext`, `swapprev`, `exit`, `focusnext`, `focusprev`,
+`workspace` / `movetoworkspace` (with `arg` = workspace number).
 
 Default keybinds:
 
@@ -133,6 +133,7 @@ Default keybinds:
 | `super` + `1`…`9` | switch workspace |
 | `super shift` + `1`…`9` | move window to workspace |
 | `super` + `h`/`j`, `super` + `k`/`l` | cycle focus |
+| `super shift` + `h`/`j`, `super shift` + `k`/`l` | swap with neighbour |
 | `super shift` + `q` | exit sora |
 
 Window state: clients may request maximized/fullscreen/minimized via

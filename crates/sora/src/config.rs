@@ -64,6 +64,8 @@ pub enum Action {
     ToggleMaximized,
     ToggleFullscreen,
     ToggleMinimized,
+    SwapNext,
+    SwapPrev,
     Exit,
 }
 
@@ -174,6 +176,10 @@ pub fn default_binds() -> Vec<Bind> {
     push("super", "j", Action::FocusPrev);
     push("super", "k", Action::FocusNext);
     push("super", "l", Action::FocusNext);
+    push("super shift", "h", Action::SwapPrev);
+    push("super shift", "j", Action::SwapPrev);
+    push("super shift", "k", Action::SwapNext);
+    push("super shift", "l", Action::SwapNext);
     binds
 }
 
@@ -229,6 +235,8 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 "togglemaximized" => Action::ToggleMaximized,
                 "togglefullscreen" => Action::ToggleFullscreen,
                 "toggleminimized" => Action::ToggleMinimized,
+                "swapnext" => Action::SwapNext,
+                "swapprev" => Action::SwapPrev,
                 "exit" => Action::Exit,
                 "focusnext" => Action::FocusNext,
                 "focusprev" => Action::FocusPrev,
@@ -294,6 +302,13 @@ mod tests {
         assert!(config.binds.iter().any(|b| b.key == key_code("m").unwrap()
             && b.mods == [Modifier::Super, Modifier::Shift]
             && b.action == Action::ToggleMaximized));
+        // Window swaps: super+shift+h/j previous, super+shift+k/l next.
+        assert!(config.binds.iter().any(|b| b.key == key_code("l").unwrap()
+            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.action == Action::SwapNext));
+        assert!(config.binds.iter().any(|b| b.key == key_code("h").unwrap()
+            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.action == Action::SwapPrev));
     }
 
     #[test]

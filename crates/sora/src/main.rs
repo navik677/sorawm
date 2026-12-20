@@ -124,6 +124,14 @@ fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) ->
             let serial = state.next_serial();
             state.cycle_focus(delta, serial);
         }
+        config::Action::SwapNext | config::Action::SwapPrev => {
+            let delta = if bind.action == config::Action::SwapNext {
+                1
+            } else {
+                -1
+            };
+            state.swap_focused(delta);
+        }
     }
     true
 }

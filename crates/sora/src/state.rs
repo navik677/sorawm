@@ -371,6 +371,26 @@ impl Sora {
         self.focus_window(index, serial);
     }
 
+    /// Swaps the focused window with its neighbour in tree order
+    /// (`delta` +1 next, -1 previous, wrapping). Floating windows live
+    /// outside the tree and are skipped.
+    pub fn swap_focused(&mut self, delta: i32) {
+        let Some(id) = self.focused_window() else {
+            return;
+        };
+        let workspace = self.active_workspace;
+        let order = self.layouts[workspace].order();
+        let Some(pos) = order.iter().position(|w| *w == id) else {
+            return;
+        };
+        let len = order.len() as i32;
+        let idx = (pos as i32 + delta).rem_euclid(len) as usize;
+        if self.layouts[workspace].swap(id, order[idx]) {
+            self.layout_dirty = true;
+            self.full_damage = true;
+        }
+    }
+
     /// Switches the displayed workspace and refocuses its windows.
     pub fn switch_workspace(&mut self, index: usize, serial: Serial) {
         if index >= self.layouts.len() || index == self.active_workspace {
