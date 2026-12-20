@@ -278,6 +278,16 @@ file map. The roadmap (milestones M0–M6) lives in
     lock). Drag/resize has no injection tool on this machine — code-reviewed
     and built, manual click test still open (same bucket as the existing
     pointer-verification note below).
+  - Commit `ca94703` (2026-12-20) — daily-driver polish, part 3:
+    workspace-switch slide animation. `Sora::ws_slide` spring gets a ±64
+    logical-px kick on `switch_workspace` (direction of travel) and the
+    render path offsets the active workspace's window map by it (damage
+    loop, element render and border/shadow loop all use the same offset);
+    the spring steps in the animation loop and keeps full damage until it
+    settles. Render-only: client geometry and buffers are untouched.
+    Verified visually: first grim right after `sora-cli workspace 0`
+    shows the window mid-slide (offset with clear-colour gap on one
+    side), later shots settled.
 
 ## Next
 
@@ -287,11 +297,12 @@ file map. The roadmap (milestones M0–M6) lives in
   single-window; a DRM/headless backend is prerequisite), wlcs input
   injection (needs uinput or an in-process refactor like smithay's
   wlcs_anvil).
-- Daily-driver polish: part 1 done (state keybinds, gaps), part 2 done
-  (swap keybinds, floating drag/resize). Focus borders already existed.
-  Remaining candidate: workspace-switch animation (spring slide/fade of
-  the window map), then the deferred heavy items (blur, Xwayland, portal,
-  multi-monitor, wlcs input injection).
+- Daily-driver polish: parts 1–3 done (state keybinds, gaps, swap
+  keybinds, floating drag/resize, workspace-switch slide). Focus borders
+  already existed. Remaining: manual pointer verification of the drag/
+  resize and click paths (no injection tool on this machine), then the
+  deferred heavy items (blur, Xwayland, portal, multi-monitor, wlcs input
+  injection).
 - Concrete gaps the conformance run surfaced: all implemented except xdg
   configure ack validation order (smithay 0.7.1 internals, not sora's code).
 - Open: pointer click verification (needs injection tool or focused-window
