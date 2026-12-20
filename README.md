@@ -167,6 +167,48 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 The demo bar shows workspaces, a taskbar and a clock; it talks to sora
 through `sora-cli` only (override the binary with `SORA_CLI=/path/to/sora-cli`).
 
+### Adapting an existing Quickshell shell
+
+Minimal Quickshell setups (bar, clock, system widgets, taskbar) can be
+adapted to sora with small changes:
+
+- **Works out of the box**:
+  - Bars, panels, and wallpapers via `zwlr_layer_shell_v1` (with
+    `exclusiveZone` and `wl_surface.frame` callbacks).
+  - Taskbars / window lists via `ToplevelManager`
+    (`zwlr_foreign_toplevel_manager_v1` v3: title, app id, activation,
+    window states, activate/close requests).
+  - Compositor-independent modules (clock, audio via PipeWire/WirePlumber,
+    battery, NetworkManager, Bluetooth, MPRIS, D-Bus notifications, SNI
+    tray icons).
+- **Changes needed in the shell**:
+  1. Replace any compositor-specific workspace provider with polling
+     `sora-cli workspaces` (returns `active=N count=M`, **0-based**) and
+     switching via `sora-cli workspace N` (**0-based**; note the demo bar
+     currently has a known off-by-one bug tracked in `STATUS.md`).
+  2. Replace active-window widgets with `ToplevelManager` (event-driven,
+     preferred) or `sora-cli activewindow`, and close/focus actions with
+     `sora-cli` or `ToplevelHandle` requests.
+  3. Disable built-in lock screen modules if targeting Quickshell 0.3.1
+     (its lock client violates strict `ext-session-lock-v1` configure
+     ordering and is disconnected by smithay).
+  4. Disable window previews, screenshot widgets, and compositor blur
+     effects (screencopy and blur are out of scope for Alpha 0.1).
+  5. When running nested, start the shell with `WAYLAND_DISPLAY=sora-0`.
+- **Current caveats to expect** (tracked in `STATUS.md`):
+  - Popups/menus (`xdg_popup` grabs and `reposition_request`) are still
+    stubs, so calendar popouts, dropdowns, and tray menus may misbehave.
+  - Layer-shell keyboard interactivity is not handled explicitly, so
+    overlay launchers may not receive text input focus automatically.
+  - There is no IPC event stream yet; workspace widgets must poll
+    (e.g. a 0.5–1 s timer).
+  - Maximized windows currently overlap top/left bars (known bug in
+    `apply_layout`).
+  - `Background`/`Bottom` layers are hit-tested before normal windows.
+
+Start from a lightweight bar/shell config rather than a heavily coupled
+desktop suite.
+
 ## Configuration
 
 File: `~/.config/sora/config.toml` — **reloaded automatically on change**.

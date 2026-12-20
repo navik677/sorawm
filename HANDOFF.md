@@ -423,6 +423,24 @@ file map. The roadmap (milestones M0–M6) lives in
     `WindowEntry` rebuild in `focus_window`, duplicate surface lookup,
     stale M1/M2 comments, missing unit tests on `state.rs`/`ipc.rs`/
     `zwlr_toplevel.rs`.
+- **Quickshell shell adaptation guide (2026-12-20, added to `README.md` and
+  `docs/README.{uk,ja,es}.md`)**:
+  - Ready-made minimal Quickshell bars/shells work out of the box for
+    layer-shell panels (`zwlr_layer_shell_v1` + exclusive zones + frame
+    callbacks), taskbars (`zwlr_foreign_toplevel_manager_v1` v3 via
+    `ToplevelManager`), and compositor-independent modules (clock,
+    PipeWire/WirePlumber, battery, NetworkManager, Bluetooth, MPRIS,
+    D-Bus notifications, SNI tray).
+  - Adaptation steps: swap compositor-specific workspace backends for
+    `sora-cli workspaces` / `sora-cli workspace N` (0-based), use
+    `ToplevelManager` (preferred) or `sora-cli activewindow` for active
+    window, disable Quickshell 0.3.1 lock screen (not `ext-session-lock-v1`
+    compliant), disable previews/screenshots/blur, pass
+    `WAYLAND_DISPLAY=sora-0` when nested.
+  - Biggest sora-side improvements for third-party shells: fix maximized
+    `area.loc` (`STATUS.md`), implement popup grabs/`reposition_request`
+    and layer keyboard interactivity, and add an event-stream/subscribe
+    IPC command to drop polling.
 - Concrete gaps the conformance run surfaced: all implemented except xdg
   configure ack validation order (smithay 0.7.1 internals, not sora's code).
 - Open: pointer click verification (needs injection tool or focused-window

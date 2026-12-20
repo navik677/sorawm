@@ -176,6 +176,49 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 `sora-cli` 経由のみ（バイナリのパスは `SORA_CLI=/path/to/sora-cli` で
 上書き可能）。
 
+### 既存の Quickshell シェルを適応させる
+
+軽量な Quickshell 構成（バー、時計、システムウィジェット、タスクバー）
+であれば、小さな変更で sora に適応できます。
+
+- **そのまま動作するもの**:
+  - `zwlr_layer_shell_v1` 経由のバー・パネル・壁紙（`exclusiveZone` と
+    `wl_surface.frame` コールバックに対応）。
+  - `ToplevelManager`（`zwlr_foreign_toplevel_manager_v1` v3）経由の
+    タスクバー／ウィンドウ一覧（title、app id、アクティブ状態、各種
+    状態、activate/close 要求）。
+  - コンポジタ非依存のモジュール（時計、PipeWire/WirePlumber 音声、
+    バッテリー、NetworkManager、Bluetooth、MPRIS、D-Bus 通知、SNI
+    トレイアイコン）。
+- **シェル側で必要な変更**:
+  1. 他コンポジタ固有のワークスペースプロバイダを、`sora-cli workspaces`
+     （`active=N count=M`、**0 始まり**）のポーリングと
+     `sora-cli workspace N`（**0 始まり**）での切り替えに置き換える
+     （現在のデモバーには `STATUS.md` 記録済みの off-by-one バグあり）。
+  2. アクティブウィンドウ表示を `ToplevelManager`（イベント駆動で推奨）
+     または `sora-cli activewindow` に、閉じる／フォーカス操作を
+     `sora-cli` または `ToplevelHandle` 要求に置き換える。
+  3. Quickshell 0.3.1 を使う場合は内蔵ロックスクリーンを無効化する
+     （厳密な `ext-session-lock-v1` の configure 順序に違反し、smithay
+     に切断されるため）。
+  4. ウィンドウプレビュー、スクリーンショット、ブラー効果を無効化する
+     （screencopy とブラーは Alpha 0.1 の対象外）。
+  5. ネスト起動時は `WAYLAND_DISPLAY=sora-0` を指定して起動する。
+- **既知の制約**（`STATUS.md` で追跡中）:
+  - ポップアップ／メニュー（`xdg_popup` grab と `reposition_request`）
+    はスタブのため、カレンダーやドロップダウン、トレイメニューが
+    正しく動かない場合があります。
+  - layer-shell のキーボードインタラクティビティは未実装のため、
+    ランチャーが自動で入力フォーカスを得られない場合があります。
+  - IPC イベントストリームはまだないため、ワークスペース表示は
+    タイマー（0.5〜1 秒など）でポーリングする必要があります。
+  - 最大化ウィンドウが現在バーと重なります（`apply_layout` の既知バグ）。
+  - `Background`/`Bottom` レイヤーが通常ウィンドウより先にヒット判定
+    されます。
+
+大規模なデスクトップスイートより、軽量なバー／シェル構成をベースに
+する方が簡単です。
+
 ## 設定
 
 ファイル: `~/.config/sora/config.toml` — **変更を自動的にリロードします**。

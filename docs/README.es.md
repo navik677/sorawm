@@ -191,6 +191,52 @@ La barra de demostración muestra espacios de trabajo, una barra de tareas
 y un reloj; habla con sora únicamente a través de `sora-cli` (sobrescribe
 la ruta del binario con `SORA_CLI=/path/to/sora-cli`).
 
+### Adaptar un shell de Quickshell existente
+
+Las configuraciones mínimas de Quickshell (barra, reloj, widgets del
+sistema, barra de tareas) pueden adaptarse a sora con cambios pequeños:
+
+- **Funciona sin cambios**:
+  - Barras, paneles y fondos mediante `zwlr_layer_shell_v1` (con
+    `exclusiveZone` y callbacks `wl_surface.frame`).
+  - Barras de tareas / listas de ventanas mediante `ToplevelManager`
+    (`zwlr_foreign_toplevel_manager_v1` v3: título, app id, activación,
+    estados y peticiones activate/close).
+  - Módulos independientes del compositor (reloj, audio con
+    PipeWire/WirePlumber, batería, NetworkManager, Bluetooth, MPRIS,
+    notificaciones D-Bus e iconos de bandeja SNI).
+- **Cambios necesarios en el shell**:
+  1. Reemplazar el proveedor de espacios de trabajo específico de otro
+     compositor por sondeo de `sora-cli workspaces` (`active=N count=M`,
+     **base 0**) y cambio mediante `sora-cli workspace N` (**base 0**; la
+     barra de demostración tiene actualmente un error off-by-one registrado
+     en `STATUS.md`).
+  2. Reemplazar los widgets de ventana activa por `ToplevelManager`
+     (basado en eventos, recomendado) o `sora-cli activewindow`, y las
+     acciones de cierre/foco por `sora-cli` o peticiones `ToplevelHandle`.
+  3. Desactivar el módulo de bloqueo de pantalla si usas Quickshell 0.3.1
+     (su cliente incumple el orden estricto de configure de
+     `ext-session-lock-v1` y smithay lo desconecta).
+  4. Desactivar vistas previas de ventanas, widgets de captura y desenfoque
+     del compositor (screencopy y blur quedan fuera de Alpha 0.1).
+  5. En modo anidado, iniciar el shell con `WAYLAND_DISPLAY=sora-0`.
+- **Limitaciones actuales** (registradas en `STATUS.md`):
+  - Los popups/menús (`xdg_popup` grab y `reposition_request`) siguen
+    siendo stubs, así que calendarios, desplegables y menús de bandeja
+    pueden fallar.
+  - La interactividad de teclado en layer-shell no se gestiona de forma
+    explícita, por lo que los lanzadores pueden no recibir foco de texto
+    automáticamente.
+  - Aún no hay flujo de eventos IPC; los widgets de espacios de trabajo
+    deben consultar periódicamente (por ejemplo, cada 0.5–1 s).
+  - Las ventanas maximizadas se solapan actualmente con las barras (error
+    conocido en `apply_layout`).
+  - Las capas `Background`/`Bottom` se comprueban antes que las ventanas
+    normales para eventos de puntero.
+
+Conviene partir de una barra/shell ligera en lugar de una suite de
+escritorio muy acoplada a otro compositor.
+
 ## Configuración
 
 Archivo: `~/.config/sora/config.toml` — **se recarga automáticamente al
