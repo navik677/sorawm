@@ -139,7 +139,12 @@ remap via `[[bind]]` for a standalone session):
 | `alt shift` + `1`…`9` | move window to workspace |
 | `alt` + `h`/`j`, `alt` + `k`/`l` | cycle focus |
 | `alt shift` + `h`/`j`, `alt shift` + `k`/`l` | swap with neighbour |
+| `alt` + `enter` | spawn kitty (default; remap with `command = ...`) |
 | `alt shift` + `q` | exit sora |
+
+Binds can spawn programs: add `command = "<shell cmd>"` with
+`action = "spawn"`; the child is pointed at sora's Wayland socket so it
+joins this compositor.
 
 Floating windows can be moved with `alt` + left-drag and resized with
 `alt` + right-drag (near an edge the resize starts from that edge,

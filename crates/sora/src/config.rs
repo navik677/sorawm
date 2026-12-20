@@ -66,6 +66,9 @@ pub enum Action {
     ToggleMinimized,
     SwapNext,
     SwapPrev,
+    /// Spawn a shell command (config field `command`) as a detached child
+    /// pointed at sora's Wayland socket.
+    Spawn(String),
     Exit,
 }
 
@@ -92,6 +95,7 @@ pub struct Config {
 // (evdev + 8) back to evdev before matching.
 const KEY_MAP: &[(&str, u32)] = &[
     ("q", 16),
+    ("enter", 28),
     ("w", 17),
     ("e", 18),
     ("r", 19),
@@ -172,6 +176,7 @@ pub fn default_binds() -> Vec<Bind> {
     push("alt", "m", Action::ToggleMinimized);
     push("alt shift", "m", Action::ToggleMaximized);
     push("alt shift", "q", Action::Exit);
+    push("alt", "enter", Action::Spawn("kitty".to_string()));
     for (index, digit) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
         .into_iter()
         .enumerate()
@@ -227,6 +232,11 @@ pub fn load(path: &Path) -> Result<Config, String> {
             let key_name = table.get("key").and_then(|k| k.as_str()).unwrap_or("");
             let action = table.get("action").and_then(|a| a.as_str()).unwrap_or("");
             let arg = table.get("arg").and_then(|a| a.as_integer()).unwrap_or(0);
+            let command = table
+                .get("command")
+                .and_then(|c| c.as_str())
+                .unwrap_or("")
+                .to_string();
 
             let mods: Vec<Modifier> = keys.split_whitespace().filter_map(modifier).collect();
             let Some(code) = key_code(key_name) else {
@@ -241,6 +251,13 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 "toggleminimized" => Action::ToggleMinimized,
                 "swapnext" => Action::SwapNext,
                 "swapprev" => Action::SwapPrev,
+                "spawn" => {
+                    if command.is_empty() {
+                        tracing::warn!("config: spawn bind without command");
+                        continue;
+                    }
+                    Action::Spawn(command)
+                }
                 "exit" => Action::Exit,
                 "focusnext" => Action::FocusNext,
                 "focusprev" => Action::FocusPrev,
@@ -313,6 +330,15 @@ mod tests {
         assert!(config.binds.iter().any(|b| b.key == key_code("h").unwrap()
             && b.mods == [Modifier::Alt, Modifier::Shift]
             && b.action == Action::SwapPrev));
+        // Terminal: alt+enter spawns kitty.
+        assert!(
+            config
+                .binds
+                .iter()
+                .any(|b| b.key == key_code("enter").unwrap()
+                    && b.mods == [Modifier::Alt]
+                    && matches!(&b.action, Action::Spawn(cmd) if cmd == "kitty"))
+        );
     }
 
     #[test]

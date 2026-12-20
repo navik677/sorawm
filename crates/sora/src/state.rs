@@ -160,6 +160,8 @@ pub struct Sora {
     pub held_mods: u8,
     /// Active user configuration (keybinds, workspace count).
     pub config: crate::config::Config,
+    /// sora's Wayland socket name; spawned children are pointed at it.
+    pub wayland_display: String,
     /// Set by the `exit` action; the main loop quits on it.
     pub should_exit: bool,
     /// Logical size of the nested output, for IPC-driven geometry.

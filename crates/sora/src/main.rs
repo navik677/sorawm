@@ -133,8 +133,27 @@ fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) ->
             };
             state.swap_focused(delta);
         }
+        config::Action::Spawn(cmd) => spawn_command(&cmd, &state.wayland_display),
     }
     true
+}
+
+/// Spawns `cmd` through `sh -c`, pointed at sora's Wayland socket so the
+/// child joins this compositor instead of the parent session's.
+fn spawn_command(cmd: &str, wayland_display: &str) {
+    use std::process::{Command, Stdio};
+    match Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .env("WAYLAND_DISPLAY", wayland_display)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(_) => tracing::info!(cmd, "spawned"),
+        Err(err) => tracing::warn!(error = %err, cmd, "spawn failed"),
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -226,6 +245,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         layout_dirty: true,
         held_mods: 0,
         config,
+        wayland_display: String::new(),
         should_exit: false,
         output_size: Size::from((0, 0)),
         popup_manager: PopupManager::default(),
@@ -238,6 +258,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let listener = ListeningSocket::bind_auto("sora", 0..10)?;
+    state.wayland_display = listener
+        .socket_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     tracing::info!(
         socket = ?listener.socket_name(),
         "sora listening for Wayland clients"
