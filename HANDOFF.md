@@ -262,6 +262,14 @@ file map. The roadmap (milestones M0–M6) lives in
     EGL). `SORA_WLCS_HEADLESS=0` opts back into the current session;
     cage and its dir are cleaned up by the trap.
 
+  - Commit `d384169` (2026-12-20) — daily-driver polish, part 1: window-state
+    keybinds (`472b9da`: super+f fullscreen, super+m minimize/restore,
+    super+shift+m maximize; configurable actions) and inter-window gaps
+    (`d384169`: `[general] gap = N`, each tile inset N/2 per side, applied
+    hot on config reload, unit-tested in the pure layout engine). Gaps
+    verified visually under nested sora: gap=0 vs gap=24 screenshots show
+    the inset changing live through hot-reload without a restart.
+
 ## Next
 
 - M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
@@ -270,11 +278,13 @@ file map. The roadmap (milestones M0–M6) lives in
   single-window; a DRM/headless backend is prerequisite), wlcs input
   injection (needs uinput or an in-process refactor like smithay's
   wlcs_anvil).
-- Concrete gaps the conformance run surfaced, in order of value: all
-  implemented except xdg configure ack validation order (smithay 0.7.1
-  internals, not sora's code). Next candidates from the plan backlog:
-  daily-driver polish (animations, edge-resize, gap controls) or the
-  deferred heavy items below.
+- Daily-driver polish, part 1 done (window-state keybinds, gaps). Remaining
+  candidates in rough order of value: focus feedback (border/outline on the
+  focused window), floating-window pointer drag/resize, workspace-switch
+  animation, then the deferred heavy items (blur, Xwayland, portal,
+  multi-monitor, wlcs input injection).
+- Concrete gaps the conformance run surfaced: all implemented except xdg
+  configure ack validation order (smithay 0.7.1 internals, not sora's code).
 - Open: pointer click verification (needs injection tool or focused-window
   manual test); manual keybind check; taskbar `activate()` click path is
   code-reviewed but not click-tested (no click injection on this machine).
