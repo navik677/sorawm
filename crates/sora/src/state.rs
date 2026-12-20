@@ -558,6 +558,7 @@ impl Sora {
         fullscreen: bool,
         minimized: bool,
     ) {
+        tracing::info!(id, maximized, fullscreen, minimized, "set_window_states");
         let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
             return;
         };
@@ -922,7 +923,10 @@ impl XdgShellHandler for Sora {
         surface.with_pending_state(|state| {
             state.states.set(xdg_toplevel::State::Activated);
         });
-        surface.send_configure();
+        // Deliberately no configure here: a first configure with size 0x0
+        // makes some clients (kitty) answer with set_maximized, yanking the
+        // window out of tiling. The first layout pass (next loop iteration)
+        // configures with real geometry and still carries Activated.
 
         self.next_window_id += 1;
         let id = self.next_window_id;

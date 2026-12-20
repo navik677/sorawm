@@ -682,6 +682,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     loc = ?entry.loc,
                     floating = entry.floating,
                     minimized = entry.minimized,
+                    maximized = entry.maximized,
+                    fullscreen = entry.fullscreen,
+                    in_tree = state.layouts[entry.workspace].contains(entry.id),
                     "rendering window"
                 );
                 let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
