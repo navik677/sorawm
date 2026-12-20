@@ -290,6 +290,34 @@ file map. The roadmap (milestones M0–M6) lives in
     side), later shots settled. The conformance gate was re-run after
     these render/input changes and stayed green (123 + 3 allowlisted).
 
+- Daily-driver polish, part 4 (2026-12-20, manual session with the user):
+  - `438b20b` — default modifier Alt instead of Super (nested sessions keep
+    Super for the parent; Super stays parseable via `[[bind]]`).
+  - `a2a92bc` — Hyprland-style spiral dwindle: new windows split the focused
+    one with an aspect-aware direction (wide -> side-by-side, tall ->
+    stacked) instead of the old always-horizontal banding.
+  - `1d2e892` — **keybinds never matched**: smithay delivers xkb keycodes
+    (evdev + 8) while the config keymap and modifier constants are evdev;
+    alt arrived as 64 but the handler watched 56, so held_mods stayed 0
+    forever. Convert at the input boundary. Diagnosed from debug logs
+    (q=24, enter=36, alt=64, super=133).
+  - `58c8bee` — re-tile when layer surfaces move the usable zone: a bar
+    restyle commits on its layer surface without any toplevel commit, so
+    tiles/borders kept stale geometry under the bar.
+  - `969fc3a` — evict 1×1 helper toplevels (wl-clipboard & friends) from
+    tiling/render/focus after a 1s grace period; they used to steal dwindle
+    slots and starve real windows (foot-with-micro ended up quarter-sized).
+    Evicted helpers are closed in zwlr taskbars and focus moves off them.
+  - `9843243` — Hyprland-style workspace-switch carousel: outgoing
+    workspace slides out, incoming slides in, both rendered while the
+    transition spring runs (was a 64px nudge of the incoming map only).
+  - User-reported "sora window froze" (twice) was NOT a freeze: the process
+    exited cleanly at 01:23:48 with no panic and no core dump (most likely
+    alt+shift+q during bind testing). The dev stand now runs sora under a
+    wrapper that appends `SORA EXIT=<code>` to the log, so future deaths are
+    distinguishable. coredumpctl shows the user's andub player SIGSEGV'd
+    separately — unrelated to sora.
+
 ## Next
 
 - M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
