@@ -114,7 +114,7 @@ workspaces = 4
 gap = 6          # logical px between tiled windows (0 = none)
 
 [[bind]]
-keys = "super shift"
+keys = "alt shift"
 key = "q"
 action = "close"
 ```
@@ -123,23 +123,25 @@ Actions: `close`, `togglefloating`, `togglemaximized`, `togglefullscreen`,
 `toggleminimized`, `swapnext`, `swapprev`, `exit`, `focusnext`, `focusprev`,
 `workspace` / `movetoworkspace` (with `arg` = workspace number).
 
-Default keybinds:
+Default keybinds (primary modifier is `alt`, since nested-in-another-
+compositor setups — the development loop — keep `super` for the parent;
+remap via `[[bind]]` for a standalone session):
 
 | Keys | Action |
 | --- | --- |
-| `super` + `q` | close focused window |
-| `super` + `v` | toggle floating |
-| `super` + `f` | toggle fullscreen |
-| `super` + `m` | minimize / restore |
-| `super shift` + `m` | toggle maximize |
-| `super` + `1`…`9` | switch workspace |
-| `super shift` + `1`…`9` | move window to workspace |
-| `super` + `h`/`j`, `super` + `k`/`l` | cycle focus |
-| `super shift` + `h`/`j`, `super shift` + `k`/`l` | swap with neighbour |
-| `super shift` + `q` | exit sora |
+| `alt` + `q` | close focused window |
+| `alt` + `v` | toggle floating |
+| `alt` + `f` | toggle fullscreen |
+| `alt` + `m` | minimize / restore |
+| `alt shift` + `m` | toggle maximize |
+| `alt` + `1`…`9` | switch workspace |
+| `alt shift` + `1`…`9` | move window to workspace |
+| `alt` + `h`/`j`, `alt` + `k`/`l` | cycle focus |
+| `alt shift` + `h`/`j`, `alt shift` + `k`/`l` | swap with neighbour |
+| `alt shift` + `q` | exit sora |
 
-Floating windows can be moved with `super` + left-drag and resized with
-`super` + right-drag (near an edge the resize starts from that edge,
+Floating windows can be moved with `alt` + left-drag and resized with
+`alt` + right-drag (near an edge the resize starts from that edge,
 otherwise from the bottom-right; minimum 50×50). While a grab is active
 pointer events stay compositor-only — clients see no motion or clicks.
 

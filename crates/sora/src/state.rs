@@ -91,8 +91,8 @@ pub type DragEdges = [bool; 4];
 /// Horizontal travel (logical px) of the workspace-switch slide animation.
 const WS_SLIDE_PX: f64 = 64.0;
 
-/// An active pointer grab on a floating window (super+left move,
-/// super+right resize). While a grab is active pointer events are
+/// An active pointer grab on a floating window (alt+left move,
+/// alt+right resize). While a grab is active pointer events are
 /// compositor-only: clients see neither motion nor button events.
 #[derive(Debug, Clone)]
 pub struct DragGrab {
@@ -158,7 +158,7 @@ pub struct Sora {
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
-    /// Active floating-window pointer grab (super+drag), if any.
+    /// Active floating-window pointer grab (alt+drag), if any.
     pub drag: Option<DragGrab>,
     /// Workspace-switch slide animation: horizontal offset (logical px) of
     /// the active workspace's window map, springs back to 0.

@@ -305,10 +305,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let time = event.time() as u32;
                 let mut swallow = false;
                 if event.state() == ButtonState::Pressed {
-                    // super + press on a floating window: move (left) or
+                    // alt + press on a floating window: move (left) or
                     // resize (right) grab instead of a plain click.
                     if !state.locked
-                        && state.held_mods & config::MOD_SUPER != 0
+                        && state.held_mods & config::MOD_ALT != 0
                         && let Some(index) = state.window_at(state.pointer_pos)
                     {
                         let id = state.windows[index].id;

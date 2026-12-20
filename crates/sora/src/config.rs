@@ -8,12 +8,12 @@
 //! gap = 6
 //!
 //! [[bind]]
-//! keys = "super"
+//! keys = "alt"
 //! key = "q"
 //! action = "close"
 //!
 //! [[bind]]
-//! keys = "super shift"
+//! keys = "alt shift"
 //! key = "1"
 //! action = "movetoworkspace"
 //! arg = 1
@@ -144,6 +144,11 @@ fn modifier(name: &str) -> Option<Modifier> {
 }
 
 /// The binding table shipped when the user config is absent or incomplete.
+///
+/// The primary modifier is Alt, not Super: while sora runs nested inside
+/// another Wayland compositor (the development setup), Super belongs to the
+/// parent and never reaches sora. On a standalone session, remap via
+/// `[[bind]]` entries in the config.
 pub fn default_binds() -> Vec<Bind> {
     let mut binds = Vec::new();
     let mut push = |keys: &str, key: &str, action: Action| {
@@ -159,27 +164,27 @@ pub fn default_binds() -> Vec<Bind> {
             });
         }
     };
-    push("super", "q", Action::Close);
-    push("super", "v", Action::ToggleFloating);
-    push("super", "f", Action::ToggleFullscreen);
-    push("super", "m", Action::ToggleMinimized);
-    push("super shift", "m", Action::ToggleMaximized);
-    push("super shift", "q", Action::Exit);
+    push("alt", "q", Action::Close);
+    push("alt", "v", Action::ToggleFloating);
+    push("alt", "f", Action::ToggleFullscreen);
+    push("alt", "m", Action::ToggleMinimized);
+    push("alt shift", "m", Action::ToggleMaximized);
+    push("alt shift", "q", Action::Exit);
     for (index, digit) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
         .into_iter()
         .enumerate()
     {
-        push("super", digit, Action::Workspace(index));
-        push("super shift", digit, Action::MoveToWorkspace(index));
+        push("alt", digit, Action::Workspace(index));
+        push("alt shift", digit, Action::MoveToWorkspace(index));
     }
-    push("super", "h", Action::FocusPrev);
-    push("super", "j", Action::FocusPrev);
-    push("super", "k", Action::FocusNext);
-    push("super", "l", Action::FocusNext);
-    push("super shift", "h", Action::SwapPrev);
-    push("super shift", "j", Action::SwapPrev);
-    push("super shift", "k", Action::SwapNext);
-    push("super shift", "l", Action::SwapNext);
+    push("alt", "h", Action::FocusPrev);
+    push("alt", "j", Action::FocusPrev);
+    push("alt", "k", Action::FocusNext);
+    push("alt", "l", Action::FocusNext);
+    push("alt shift", "h", Action::SwapPrev);
+    push("alt shift", "j", Action::SwapPrev);
+    push("alt shift", "k", Action::SwapNext);
+    push("alt shift", "l", Action::SwapNext);
     binds
 }
 
@@ -216,10 +221,7 @@ pub fn load(path: &Path) -> Result<Config, String> {
     if let Some(items) = doc.get("bind").and_then(|b| b.as_array_of_tables()) {
         let mut binds = Vec::new();
         for table in items.iter() {
-            let keys = table
-                .get("keys")
-                .and_then(|k| k.as_str())
-                .unwrap_or("super");
+            let keys = table.get("keys").and_then(|k| k.as_str()).unwrap_or("alt");
             let key_name = table.get("key").and_then(|k| k.as_str()).unwrap_or("");
             let action = table.get("action").and_then(|a| a.as_str()).unwrap_or("");
             let arg = table.get("arg").and_then(|a| a.as_integer()).unwrap_or(0);
@@ -278,9 +280,9 @@ mod tests {
     fn defaults_cover_the_classic_keymap() {
         let config = default_config();
         assert_eq!(config.workspaces, 4);
-        // super+q closes, super+v toggles floating, super+shift+q exits.
+        // alt+q closes, alt+v toggles floating, alt+shift+q exits.
         assert!(config.binds.iter().any(|b| b.key == key_code("q").unwrap()
-            && b.mods == [Modifier::Super]
+            && b.mods == [Modifier::Alt]
             && b.action == Action::Close));
         assert!(
             config
@@ -289,25 +291,25 @@ mod tests {
                 .any(|b| b.key == key_code("v").unwrap() && b.action == Action::ToggleFloating)
         );
         assert!(config.binds.iter().any(|b| b.key == key_code("q").unwrap()
-            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.mods == [Modifier::Alt, Modifier::Shift]
             && b.action == Action::Exit));
-        // Window-state toggles: super+f fullscreen, super+m minimize,
-        // super+shift+m maximize.
+        // Window-state toggles: alt+f fullscreen, alt+m minimize,
+        // alt+shift+m maximize.
         assert!(config.binds.iter().any(|b| b.key == key_code("f").unwrap()
-            && b.mods == [Modifier::Super]
+            && b.mods == [Modifier::Alt]
             && b.action == Action::ToggleFullscreen));
         assert!(config.binds.iter().any(|b| b.key == key_code("m").unwrap()
-            && b.mods == [Modifier::Super]
+            && b.mods == [Modifier::Alt]
             && b.action == Action::ToggleMinimized));
         assert!(config.binds.iter().any(|b| b.key == key_code("m").unwrap()
-            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.mods == [Modifier::Alt, Modifier::Shift]
             && b.action == Action::ToggleMaximized));
-        // Window swaps: super+shift+h/j previous, super+shift+k/l next.
+        // Window swaps: alt+shift+h/j previous, alt+shift+k/l next.
         assert!(config.binds.iter().any(|b| b.key == key_code("l").unwrap()
-            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.mods == [Modifier::Alt, Modifier::Shift]
             && b.action == Action::SwapNext));
         assert!(config.binds.iter().any(|b| b.key == key_code("h").unwrap()
-            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.mods == [Modifier::Alt, Modifier::Shift]
             && b.action == Action::SwapPrev));
     }
 
