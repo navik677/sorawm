@@ -106,6 +106,9 @@ fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) ->
     match bind.action.clone() {
         config::Action::Close => state.close_focused(),
         config::Action::ToggleFloating => state.toggle_floating(area),
+        config::Action::ToggleMaximized => state.toggle_maximized(),
+        config::Action::ToggleFullscreen => state.toggle_fullscreen(),
+        config::Action::ToggleMinimized => state.toggle_minimized(),
         config::Action::Exit => state.should_exit = true,
         config::Action::Workspace(index) => {
             let serial = state.next_serial();

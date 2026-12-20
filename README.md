@@ -13,7 +13,7 @@ Goals:
 ## Status
 
 M0–M5 of the roadmap are done (foundation, tiling, input/focus, rendering and
-animations, shell integration); M6 (polish / daily driver) is in progress.
+animations, shell integration); M6 (polish / daily driver) is landing.
 `HANDOFF.md` records decisions, verified behaviour and known limitations;
 `PLAN.md` the milestone breakdown.
 
@@ -23,7 +23,9 @@ Implemented so far:
 - Layer-shell (wlr-viewport style exclusive zones reserve space for bars)
 - Foreign toplevels, both variants: `ext_foreign_toplevel_list_v1` (smithay)
   and `zwlr_foreign_toplevel_manager_v1` (for wlroots-style shells such as
-  Quickshell), with title/app_id/activated tracking
+  Quickshell), with title/app_id/activated/state tracking
+- Window states: client-requested maximize/fullscreen/minimize (xdg_toplevel
+  requests honoured, zwlr state mirroring, taskbar set/unset forwarded)
 - Session lock: `ext_session_lock_v1` server; lock screens render above
   everything, keybinds go inert, dead lock clients auto-unlock
 - Idle inhibition: `zwp_idle_inhibit_manager_v1`
@@ -32,6 +34,8 @@ Implemented so far:
 - Animations: spring-based map fade-in; damage-tracked GLES rendering
 - Config hot-reload from `~/.config/sora/config.toml`
 - IPC control socket in `$XDG_RUNTIME_DIR/sora.sock`, `sora-cli` frontend
+- wlcs conformance gate (`crates/sora-wlcs/`): 126 tests, runs under a
+  headless cage parent so it never touches the user's session
 
 Deferred by design: blur, Xwayland, portal/screen-sharing (backlog), true
 multi-monitor (the winit backend is single-window; needs a DRM/headless
@@ -112,8 +116,28 @@ key = "q"
 action = "close"
 ```
 
-Actions: `close`, `togglefloating`, `exit`, `focusnext`, `focusprev`,
-`workspace` / `movetoworkspace` (with `arg` = workspace number).
+Actions: `close`, `togglefloating`, `togglemaximized`, `togglefullscreen`,
+`toggleminimized`, `exit`, `focusnext`, `focusprev`, `workspace` /
+`movetoworkspace` (with `arg` = workspace number).
+
+Default keybinds:
+
+| Keys | Action |
+| --- | --- |
+| `super` + `q` | close focused window |
+| `super` + `v` | toggle floating |
+| `super` + `f` | toggle fullscreen |
+| `super` + `m` | minimize / restore |
+| `super shift` + `m` | toggle maximize |
+| `super` + `1`…`9` | switch workspace |
+| `super shift` + `1`…`9` | move window to workspace |
+| `super` + `h`/`j`, `super` + `k`/`l` | cycle focus |
+| `super shift` + `q` | exit sora |
+
+Window state: clients may request maximized/fullscreen/minimized via
+`xdg_toplevel`; sora applies them (maximized/fullscreen fill the tiling
+zone, minimized windows are hidden and skip input) and mirrors the flags
+to taskbars through `zwlr_foreign_toplevel_management_v1`.
 
 ## IPC
 

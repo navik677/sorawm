@@ -60,6 +60,9 @@ pub enum Action {
     FocusNext,
     FocusPrev,
     ToggleFloating,
+    ToggleMaximized,
+    ToggleFullscreen,
+    ToggleMinimized,
     Exit,
 }
 
@@ -152,6 +155,9 @@ pub fn default_binds() -> Vec<Bind> {
     };
     push("super", "q", Action::Close);
     push("super", "v", Action::ToggleFloating);
+    push("super", "f", Action::ToggleFullscreen);
+    push("super", "m", Action::ToggleMinimized);
+    push("super shift", "m", Action::ToggleMaximized);
     push("super shift", "q", Action::Exit);
     for (index, digit) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
         .into_iter()
@@ -211,6 +217,9 @@ pub fn load(path: &Path) -> Result<Config, String> {
             let action = match action {
                 "close" => Action::Close,
                 "togglefloating" => Action::ToggleFloating,
+                "togglemaximized" => Action::ToggleMaximized,
+                "togglefullscreen" => Action::ToggleFullscreen,
+                "toggleminimized" => Action::ToggleMinimized,
                 "exit" => Action::Exit,
                 "focusnext" => Action::FocusNext,
                 "focusprev" => Action::FocusPrev,
@@ -265,6 +274,60 @@ mod tests {
         assert!(config.binds.iter().any(|b| b.key == key_code("q").unwrap()
             && b.mods == [Modifier::Super, Modifier::Shift]
             && b.action == Action::Exit));
+        // Window-state toggles: super+f fullscreen, super+m minimize,
+        // super+shift+m maximize.
+        assert!(config.binds.iter().any(|b| b.key == key_code("f").unwrap()
+            && b.mods == [Modifier::Super]
+            && b.action == Action::ToggleFullscreen));
+        assert!(config.binds.iter().any(|b| b.key == key_code("m").unwrap()
+            && b.mods == [Modifier::Super]
+            && b.action == Action::ToggleMinimized));
+        assert!(config.binds.iter().any(|b| b.key == key_code("m").unwrap()
+            && b.mods == [Modifier::Super, Modifier::Shift]
+            && b.action == Action::ToggleMaximized));
+    }
+
+    #[test]
+    fn parses_window_state_actions() {
+        let toml = r#"
+            [[bind]]
+            keys = "super"
+            key = "f"
+            action = "togglefullscreen"
+
+            [[bind]]
+            keys = "super"
+            key = "m"
+            action = "toggleminimized"
+
+            [[bind]]
+            keys = "super shift"
+            key = "m"
+            action = "togglemaximized"
+        "#;
+        let path = std::env::temp_dir().join("sora-config-state-test.toml");
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.binds.len(), 3);
+        assert!(
+            config
+                .binds
+                .iter()
+                .any(|b| b.action == Action::ToggleFullscreen)
+        );
+        assert!(
+            config
+                .binds
+                .iter()
+                .any(|b| b.action == Action::ToggleMinimized)
+        );
+        assert!(
+            config
+                .binds
+                .iter()
+                .any(|b| b.action == Action::ToggleMaximized)
+        );
     }
 
     #[test]

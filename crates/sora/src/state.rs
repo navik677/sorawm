@@ -503,6 +503,46 @@ impl Sora {
         }
     }
 
+    /// Toggles the focused window between maximized and tiled. Maximizing
+    /// a minimized window restores it.
+    pub fn toggle_maximized(&mut self) {
+        let Some((id, maximized, fullscreen, _)) = self.focused_flags() else {
+            return;
+        };
+        self.set_window_states(id, !maximized, fullscreen, false);
+    }
+
+    /// Toggles the focused window between fullscreen and tiled.
+    pub fn toggle_fullscreen(&mut self) {
+        let Some((id, maximized, fullscreen, minimized)) = self.focused_flags() else {
+            return;
+        };
+        self.set_window_states(id, maximized, !fullscreen, minimized);
+    }
+
+    /// Toggles the focused window between minimized and restored; restoring
+    /// also refocuses (and raises) it.
+    pub fn toggle_minimized(&mut self) {
+        let Some((id, maximized, fullscreen, minimized)) = self.focused_flags() else {
+            return;
+        };
+        self.set_window_states(id, maximized, fullscreen, !minimized);
+        if !minimized {
+            // Restored: raise and refocus so it becomes visible and usable.
+            if let Some(index) = self.windows.iter().position(|entry| entry.id == id) {
+                let serial = self.next_serial();
+                self.focus_window(index, serial);
+            }
+        }
+    }
+
+    /// `(id, maximized, fullscreen, minimized)` of the focused window, if any.
+    fn focused_flags(&self) -> Option<(WindowId, bool, bool, bool)> {
+        let id = self.focused_window()?;
+        let entry = self.windows.iter().find(|entry| entry.id == id)?;
+        Some((id, entry.maximized, entry.fullscreen, entry.minimized))
+    }
+
     /// Moves the focused window of the active workspace to `index`.
     pub fn move_focused_to_workspace(&mut self, index: usize) {
         if index >= self.layouts.len() {
