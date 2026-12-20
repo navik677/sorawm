@@ -225,11 +225,13 @@ file map. The roadmap (milestones M0–M6) lives in
     allowlist entries both fail). Full-suite baseline (978 tests): 282 pass,
     696 fail, 385 skipped; `test-filter.txt` is a negative filter excluding
     the known-failing families (input injection, absolute positioning,
-    unimplemented window states, smithay 0.7.1 validation gaps,
-    virtual-pointer) with a comment per category. The gate runs 94 tests
-    and is green (2026-12-19). Smithay's own CI only runs a curated wlcs
-    subset against anvil, so a green full suite on a smithay base is not
-    expected.
+    smithay 0.7.1 validation gaps, virtual-pointer) with a comment per
+    category; individual pointer-driven tests inside otherwise-green
+    families are allowlisted instead. The gate runs 126 tests
+    (123 passing + 3 allowlisted pointer-driven ones) and is green
+    (2026-12-20, after window states landed). Smithay's own CI only runs a
+    curated wlcs subset against anvil, so a green full suite on a smithay
+    base is not expected.
     - Real gaps the suite surfaced for later: xdg configure ack
       validation order differs from the protocol tests (smithay 0.7.1);
       zwlr state mirroring and window-state requests were implemented
@@ -250,6 +252,15 @@ file map. The roadmap (milestones M0–M6) lives in
     3 remaining pointer-dependent failures are allowlisted in
     `expected-failures.txt` (they run and fail on purpose, so a fix or a
     new regression is detected).
+  - Commit `12887ef` (2026-12-20) — headless gate: the suite spawns one
+    sora per test, which used to pop ~126 winit windows onto the user's
+    session. `run.sh` now boots a headless `cage` (wlroots) instance in a
+    private runtime dir and points `WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR` at
+    it — the integration module symlinks the parent socket from those
+    variables, so every spawned sora renders into cage. Verified: sora +
+    a wlcs subset run fine under zero-output cage-headless (software
+    EGL). `SORA_WLCS_HEADLESS=0` opts back into the current session;
+    cage and its dir are cleaned up by the trap.
 
 ## Next
 
