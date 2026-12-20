@@ -87,7 +87,9 @@ pub struct Config {
     pub binds: Vec<Bind>,
 }
 
-// Linux input keycodes (input-event-codes.h) for the keys we map by name.
+// Linux input keycodes (input-event-codes.h, i.e. evdev — NOT xkb) for
+// the keys we map by name. main.rs converts the incoming xkb keycodes
+// (evdev + 8) back to evdev before matching.
 const KEY_MAP: &[(&str, u32)] = &[
     ("q", 16),
     ("w", 17),

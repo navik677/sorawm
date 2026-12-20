@@ -345,7 +345,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             WinitEvent::Input(InputEvent::Keyboard { event }) => {
                 let keycode = event.key_code();
-                let code: u32 = keycode.raw();
+                // smithay delivers xkb keycodes (evdev + 8); the config
+                // keymap and the modifier constants below are evdev-based.
+                let code: u32 = keycode.raw().saturating_sub(8);
                 let pressed = event.state() == KeyState::Pressed;
                 let mod_bit = match code {
                     KEY_SUPER_L | KEY_SUPER_R => config::MOD_SUPER,
