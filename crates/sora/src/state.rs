@@ -468,15 +468,27 @@ impl Sora {
         let Some(id) = self.focused_window() else {
             return;
         };
+        // Snapshot what the rebalance needs before the mutable borrow below;
+        // insert_orientation reads the whole state.
+        let Some(workspace) = self
+            .windows
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.workspace)
+        else {
+            return;
+        };
+        let floating = self.windows.iter().any(|e| e.id == id && e.floating);
+        let orientation = self.insert_orientation(workspace);
         let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
             return;
         };
-        if entry.floating {
-            let focus = self.layouts[entry.workspace].focus();
-            self.layouts[entry.workspace].insert(id, focus, Orientation::Horizontal);
+        if floating {
+            let focus = self.layouts[workspace].focus();
+            self.layouts[workspace].insert(id, focus, orientation);
             entry.floating = false;
         } else {
-            self.layouts[entry.workspace].remove(id);
+            self.layouts[workspace].remove(id);
             entry.floating = true;
             let size = Size::from(((800).min(area.size.w), (600).min(area.size.h)));
             entry.loc = Point::from(((area.size.w - size.w) / 2, (area.size.h - size.h) / 2));
@@ -586,6 +598,24 @@ impl Sora {
                 let serial = self.next_serial();
                 self.focus_window(index, serial);
             }
+        }
+    }
+
+    /// Dwindle split direction for the next insert on `workspace`: a wide
+    /// focused window splits side-by-side (Horizontal), a tall one stacks
+    /// (Vertical). Chaining this over successive inserts produces the
+    /// Hyprland-style spiral. Unknown focus falls back to Horizontal.
+    fn insert_orientation(&self, workspace: usize) -> Orientation {
+        let Some(id) = self.layouts[workspace].focus() else {
+            return Orientation::Horizontal;
+        };
+        let Some(entry) = self.windows.iter().find(|e| e.id == id && !e.floating) else {
+            return Orientation::Horizontal;
+        };
+        if entry.rect.size.w >= entry.rect.size.h {
+            Orientation::Horizontal
+        } else {
+            Orientation::Vertical
         }
     }
 
@@ -701,7 +731,8 @@ impl Sora {
         }
         self.layouts[from].remove(id);
         let focus = self.layouts[index].focus();
-        self.layouts[index].insert(id, focus, Orientation::Horizontal);
+        let orientation = self.insert_orientation(index);
+        self.layouts[index].insert(id, focus, orientation);
         if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) {
             entry.workspace = index;
             entry.dirty = true;
@@ -846,7 +877,8 @@ impl XdgShellHandler for Sora {
             dirty: true,
         });
         let focus = self.layouts[workspace].focus();
-        self.layouts[workspace].insert(id, focus, Orientation::Horizontal);
+        let orientation = self.insert_orientation(workspace);
+        self.layouts[workspace].insert(id, focus, orientation);
         self.layout_dirty = true;
         self.full_damage = true;
         let serial = self.next_serial();

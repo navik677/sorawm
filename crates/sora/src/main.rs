@@ -103,6 +103,7 @@ fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) ->
     else {
         return false;
     };
+    tracing::debug!(action = ?bind.action, "keybind matched");
     match bind.action.clone() {
         config::Action::Close => state.close_focused(),
         config::Action::ToggleFloating => state.toggle_floating(area),
@@ -359,7 +360,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     } else {
                         state.held_mods &= !mod_bit;
                     }
-                } else if pressed && state.held_mods != 0 {
+                } else if pressed {
+                    tracing::debug!(code, held_mods = state.held_mods, "key press");
                     let factor = backend.scale_factor();
                     let size = backend.window_size();
                     let area = Rectangle::from_size(Size::from((

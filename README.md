@@ -19,8 +19,9 @@ animations, shell integration); M6 (polish / daily driver) is landing.
 
 Implemented so far:
 
-- Dwindle tiling with per-workspace layouts, floating toggle with pointer
-  drag/resize, focus cycling, window swaps, inter-window gaps
+- Dwindle tiling with per-workspace layouts (spiral: each new window
+  splits the focused one, direction follows its aspect ratio), floating
+  toggle with pointer drag/resize, focus cycling, window swaps, gaps
 - Layer-shell (wlr-viewport style exclusive zones reserve space for bars)
 - Foreign toplevels, both variants: `ext_foreign_toplevel_list_v1` (smithay)
   and `zwlr_foreign_toplevel_manager_v1` (for wlroots-style shells such as
