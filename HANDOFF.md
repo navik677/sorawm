@@ -390,12 +390,39 @@ file map. The roadmap (milestones M0–M6) lives in
   single-window; a DRM/headless backend is prerequisite), wlcs input
   injection (needs uinput or an in-process refactor like smithay's
   wlcs_anvil).
-- Daily-driver polish: parts 1–3 done (state keybinds, gaps, swap
-  keybinds, floating drag/resize, workspace-switch slide). Focus borders
-  already existed. Remaining: manual pointer verification of the drag/
-  resize and click paths (no injection tool on this machine), then the
-  deferred heavy items (blur, Xwayland, portal, multi-monitor, wlcs input
-  injection).
+- Daily-driver polish: parts 1–6 done (state keybinds, gaps, swap
+  keybinds, floating drag/resize, workspace carousel, alt defaults,
+  spiral dwindle, xkb fix, zone re-tile, utility eviction, spawn bind,
+  kitty no-map-configure fix). Focus borders already existed. Remaining:
+  manual pointer verification of the drag/resize and click paths (no
+  injection tool on this machine), then the deferred heavy items (blur,
+  Xwayland, portal, multi-monitor, wlcs input injection).
+- **Code audit bugs (2026-12-20, full list in `STATUS.md`)**:
+  - High: `examples/quickshell-sora-demo/shell.qml:87` off-by-one
+    (`modelData + 1` sent to 0-based `sora-cli workspace`);
+    `state.rs:398-418` `FocusPrev` oscillates between 2 windows when 3+
+    are open (mutating z-order); `state.rs:864-866` maximized uses
+    `(0, 0)` instead of `area.loc` (overlaps bars); `state.rs:742-768`
+    `move_focused_to_workspace` tiles floating windows and leaves focus
+    on the moved window / stale `workspace_focus`; `layout.rs:288,295`
+    `clamp(1.0, aw - 1.0)` panics if `aw <= 1` or `ah <= 1`;
+    `state.rs:810-830` `evict_utility_windows` forgets to remove
+    `entry.foreign`; `main.rs:377-390` manual `held_mods` can desync or
+    stick.
+  - Medium: `config.rs:241` unknown modifiers silently dropped (risks
+    bare-key binds); `main.rs:464-474` hot-reload does not resize
+    `layouts`/`workspace_focus`; `state.rs:1244-1252` `unlock()` does
+    not restore focus or reset `lock_surfaces_seen`; `main.rs:785`
+    partial `damage` submitted on full-clear frames; `main.rs:545`
+    2 ms idle sleep polling instead of `calloop`; `ipc.rs:55-70`
+    blocking 200 ms read timeout; `main.rs:398-405` keybind releases
+    forwarded; `state.rs:463-482` `switch_workspace` can refocus a
+    minimized window.
+  - Low / cleanup: swapped `(max, fs, min)` vs `(max, min, fs)` args,
+    unnecessary subtree `.clone()` in `layout.rs:220,224`, verbose
+    `WindowEntry` rebuild in `focus_window`, duplicate surface lookup,
+    stale M1/M2 comments, missing unit tests on `state.rs`/`ipc.rs`/
+    `zwlr_toplevel.rs`.
 - Concrete gaps the conformance run surfaced: all implemented except xdg
   configure ack validation order (smithay 0.7.1 internals, not sora's code).
 - Open: pointer click verification (needs injection tool or focused-window
@@ -487,5 +514,7 @@ id/size/view via `with_renderer_surface_state`).
 - `crates/sora/src/state.rs` — compositor state, window map, protocol handlers, focus
 - `crates/sora/src/layout.rs` — dwindle tree (pure logic + tests) [M2]
 - `.github/workflows/ci.yml` — fmt + clippy + build
+- `AGENTS.md` — agent workflow rules, invariants, gotchas
+- `STATUS.md` — code audit findings, open bugs, and tech debt tracker
 - `HANDOFF.md` — this file
 - `PLAN.md` — pointer to roadmap + handoff
