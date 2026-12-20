@@ -109,6 +109,7 @@ Logs default to `info`; override with `RUST_LOG`, e.g. `RUST_LOG=sora=debug`.
 ```toml
 [general]
 workspaces = 4
+gap = 6          # logical px between tiled windows (0 = none)
 
 [[bind]]
 keys = "super shift"

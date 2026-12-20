@@ -203,7 +203,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         seat,
         keyboard,
         windows: Vec::new(),
-        layouts: (0..workspaces).map(|_| Layout::new()).collect(),
+        layouts: (0..workspaces)
+            .map(|_| {
+                let mut layout = Layout::new();
+                layout.set_gap(config.gap);
+                layout
+            })
+            .collect(),
         active_workspace: 0,
         focused: None,
         workspace_focus: vec![None; workspaces],
@@ -379,7 +385,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if mtime != config_mtime {
             config_mtime = mtime;
             state.config = config::load_or_default(&config_path);
-            tracing::info!("config reloaded");
+            // Propagate the new gap to every workspace layout and re-tile.
+            let gap = state.config.gap;
+            for layout in &mut state.layouts {
+                layout.set_gap(gap);
+            }
+            state.layout_dirty = true;
+            tracing::info!(gap, "config reloaded");
         }
 
         let scale = Scale::from(backend.scale_factor());

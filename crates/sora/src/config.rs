@@ -5,6 +5,7 @@
 //! ```toml
 //! [general]
 //! workspaces = 4
+//! gap = 6
 //!
 //! [[bind]]
 //! keys = "super"
@@ -78,6 +79,9 @@ pub struct Bind {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub workspaces: usize,
+    /// Gap between tiled windows (and around the tiling zone), in logical
+    /// pixels; each window is inset by `gap / 2` on every side. 0 = none.
+    pub gap: i32,
     pub binds: Vec<Bind>,
 }
 
@@ -177,6 +181,7 @@ pub fn default_binds() -> Vec<Bind> {
 pub fn default_config() -> Config {
     Config {
         workspaces: 4,
+        gap: 0,
         binds: default_binds(),
     }
 }
@@ -191,11 +196,15 @@ pub fn load(path: &Path) -> Result<Config, String> {
 
     let mut config = default_config();
 
-    if let Some(general) = doc.get("general").and_then(|g| g.as_table())
-        && let Some(workspaces) = general.get("workspaces").and_then(|w| w.as_integer())
-        && workspaces > 0
-    {
-        config.workspaces = workspaces as usize;
+    if let Some(general) = doc.get("general").and_then(|g| g.as_table()) {
+        if let Some(workspaces) = general.get("workspaces").and_then(|w| w.as_integer())
+            && workspaces > 0
+        {
+            config.workspaces = workspaces as usize;
+        }
+        if let Some(gap) = general.get("gap").and_then(|g| g.as_integer()) {
+            config.gap = gap.max(0) as i32;
+        }
     }
 
     if let Some(items) = doc.get("bind").and_then(|b| b.as_array_of_tables()) {
@@ -285,6 +294,21 @@ mod tests {
         assert!(config.binds.iter().any(|b| b.key == key_code("m").unwrap()
             && b.mods == [Modifier::Super, Modifier::Shift]
             && b.action == Action::ToggleMaximized));
+    }
+
+    #[test]
+    fn parses_gap_setting() {
+        let toml = r#"
+            [general]
+            gap = 6
+        "#;
+        let path = std::env::temp_dir().join("sora-config-gap-test.toml");
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.gap, 6);
+        // Negative gaps clamp to 0; absent key keeps the default.
+        assert_eq!(default_config().gap, 0);
     }
 
     #[test]

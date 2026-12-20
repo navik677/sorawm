@@ -57,11 +57,20 @@ impl Split {
 pub struct Layout {
     root: Option<Node>,
     focus: Option<WindowId>,
+    /// Gap in logical pixels; every leaf rect is inset by `gap / 2` on each
+    /// side, so adjacent windows end up `gap` apart and the zone keeps a
+    /// `gap / 2` border. 0 disables gaps.
+    gap: i32,
 }
 
 impl Layout {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the inter-window gap (see [`Layout::gap`]).
+    pub fn set_gap(&mut self, gap: i32) {
+        self.gap = gap.max(0);
     }
 
     /// Whether the tree contains `window`.
@@ -171,7 +180,7 @@ impl Layout {
         mut f: impl FnMut(WindowId, Rectangle<i32, Logical>),
     ) {
         if let Some(root) = &self.root {
-            assign(root, area, &mut f);
+            assign(root, area, self.gap, &mut f);
         }
     }
 }
@@ -254,10 +263,23 @@ fn collect_leaves(node: &Node, out: &mut Vec<WindowId>) {
 fn assign(
     node: &Node,
     area: Rectangle<i32, Logical>,
+    gap: i32,
     f: &mut impl FnMut(WindowId, Rectangle<i32, Logical>),
 ) {
     match node {
-        Node::Leaf(id) => f(*id, area),
+        Node::Leaf(id) => {
+            if gap <= 0 {
+                f(*id, area);
+                return;
+            }
+            // Inset by gap/2 on every side; clamp so tiny areas stay usable.
+            let inset = gap / 2;
+            let size = Size::from(((area.size.w - gap).max(1), (area.size.h - gap).max(1)));
+            f(
+                *id,
+                Rectangle::new(area.loc + Point::from((inset, inset)), size),
+            );
+        }
         Node::Split(s) => {
             let ratio = s.ratio.clamp(0.1, 0.9);
             let (aw, ah) = (area.size.w, area.size.h);
@@ -277,8 +299,8 @@ fn assign(
                     )
                 }
             };
-            assign(&s.first, a, f);
-            assign(&s.second, b, f);
+            assign(&s.first, a, gap, f);
+            assign(&s.second, b, gap, f);
         }
     }
 }
@@ -399,6 +421,31 @@ mod tests {
         assert_eq!(rs[0].1.size.w, 25);
         assert_eq!(rs[1].1.size.w, 75);
         assert_eq!(rs[1].1.loc.x, 25);
+    }
+
+    #[test]
+    fn gap_insets_each_window() {
+        let mut l = Layout::new();
+        l.set_gap(4);
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, Some(1), Orientation::Horizontal);
+        let rs = rects(&l, 100, 50);
+        // Each 50x50 half is inset by 2 on every side.
+        assert_eq!(rs[0].1.loc, Point::from((2, 2)));
+        assert_eq!(rs[0].1.size, Size::from((46, 46)));
+        assert_eq!(rs[1].1.loc, Point::from((52, 2)));
+        // Adjacent windows end up `gap` apart: 52 - (2 + 46) = 4.
+        assert_eq!(rs[1].1.loc.x - (rs[0].1.loc.x + rs[0].1.size.w), 4);
+    }
+
+    #[test]
+    fn gap_zero_covers_area_exactly() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, Some(1), Orientation::Horizontal);
+        let rs = rects(&l, 100, 50);
+        let covered: i32 = rs.iter().map(|(_, r)| r.size.w * r.size.h).sum();
+        assert_eq!(covered, 100 * 50);
     }
 
     #[test]
