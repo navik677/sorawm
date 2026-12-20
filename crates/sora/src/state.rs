@@ -76,6 +76,12 @@ pub struct WindowEntry {
     pub workspace: usize,
     /// True when the window bypasses the tiling layout.
     pub floating: bool,
+    /// Client-requested maximized state (fills the tiling zone).
+    pub maximized: bool,
+    /// Client-requested fullscreen state (fills the tiling zone).
+    pub fullscreen: bool,
+    /// Client-requested minimized state (window is not rendered or hit).
+    pub minimized: bool,
     pub dirty: bool,
 }
 
@@ -222,10 +228,11 @@ impl Sora {
     pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
         self.active_indices().into_iter().rev().find(|index| {
             let entry = &self.windows[*index];
-            entry
-                .window
-                .surface_under(entry_local(entry, pos), WindowSurfaceType::ALL)
-                .is_some()
+            !entry.minimized
+                && entry
+                    .window
+                    .surface_under(entry_local(entry, pos), WindowSurfaceType::ALL)
+                    .is_some()
         })
     }
 
@@ -298,6 +305,9 @@ impl Sora {
             rect,
             workspace,
             floating: entry.floating,
+            maximized: entry.maximized,
+            fullscreen: entry.fullscreen,
+            minimized: entry.minimized,
             dirty: true,
         });
         // Raising exposes pixels that belonged to the window underneath.
@@ -330,9 +340,14 @@ impl Sora {
     }
 
     /// Moves focus to the next/previous window of the active workspace,
-    /// cycling through all of them in z-order (tiled and floating).
+    /// cycling through all of them in z-order (tiled and floating;
+    /// minimized windows are skipped).
     pub fn cycle_focus(&mut self, delta: i32, serial: Serial) {
-        let order = self.active_indices();
+        let order: Vec<usize> = self
+            .active_indices()
+            .into_iter()
+            .filter(|index| !self.windows[*index].minimized)
+            .collect();
         if order.is_empty() {
             return;
         }
@@ -418,6 +433,69 @@ impl Sora {
         self.full_damage = true;
     }
 
+    /// Index of the window owning a toplevel surface, if mapped.
+    fn window_index_by_surface(&self, surface: &WlSurface) -> Option<usize> {
+        self.windows.iter().position(|entry| {
+            entry
+                .window
+                .wl_surface()
+                .is_some_and(|s| s.id() == surface.id())
+        })
+    }
+
+    /// `(id, maximized, fullscreen, minimized)` of the window owning
+    /// `surface`, for state-change requests that keep the other flags.
+    fn window_states_of(&self, surface: &WlSurface) -> Option<(WindowId, bool, bool, bool)> {
+        self.window_index_by_surface(surface).map(|index| {
+            let entry = &self.windows[index];
+            (entry.id, entry.maximized, entry.fullscreen, entry.minimized)
+        })
+    }
+
+    /// Applies compositor-side window state (maximized/fullscreen/minimized):
+    /// updates the pending xdg state bits, mirrors the flags into the zwlr
+    /// taskbar handles and schedules a reconfigure. Geometry is reconciled on
+    /// the next layout pass: maximized/fullscreen windows take the whole
+    /// tiling zone, minimized windows are not rendered or hit-tested.
+    pub fn set_window_states(
+        &mut self,
+        id: WindowId,
+        maximized: bool,
+        fullscreen: bool,
+        minimized: bool,
+    ) {
+        let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
+            return;
+        };
+        let changed = entry.maximized != maximized
+            || entry.fullscreen != fullscreen
+            || entry.minimized != minimized;
+        entry.maximized = maximized;
+        entry.fullscreen = fullscreen;
+        entry.minimized = minimized;
+        entry.zwlr.send_states(maximized, minimized, fullscreen);
+        if let Some(toplevel) = entry.window.toplevel() {
+            toplevel.with_pending_state(|state| {
+                if maximized {
+                    state.states.set(xdg_toplevel::State::Maximized);
+                } else {
+                    state.states.unset(xdg_toplevel::State::Maximized);
+                }
+                if fullscreen {
+                    state.states.set(xdg_toplevel::State::Fullscreen);
+                } else {
+                    state.states.unset(xdg_toplevel::State::Fullscreen);
+                }
+            });
+            toplevel.send_configure();
+        }
+        if changed {
+            entry.dirty = true;
+            self.layout_dirty = true;
+            self.full_damage = true;
+        }
+    }
+
     /// Moves the focused window of the active workspace to `index`.
     pub fn move_focused_to_workspace(&mut self, index: usize) {
         if index >= self.layouts.len() {
@@ -473,6 +551,19 @@ impl Sora {
         for (id, rect) in tiles {
             let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
                 continue;
+            };
+            // Minimized windows keep their last rect but are not rendered
+            // or reconfigured; the layout slot stays reserved.
+            if entry.minimized {
+                entry.dirty = true;
+                continue;
+            }
+            // Maximized/fullscreen windows cover the whole tiling zone
+            // regardless of their dwindle slot.
+            let rect = if entry.maximized || entry.fullscreen {
+                Rectangle::new(Point::from((0, 0)), area.size)
+            } else {
+                rect
             };
             entry.loc = rect.loc;
             entry.rect = rect;
@@ -561,6 +652,9 @@ impl XdgShellHandler for Sora {
             rect: Rectangle::from_size(Size::from((0, 0))),
             workspace,
             floating: false,
+            maximized: false,
+            fullscreen: false,
+            minimized: false,
             dirty: true,
         });
         let focus = self.layouts[workspace].focus();
@@ -583,6 +677,38 @@ impl XdgShellHandler for Sora {
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if let Some((id, _, fullscreen, _)) = self.window_states_of(surface.wl_surface()) {
+            // Maximizing restores a minimized window.
+            self.set_window_states(id, true, fullscreen, false);
+        }
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        if let Some((id, _, fullscreen, minimized)) = self.window_states_of(surface.wl_surface()) {
+            self.set_window_states(id, false, fullscreen, minimized);
+        }
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+        // Single-output compositor: the requested output is always ours.
+        if let Some((id, maximized, _, minimized)) = self.window_states_of(surface.wl_surface()) {
+            self.set_window_states(id, maximized, true, minimized);
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if let Some((id, maximized, _, minimized)) = self.window_states_of(surface.wl_surface()) {
+            self.set_window_states(id, maximized, false, minimized);
+        }
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some((id, maximized, fullscreen, _)) = self.window_states_of(surface.wl_surface()) {
+            self.set_window_states(id, maximized, fullscreen, true);
+        }
+    }
 
     fn reposition_request(
         &mut self,
@@ -738,6 +864,14 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
         let Some(index) = self.windows.iter().position(|entry| entry.id == window_id) else {
             return;
         };
+        // Activating a minimized window restores it.
+        if self.windows[index].minimized {
+            let (maximized, fullscreen) = {
+                let entry = &self.windows[index];
+                (entry.maximized, entry.fullscreen)
+            };
+            self.set_window_states(window_id, maximized, fullscreen, false);
+        }
         let serial = self.next_serial();
         self.focus_window(index, serial);
     }
@@ -749,6 +883,16 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
         if let Some(toplevel) = entry.window.toplevel() {
             toplevel.send_close();
         }
+    }
+
+    fn zwlr_set_window_states(
+        &mut self,
+        window_id: WindowId,
+        maximized: bool,
+        minimized: bool,
+        fullscreen: bool,
+    ) {
+        self.set_window_states(window_id, maximized, fullscreen, minimized);
     }
 }
 

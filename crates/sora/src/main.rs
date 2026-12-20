@@ -398,7 +398,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let active = state.active_workspace;
         let mut damage: Option<Rectangle<i32, Physical>> =
             state.full_damage.then(|| Rectangle::from_size(size));
-        for entry in state.windows.iter().filter(|e| e.workspace == active) {
+        for entry in state
+            .windows
+            .iter()
+            .filter(|e| e.workspace == active && !e.minimized)
+        {
             if !entry.dirty {
                 continue;
             }
@@ -433,7 +437,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 crate::layout::WindowId,
                 Vec<WaylandSurfaceRenderElement<GlesRenderer>>,
             )> = Vec::new();
-            for entry in state.windows.iter().filter(|e| e.workspace == active) {
+            for entry in state
+                .windows
+                .iter()
+                .filter(|e| e.workspace == active && !e.minimized)
+            {
                 if std::env::var_os("SORA_RENDER_DEBUG").is_some()
                     && let Some(surface) = entry.window.wl_surface()
                 {
@@ -624,7 +632,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let _ = frame.finish()?;
 
             let time = start.elapsed().as_millis() as u32;
-            for entry in state.windows.iter_mut().filter(|e| e.workspace == active) {
+            for entry in state
+                .windows
+                .iter_mut()
+                .filter(|e| e.workspace == active && !e.minimized)
+            {
                 if let Some(surface) = entry.window.wl_surface() {
                     state::send_frames(&surface, time);
                 }

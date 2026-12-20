@@ -2,10 +2,11 @@
 //!
 //! sora serves the ext-foreign-toplevel-list variant natively, but shells
 //! like Quickshell still speak the wlroots protocol, so both are exposed.
-//! MVP scope: title/app_id/activated tracking, closed events and the
-//! initial burst (title, app_id, state, done) per manager instance.
-//! `activate` and `close` requests are forwarded to the compositor; other
-//! client requests are ignored (the tiling layout is compositor-driven).
+//! Scope: title/app_id/activated/state (maximized/minimized/fullscreen)
+//! tracking, closed events and the initial burst (title, app_id, state,
+//! done) per manager instance. `activate`, `close` and the state setters
+//! are forwarded to the compositor; geometry/size setters are ignored
+//! (the tiling layout is compositor-driven).
 
 use std::sync::{Arc, Mutex};
 
@@ -43,8 +44,30 @@ struct HandleInner {
     title: String,
     app_id: String,
     activated: bool,
+    maximized: bool,
+    minimized: bool,
+    fullscreen: bool,
     instances: Vec<Weak<ZwlrForeignToplevelHandleV1>>,
     closed: bool,
+}
+
+/// The zwlr `state` event payload for the current flag combination.
+fn compute_states(inner: &HandleInner) -> Vec<zwlr_foreign_toplevel_handle_v1::State> {
+    use zwlr_foreign_toplevel_handle_v1::State;
+    let mut states = Vec::with_capacity(4);
+    if inner.maximized {
+        states.push(State::Maximized);
+    }
+    if inner.minimized {
+        states.push(State::Minimized);
+    }
+    if inner.activated {
+        states.push(State::Activated);
+    }
+    if inner.fullscreen {
+        states.push(State::Fullscreen);
+    }
+    states
 }
 
 /// A foreign toplevel exposed to taskbar clients.
@@ -63,12 +86,7 @@ impl ZwlrHandle {
         let inner = self.inner.lock().unwrap();
         toplevel.title(inner.title.clone());
         toplevel.app_id(inner.app_id.clone());
-        let state = if inner.activated {
-            vec![zwlr_foreign_toplevel_handle_v1::State::Activated]
-        } else {
-            vec![]
-        };
-        toplevel.state(state_bytes(&state));
+        toplevel.state(state_bytes(&compute_states(&inner)));
         toplevel.done();
         drop(inner);
         self.inner
@@ -76,6 +94,13 @@ impl ZwlrHandle {
             .unwrap()
             .instances
             .push(toplevel.downgrade());
+    }
+
+    /// Current (maximized, minimized, fullscreen) flags, for forwarding
+    /// partial state changes from taskbar clients.
+    pub fn states(&self) -> (bool, bool, bool) {
+        let inner = self.inner.lock().unwrap();
+        (inner.maximized, inner.minimized, inner.fullscreen)
     }
 
     pub fn send_title(&self, title: &str) {
@@ -112,11 +137,29 @@ impl ZwlrHandle {
             return;
         }
         inner.activated = activated;
-        let state = if activated {
-            vec![zwlr_foreign_toplevel_handle_v1::State::Activated]
-        } else {
-            vec![]
-        };
+        let state = compute_states(&inner);
+        for toplevel in inner.instances.iter() {
+            if let Ok(toplevel) = toplevel.upgrade() {
+                toplevel.state(state_bytes(&state));
+                toplevel.done();
+            }
+        }
+    }
+
+    /// Mirror compositor-side window state into the zwlr `state` event.
+    pub fn send_states(&self, maximized: bool, minimized: bool, fullscreen: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.closed
+            || (inner.maximized == maximized
+                && inner.minimized == minimized
+                && inner.fullscreen == fullscreen)
+        {
+            return;
+        }
+        inner.maximized = maximized;
+        inner.minimized = minimized;
+        inner.fullscreen = fullscreen;
+        let state = compute_states(&inner);
         for toplevel in inner.instances.iter() {
             if let Ok(toplevel) = toplevel.upgrade() {
                 toplevel.state(state_bytes(&state));
@@ -180,6 +223,9 @@ impl ZwlrToplevelState {
                 title,
                 app_id,
                 activated: false,
+                maximized: false,
+                minimized: false,
+                fullscreen: false,
                 instances: Vec::new(),
                 closed: false,
             })),
@@ -223,6 +269,16 @@ pub trait ZwlrToplevelHandler:
 
     /// A taskbar client asked to close the window.
     fn zwlr_close_window(&mut self, window_id: WindowId);
+
+    /// A taskbar client asked to change the window state (one of
+    /// maximized/minimized/fullscreen); the other flags stay as they are.
+    fn zwlr_set_window_states(
+        &mut self,
+        window_id: WindowId,
+        maximized: bool,
+        minimized: bool,
+        fullscreen: bool,
+    );
 }
 
 impl<D: ZwlrToplevelHandler> GlobalDispatch<ZwlrForeignToplevelManagerV1, (), D>
@@ -293,8 +349,32 @@ impl<D: ZwlrToplevelHandler> Dispatch<ZwlrForeignToplevelHandleV1, ZwlrHandle, D
                 state.zwlr_close_window(data.window_id());
             }
             zwlr_foreign_toplevel_handle_v1::Request::Destroy => data.remove_instance(_toplevel),
-            // Setters (maximized/fullscreen/geometry/...) are ignored in the
-            // MVP: the tiling layout is compositor-driven anyway.
+            // State changes are forwarded to the compositor; geometry and
+            // size setters stay ignored (the tiling layout is compositor-driven).
+            zwlr_foreign_toplevel_handle_v1::Request::SetMaximized => {
+                let (_, min, fs) = data.states();
+                state.zwlr_set_window_states(data.window_id(), true, min, fs);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMaximized => {
+                let (_, min, fs) = data.states();
+                state.zwlr_set_window_states(data.window_id(), false, min, fs);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetMinimized => {
+                let (max, _, fs) = data.states();
+                state.zwlr_set_window_states(data.window_id(), max, true, fs);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized => {
+                let (max, _, fs) = data.states();
+                state.zwlr_set_window_states(data.window_id(), max, false, fs);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { .. } => {
+                let (max, min, _) = data.states();
+                state.zwlr_set_window_states(data.window_id(), max, min, true);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
+                let (max, min, _) = data.states();
+                state.zwlr_set_window_states(data.window_id(), max, min, false);
+            }
             _ => {}
         }
     }
