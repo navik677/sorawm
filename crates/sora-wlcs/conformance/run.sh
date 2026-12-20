@@ -10,6 +10,10 @@
 #   WLCS_BIN      — wlcs binary (overrides arg 1)
 #   SORA_WLCS_SO  — cdylib path (overrides arg 2)
 #   SORA_BIN      — sora binary the module spawns (default: repo target/debug/sora)
+#   SORA_WLCS_HEADLESS — 1 (default) runs the whole gate inside a headless
+#                  cage instance (wlroots) so test windows never pop up on
+#                  the user's session; 0 runs against the current session.
+#                  Requires `cage` on PATH; falls back with a warning.
 #
 # The wlcs runner is a separate C++ binary (https://github.com/canonical/wlcs);
 # pass its path in. The cdylib defaults to target/debug/libsora_wlcs.so.
@@ -44,13 +48,41 @@ if [[ ! -x "$sora_bin" ]]; then
 fi
 export SORA_BIN="$sora_bin"
 
+# Headless parent compositor: the gate spawns one sora per test; on a real
+# session those windows pop up and steal focus. When `cage` is available
+# (and SORA_WLCS_HEADLESS != 0) run everything inside a headless cage
+# instance instead — the integration module symlinks the parent socket from
+# WAYLAND_DISPLAY/XDG_RUNTIME_DIR, so exporting those two variables here is
+# enough to redirect every spawned sora at cage.
+cage_pid=""
+cage_dir=""
+if [[ "${SORA_WLCS_HEADLESS:-1}" != "0" ]] && command -v cage > /dev/null 2>&1; then
+    cage_dir="$(mktemp -d)"
+    WLR_BACKENDS=headless WLR_RENDERER_ALLOW_SOFTWARE=1 \
+        XDG_RUNTIME_DIR="$cage_dir" cage -d > "$cage_dir/cage.log" 2>&1 &
+    cage_pid=$!
+    for _ in $(seq 1 50); do
+        [[ -S "$cage_dir/wayland-0" ]] && break
+        sleep 0.1
+    done
+    if [[ ! -S "$cage_dir/wayland-0" ]]; then
+        echo "error: headless cage did not create a socket in $cage_dir" >&2
+        exit 2
+    fi
+    export XDG_RUNTIME_DIR="$cage_dir"
+    export WAYLAND_DISPLAY=wayland-0
+    echo ">> headless cage parent: pid $cage_pid ($cage_dir)"
+else
+    echo ">> note: no headless cage (SORA_WLCS_HEADLESS=0 or cage missing); running on the current session"
+fi
+
 filter="$(grep -vE '^\s*(#|$)' "$here/test-filter.txt" | head -n1)"
 
 # Normalize the allowlist to sorted, comment-stripped test names.
 expected="$(grep -vE '^\s*(#|$)' "$here/expected-failures.txt" | sort -u)"
 
 log="$(mktemp)"
-trap 'rm -f "$log"' EXIT
+trap 'rm -f "$log"; [[ -n "$cage_pid" ]] && kill "$cage_pid" 2>/dev/null; [[ -n "$cage_dir" ]] && rm -rf "$cage_dir"' EXIT
 
 args=("$cdylib")
 [[ -n "$filter" ]] && args+=("--gtest_filter=$filter")
