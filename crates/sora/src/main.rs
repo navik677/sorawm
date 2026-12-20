@@ -230,6 +230,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         popup_manager: PopupManager::default(),
         pointer_pos: Point::from((0.0, 0.0)),
         drag: None,
+        ws_slide: crate::anim::Spring::new(0.0),
         full_damage: true,
         serial: 0,
     };
@@ -407,6 +408,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 state.full_damage = true;
             }
         }
+        // Workspace slide keeps repainting until it settles.
+        if state.ws_slide.step(dt) {
+            state.full_damage = true;
+        }
 
         if let Some(ipc) = &ipc {
             ipc.poll(&mut state);
@@ -435,6 +440,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let scale = Scale::from(backend.scale_factor());
+        // Horizontal offset of the workspace-switch slide (physical px).
+        let slide_x = (state.ws_slide.value * backend.scale_factor()).round() as i32;
         let size = backend.window_size();
 
         if state.layout_dirty {
@@ -461,7 +468,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if !entry.dirty {
                 continue;
             }
-            let loc = entry.loc.to_physical_precise_round(scale);
+            let loc =
+                Point::from((entry.loc.x + slide_x, entry.loc.y)).to_physical_precise_round(scale);
             let size = entry
                 .window
                 .geometry()
@@ -515,7 +523,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         "render window state"
                     );
                 }
-                let loc = entry.loc.to_physical_precise_round(scale);
+                let loc = Point::from((entry.loc.x + slide_x, entry.loc.y))
+                    .to_physical_precise_round(scale);
                 let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                     AsRenderElements::render_elements(
                         &entry.window,
@@ -616,7 +625,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     floating = entry.floating,
                     "rendering window"
                 );
-                let loc = entry.loc.to_physical_precise_round(scale);
+                let loc = Point::from((entry.loc.x + slide_x, entry.loc.y))
+                    .to_physical_precise_round(scale);
                 let win_size = entry
                     .window
                     .geometry()

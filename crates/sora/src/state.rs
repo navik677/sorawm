@@ -88,6 +88,9 @@ pub struct WindowEntry {
 /// Which edges a resize grab affects: top, bottom, left, right.
 pub type DragEdges = [bool; 4];
 
+/// Horizontal travel (logical px) of the workspace-switch slide animation.
+const WS_SLIDE_PX: f64 = 64.0;
+
 /// An active pointer grab on a floating window (super+left move,
 /// super+right resize). While a grab is active pointer events are
 /// compositor-only: clients see neither motion nor button events.
@@ -157,6 +160,9 @@ pub struct Sora {
     pub pointer_pos: Point<f64, Logical>,
     /// Active floating-window pointer grab (super+drag), if any.
     pub drag: Option<DragGrab>,
+    /// Workspace-switch slide animation: horizontal offset (logical px) of
+    /// the active workspace's window map, springs back to 0.
+    pub ws_slide: crate::anim::Spring,
     /// Set when the whole frame must be repainted (startup, structural changes).
     pub full_damage: bool,
     /// Monotonic serial counter for input events.
@@ -417,11 +423,17 @@ impl Sora {
         if index >= self.layouts.len() || index == self.active_workspace {
             return;
         }
+        let old = self.active_workspace;
         // Remember the focus of the workspace we leave.
         if let Some(id) = self.focused_window() {
             self.workspace_focus[self.active_workspace] = Some(id);
         }
         self.active_workspace = index;
+        // Slide the incoming workspace in from the direction of travel.
+        let dir = if index > old { 1.0 } else { -1.0 };
+        self.ws_slide.value = dir * WS_SLIDE_PX;
+        self.ws_slide.target = 0.0;
+        self.ws_slide.velocity = 0.0;
         self.layout_dirty = true;
         self.full_damage = true;
         // Restore the last focused window of the target workspace, if alive.

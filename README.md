@@ -32,7 +32,8 @@ Implemented so far:
 - Idle inhibition: `zwp_idle_inhibit_manager_v1`
 - Output management: `wl_output` v4 + `zxdg_output_manager_v1` v3
 - Fractional scaling taken from the backend (HiDPI) and kept on resize
-- Animations: spring-based map fade-in; damage-tracked GLES rendering
+- Animations: spring-based map fade-in and workspace-switch slide;
+  damage-tracked GLES rendering
 - Config hot-reload from `~/.config/sora/config.toml`
 - IPC control socket in `$XDG_RUNTIME_DIR/sora.sock`, `sora-cli` frontend
 - wlcs conformance gate (`crates/sora-wlcs/`): 126 tests, runs under a
