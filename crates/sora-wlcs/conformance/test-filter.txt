@@ -2,9 +2,11 @@
 #
 # Negative filter: everything runs EXCEPT the listed families/tests.
 # Known failures are excluded per family (input injection and absolute
-# positioning are no-ops in the integration module; sora does not implement
-# window states yet) or per test (smithay 0.7.1 validation gaps that newer
-# upstream versions reject — see comments below).
+# positioning are no-ops in the integration module) or per test (smithay
+# 0.7.1 validation gaps that newer upstream versions reject — see comments
+# below). Individual input-dependent tests inside otherwise-green families
+# live in expected-failures.txt instead, so regressions and fixes are both
+# detected.
 #
 # Re-include a family here (and drop its exclusions) as sora implements the
 # missing piece; run.sh then fails on regressions everywhere else.
@@ -22,11 +24,6 @@
 #   XdgPopupTest.* (popup repositioning needs absolute positioning)
 #
 # Excluded, unimplemented compositor features:
-#   ForeignToplevelHandleTest.*  (zwlr maximized/minimized/fullscreen state
-#       mirroring + activate/close requests; ForeignToplevelManagerTest,
-#       which covers zwlr detection/lifecycle, stays in and is green)
-#   XdgToplevelStableConfigurationTest.*  (window states maximized/
-#       fullscreen/minimized are not implemented by sora yet)
 #   VirtualPointerV1Test.*  (sora serves no virtual-pointer protocol and
 #       wlcs does not skip this group via the descriptor; each test waits
 #       ~15 s for axis events that can never arrive)
@@ -36,4 +33,8 @@
 #   ShmTest.create_buffer_with_unknown_format_is_an_error
 #   SurfaceTest.set_buffer_transform_with_invalid_value_is_an_error
 #   XdgSurfaceStableTest.ack_* creating_* attaching_* only_the_last*
-*-Anchor/*:AnchorRect/*:AllSurfaceTypes/*:ClippedLargerRegion/*:ConstraintAdjustment*/*:Default/*:DefaultEdges/*:FullSurface/*:Gravity/*:Layer/*:LayerShellPopup/*:MultiRectCorners/*:MultiRectEdges/*:PointerCrossingSurface*/*:SmallerRegion/*:SubtractedHole*/*:SurfaceInputRegions/*:ToplevelInputRegions/*:TouchInputSubsurfaces/*:XdgShellStableSubsurfaces/*:XdgPopupStable/*:ClientSurfaceEventsTest.surface_*:CopyCutPaste.*:DataDeviceDragAndDropTest.*:ExtImageCopyCaptureTest.*:ForeignToplevelHandleTest.*:LayerSurfaceTest.can_lose*:LayerSurfaceTest.does_not_lose*:LayerSurfaceTest.gets_configured_with_supplied_size_even*:LayerSurfaceTest.loses*:LayerSurfaceTest.takes*:LayerSurfaceTest.when_anchored*:ShmTest.create_buffer_with_unknown_format_is_an_error:SurfaceTest.set_buffer_transform_with_invalid_value_is_an_error:WlPointerTest.*:XdgPopupTest.*:XdgSurfaceStableTest.ack_*:XdgSurfaceStableTest.creating_*:XdgSurfaceStableTest.attaching_*:XdgSurfaceStableTest.only_the_last*:XdgToplevelStableConfigurationTest.*:XdgToplevelStableTest.pointer_*:XdgToplevelStableTest.surface_can_be_*:XdgToplevelStableTest.touch_*:VirtualPointerV1Test.*
+#
+# Now included (window states implemented): ForeignToplevelHandleTest and
+# XdgToplevelStableConfigurationTest run in full; their pointer-driven
+# tests are allowlisted in expected-failures.txt.
+*-Anchor/*:AnchorRect/*:AllSurfaceTypes/*:ClippedLargerRegion/*:ConstraintAdjustment*/*:Default/*:DefaultEdges/*:FullSurface/*:Gravity/*:Layer/*:LayerShellPopup/*:MultiRectCorners/*:MultiRectEdges/*:PointerCrossingSurface*/*:SmallerRegion/*:SubtractedHole*/*:SurfaceInputRegions/*:ToplevelInputRegions/*:TouchInputSubsurfaces/*:XdgShellStableSubsurfaces/*:XdgPopupStable/*:ClientSurfaceEventsTest.surface_*:CopyCutPaste.*:DataDeviceDragAndDropTest.*:ExtImageCopyCaptureTest.*:LayerSurfaceTest.can_lose*:LayerSurfaceTest.does_not_lose*:LayerSurfaceTest.gets_configured_with_supplied_size_even*:LayerSurfaceTest.loses*:LayerSurfaceTest.takes*:LayerSurfaceTest.when_anchored*:ShmTest.create_buffer_with_unknown_format_is_an_error:SurfaceTest.set_buffer_transform_with_invalid_value_is_an_error:WlPointerTest.*:XdgPopupTest.*:XdgSurfaceStableTest.ack_*:XdgSurfaceStableTest.creating_*:XdgSurfaceStableTest.attaching_*:XdgSurfaceStableTest.only_the_last*:XdgToplevelStableTest.pointer_*:XdgToplevelStableTest.surface_can_be_*:XdgToplevelStableTest.touch_*:VirtualPointerV1Test.*

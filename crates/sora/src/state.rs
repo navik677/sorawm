@@ -324,7 +324,14 @@ impl Sora {
         }
         for entry in &self.windows {
             let active = entry.id == id;
-            entry.window.set_activated(active);
+            // set_activated only touches the pending state; send the new
+            // activation to clients (protocol: activation travels with
+            // configure events).
+            if entry.window.set_activated(active)
+                && let Some(toplevel) = entry.window.toplevel()
+            {
+                toplevel.send_configure();
+            }
             // Mirror focus into the zwlr taskbar handles.
             entry.zwlr.send_activated(active);
         }

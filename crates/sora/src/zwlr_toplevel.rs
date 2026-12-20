@@ -351,9 +351,10 @@ impl<D: ZwlrToplevelHandler> Dispatch<ZwlrForeignToplevelHandleV1, ZwlrHandle, D
             zwlr_foreign_toplevel_handle_v1::Request::Destroy => data.remove_instance(_toplevel),
             // State changes are forwarded to the compositor; geometry and
             // size setters stay ignored (the tiling layout is compositor-driven).
+            // Maximizing or fullscreening a minimized window restores it.
             zwlr_foreign_toplevel_handle_v1::Request::SetMaximized => {
-                let (_, min, fs) = data.states();
-                state.zwlr_set_window_states(data.window_id(), true, min, fs);
+                let (_, _, fs) = data.states();
+                state.zwlr_set_window_states(data.window_id(), true, false, fs);
             }
             zwlr_foreign_toplevel_handle_v1::Request::UnsetMaximized => {
                 let (_, min, fs) = data.states();
@@ -368,8 +369,8 @@ impl<D: ZwlrToplevelHandler> Dispatch<ZwlrForeignToplevelHandleV1, ZwlrHandle, D
                 state.zwlr_set_window_states(data.window_id(), max, false, fs);
             }
             zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { .. } => {
-                let (max, min, _) = data.states();
-                state.zwlr_set_window_states(data.window_id(), max, min, true);
+                let (max, _, _) = data.states();
+                state.zwlr_set_window_states(data.window_id(), max, false, true);
             }
             zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
                 let (max, min, _) = data.states();

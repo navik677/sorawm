@@ -8,3 +8,8 @@
 #   placement tests fail;
 # - protocols sora does not serve are skipped via the descriptor, not
 #   listed here.
+#
+# Pointer-driven tests inside otherwise-green families (window states):
+ForeignToplevelHandleTest.can_minimize_foreign
+ForeignToplevelHandleTest.can_unminimize_foreign
+XdgToplevelStableConfigurationTest.activated_state_follows_pointer
