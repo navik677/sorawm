@@ -6,7 +6,7 @@ members = ["crates/sora", "crates/sora-cli", "crates/test-client", "crates/sora-
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/navik/sora"
+repository = "https://github.com/navik677/sorawm"
 
 [workspace.dependencies]
 smithay = { version = "0.7", default-features = false }

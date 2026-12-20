@@ -1,170 +1,341 @@
 # sora
 
-A tiling Wayland compositor inspired by Hyprland, written in Rust on top of
+**[🇬🇧 English](README.md)** · **[🇺🇦 Українська](docs/README.uk.md)** · **[🇯🇵 日本語](docs/README.ja.md)** · **[🇪🇸 Español](docs/README.es.md)**
+
+[![CI](https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg)](https://github.com/navik677/sorawm/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Status](https://img.shields.io/badge/status-alpha%200.1-orange.svg)
+
+> **⚠️ Alpha 0.1** — early pre-release software. Expect bugs, rough edges and
+> breaking changes. It is already usable as a nested daily driver, but do not
+> wire it into your login manager as *the* session yet.
+
+A tiling Wayland compositor inspired by [Hyprland](https://hyprland.org),
+written in Rust on top of
 [smithay](https://github.com/Smithay/smithay).
 
-Goals:
+The name *sora* (空) means "sky" in Japanese.
 
-- Dwindle-style tiling (master window + directional splits), like Hyprland
-- Animations and transparency via a custom GLES render pipeline
-- First-class Quickshell integration (layer-shell, foreign-toplevel-management,
-  output-management, session-lock) plus a hyprctl-like IPC socket
+## Purpose
 
-## Status
+- A **Hyprland-like tiling experience on pure Wayland**: spiral dwindle
+  layout, workspaces, quick keybinds, smooth animations — without X11
+  habits bolted on.
+- **Compositor-as-core**: sora implements the window management core only.
+  Bars, launchers, lock screens and taskbars are *external* shell modules
+  (e.g. [Quickshell](https://quickshell.outfoxxed.me/) configs) coupled
+  through standard Wayland protocols and a hyprctl-style IPC socket.
+- **Protocol correctness first**: a wlcs conformance gate runs the real
+  compositor against the official Wayland test-suite, with an explicit,
+  justified allowlist for the few tests sora deliberately fails.
+- **A readable codebase**: small crates, a pure unit-tested layout engine,
+  a `HANDOFF.md` that records every design decision and its rationale.
 
-M0–M5 of the roadmap are done (foundation, tiling, input/focus, rendering and
-animations, shell integration); M6 (polish / daily driver) is landing.
-`HANDOFF.md` records decisions, verified behaviour and known limitations;
-`PLAN.md` the milestone breakdown.
+## Features
 
-Implemented so far:
+### Tiling & windows
+- Spiral dwindle layout, per-workspace (each new window splits the focused
+  one; split direction follows the window's aspect ratio)
+- Workspaces with a Hyprland-style switch animation (carousel slide)
+- Floating windows: toggle, pointer drag, edge resize
+- Configurable gaps between tiled windows
+- Focus cycling, window swapping with neighbours
+- Window states: client-requested maximize / fullscreen / minimize
+  (`xdg_toplevel` requests honored, mirrored to taskbars)
 
-- Dwindle tiling with per-workspace layouts (spiral: each new window
-  splits the focused one, direction follows its aspect ratio), floating
-  toggle with pointer drag/resize, focus cycling, window swaps, gaps
-- Layer-shell (wlr-viewport style exclusive zones reserve space for bars)
-- Foreign toplevels, both variants: `ext_foreign_toplevel_list_v1` (smithay)
-  and `zwlr_foreign_toplevel_manager_v1` (for wlroots-style shells such as
-  Quickshell), with title/app_id/activated/state tracking
-- Window states: client-requested maximize/fullscreen/minimize (xdg_toplevel
-  requests honoured, zwlr state mirroring, taskbar set/unset forwarded)
-- Session lock: `ext_session_lock_v1` server; lock screens render above
-  everything, keybinds go inert, dead lock clients auto-unlock
+### Shells & integration
+- Layer-shell (`zwlr_layer_shell_v1`) with exclusive zones (bars reserve
+  space; the tiling zone re-flows around them)
+- Foreign toplevels, both variants: `ext_foreign_toplevel_list_v1` and
+  `zwlr_foreign_toplevel_manager_v1` (wlroots-style shells like Quickshell)
+- Output management: `wl_output` v4 + `zxdg_output_manager_v1` v3,
+  fractional scaling taken from the parent session (HiDPI)
+- Session lock: `ext_session_lock_v1` server (lock screens render above
+  everything; dead lock clients auto-unlock)
 - Idle inhibition: `zwp_idle_inhibit_manager_v1`
-- Output management: `wl_output` v4 + `zxdg_output_manager_v1` v3
-- Fractional scaling taken from the backend (HiDPI) and kept on resize
-- Animations: spring-based map fade-in and workspace-switch slide;
-  damage-tracked GLES rendering
-- Config hot-reload from `~/.config/sora/config.toml`
-- IPC control socket in `$XDG_RUNTIME_DIR/sora.sock`, `sora-cli` frontend
-- wlcs conformance gate (`crates/sora-wlcs/`): 126 tests, runs under a
-  headless cage parent so it never touches the user's session
+- IPC control socket + `sora-cli` frontend (hyprctl-style)
 
-Deferred by design: blur, Xwayland, portal/screen-sharing (backlog), true
-multi-monitor (the winit backend is single-window; needs a DRM/headless
-backend to exercise).
+### Rendering
+- Custom GLES render pipeline with damage tracking
+- Spring-based animations: map fade-in, workspace-switch slide
+- Focus borders
+
+### Engineering
+- TOML config with hot-reload (`~/.config/sora/config.toml`)
+- Unit tests for the layout engine and config parser
+- wlcs conformance gate under a headless cage parent (never touches your
+  session)
+- GitHub Actions CI: fmt + clippy (`-D warnings`) + build + tests
+
+## Status — Alpha 0.1
+
+Milestones M0–M6 of the roadmap are functionally complete (foundation,
+tiling, input/focus, rendering & animations, shell integration, polish).
+The conformance gate is green: **121 tests passed + 5 expected failures**
+(allowlisted with written justification).
+
+Deferred by design (backlog): blur, Xwayland, portal/screen-sharing, true
+multi-monitor (the winit backend is single-window; a DRM backend would be
+the prerequisite).
+
+`HANDOFF.md` records the full decision log, verified behaviour and known
+limitations. `PLAN.md` points at the milestone roadmap.
 
 ## Architecture
 
 ```
 crates/
-  sora/          the compositor
-    main.rs        event loop, render path, keybinds
-    state.rs       protocol handlers, window map, focus, layout glue
-    layout.rs      pure dwindle engine (no wayland deps, unit-tested)
-    zwlr_toplevel.rs  zwlr-foreign-toplevel server
-    ipc.rs         unix-socket control interface
-    config.rs      TOML config (keybinds, workspace count)
-    anim.rs        spring animation helper
-  sora-cli/      thin IPC client (`sora-cli workspaces`, …)
-  test-client/   protocol probes: --lock, --toplevels, --inhibit
+  sora/               the compositor
+    main.rs             event loop, render path, keybind dispatch
+    state.rs            protocol handlers, window map, focus, layout glue
+    layout.rs           pure dwindle engine (no wayland deps, unit-tested)
+    zwlr_toplevel.rs    zwlr-foreign-toplevel server
+    ipc.rs              unix-socket control interface
+    config.rs           TOML config (keybinds, workspaces, gaps)
+    anim.rs             spring animation helper
+  sora-cli/           thin IPC client (`sora-cli workspaces`, …)
+  sora-wlcs/           wlcs conformance gate harness
+  test-client/         protocol probes: --lock, --toplevels, --inhibit
+examples/
+  quickshell-sora-demo/  demo bar shell (Quickshell)
 ```
 
-The compositor is the core only: bars, locks and other shell pieces are
-external modules (e.g. Quickshell configs) coupled through Wayland protocols
-and the IPC socket, never compiled into sora. A demo shell lives at
-`~/.config/quickshell/sora-demo/` (bar with workspaces + taskbar + clock).
+Data flow: keyboard/pointer events arrive from the winit backend, are
+dispatched through smithay's input machinery into `state.rs`, which owns
+the window map and asks the pure `layout.rs` engine where windows go.
+Clients see a standards-compliant Wayland compositor; shells see foreign
+toplevels + the IPC socket. Nothing shell-specific is compiled in.
 
 ## Building
 
-System dependencies (Fedora):
+### Requirements
 
-```
-sudo dnf install rust cargo libwayland libxkbcommon libinput libseat gbm mesa-libEGL mesa-libGL libdrm systemd-udev
+- Linux with a Wayland session (sora currently runs **nested**, inside an
+  existing session — the development and daily-driver setup)
+- Recent stable Rust (edition 2024 → Rust **1.85+**; developed on 1.100)
+- System libraries (Fedora):
+
+```sh
+sudo dnf install rust cargo libwayland libxkbcommon libinput libseat \
+  gbm mesa-libEGL mesa-libGL libdrm systemd-udev
 ```
 
-(Other distros: the equivalent `libwayland`, `libxkbcommon`, `libinput`,
-`libseat`, `libgbm`, `egl`/`gl`, `libdrm`, `libudev` packages.)
+Other distros: the equivalents of `libwayland`, `libxkbcommon`, `libinput`,
+`libseat`, `libgbm`, `egl`/`gl`, `libdrm`, `libudev`.
 
-```
-cargo build
+### Build
+
+```sh
+cargo build            # debug → target/debug/sora
+cargo build --release  # → target/release/sora
 ```
 
-## Installing
+### Install
 
-```
+```sh
 cargo install --path crates/sora
 cargo install --path crates/sora-cli
 ```
 
-(installs `sora` and `sora-cli` into `~/.cargo/bin`; needs the same system
-dependencies as building). A nested-session desktop entry ships in
-`packaging/sora.desktop` for trying sora from an existing session.
+Installs `sora` and `sora-cli` into `~/.cargo/bin`.
 
-## Running (nested, for development)
+## Running
 
+### Nested (development & trying it out)
+
+```sh
+sora                    # or ./target/debug/sora
 ```
-./target/debug/sora
-```
 
-A window appears inside your current session. Point Wayland clients at it:
+A window appears inside your current session. Point clients at it:
 
-```
-WAYLAND_DISPLAY=sora-0 <app>
+```sh
+WAYLAND_DISPLAY=sora-0 foot
+WAYLAND_DISPLAY=sora-0 kitty
 ```
 
 Logs default to `info`; override with `RUST_LOG`, e.g. `RUST_LOG=sora=debug`.
 
+A desktop entry for nested trial runs ships in `packaging/sora.desktop`.
+
+### With a shell (Quickshell demo bar)
+
+```sh
+cp -r examples/quickshell-sora-demo ~/.config/quickshell/sora-demo
+WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
+```
+
+The demo bar shows workspaces, a taskbar and a clock; it talks to sora
+through `sora-cli` only (override the binary with `SORA_CLI=/path/to/sora-cli`).
+
 ## Configuration
 
-`~/.config/sora/config.toml`, reloaded on change:
+File: `~/.config/sora/config.toml` — **reloaded automatically on change**.
+Unknown keys are ignored, unknown binds are dropped with a warning (a typo
+cannot brick your keymap). Without a config file, defaults apply.
+
+### Full example
 
 ```toml
 [general]
-workspaces = 4
-gap = 6          # logical px between tiled windows (0 = none)
+workspaces = 4      # number of workspaces (default: 4)
+gap = 6             # logical px between tiled windows, 0 = none (default: 0)
 
+# Spawn a terminal with alt+enter (the default).
+[[bind]]
+keys = "alt"
+key = "enter"
+action = "spawn"
+command = "kitty"
+
+# Move the focused window to workspace 2 with alt+shift+2.
 [[bind]]
 keys = "alt shift"
-key = "q"
-action = "close"
+key = "2"
+action = "movetoworkspace"
+arg = 1             # 0-based workspace index
 ```
 
-Actions: `close`, `togglefloating`, `togglemaximized`, `togglefullscreen`,
-`toggleminimized`, `swapnext`, `swapprev`, `exit`, `focusnext`, `focusprev`,
-`workspace` / `movetoworkspace` (with `arg` = workspace number).
+> Note: **bind digits are human-facing (alt+1 = first workspace), but
+> `arg` and IPC indices are 0-based** (`movetoworkspace arg = 1` moves to
+> the *second* workspace).
 
-Default keybinds (primary modifier is `alt`, since nested-in-another-
-compositor setups — the development loop — keep `super` for the parent;
-remap via `[[bind]]` for a standalone session):
+### Bind reference
+
+| Field | Meaning |
+| --- | --- |
+| `keys` | Modifiers, space-separated: any of `super`, `shift`, `ctrl`, `alt` (default: `alt`) |
+| `key` | Key name: letters `a`–`z`, digits `1`–`9`, `enter` |
+| `action` | See the action table below |
+| `arg` | Numeric argument (workspace index, 0-based) for `workspace` / `movetoworkspace` |
+| `command` | Shell command for `action = "spawn"` (required) |
+
+### Actions
+
+| Action | Extra fields | Effect |
+| --- | --- | --- |
+| `close` | — | Close the focused window |
+| `togglefloating` | — | Float / tile the focused window |
+| `togglemaximized` | — | Maximize / restore |
+| `togglefullscreen` | — | Fullscreen / restore |
+| `toggleminimized` | — | Minimize / restore |
+| `focusnext` / `focusprev` | — | Cycle keyboard focus |
+| `swapnext` / `swapprev` | — | Swap the focused window with its neighbour |
+| `workspace` | `arg` | Switch to workspace `arg` |
+| `movetoworkspace` | `arg` | Move the focused window to workspace `arg` |
+| `spawn` | `command` | Run a command; the child gets sora's Wayland socket so it joins this compositor |
+| `exit` | — | Quit sora |
+
+### Default keybinds
+
+The primary modifier is **Alt**, because nested-in-another-compositor
+setups (the development loop) keep `super` for the parent. Remap for a
+standalone session via `[[bind]]` entries.
 
 | Keys | Action |
 | --- | --- |
+| `alt` + `enter` | spawn kitty (default terminal) |
 | `alt` + `q` | close focused window |
 | `alt` + `v` | toggle floating |
 | `alt` + `f` | toggle fullscreen |
 | `alt` + `m` | minimize / restore |
 | `alt shift` + `m` | toggle maximize |
-| `alt` + `1`…`9` | switch workspace |
+| `alt` + `1`…`9` | switch to workspace |
 | `alt shift` + `1`…`9` | move window to workspace |
-| `alt` + `h`/`j`, `alt` + `k`/`l` | cycle focus |
-| `alt shift` + `h`/`j`, `alt shift` + `k`/`l` | swap with neighbour |
-| `alt` + `enter` | spawn kitty (default; remap with `command = ...`) |
+| `alt` + `h` / `j` | focus previous |
+| `alt` + `k` / `l` | focus next |
+| `alt shift` + `h` / `j` | swap with previous neighbour |
+| `alt shift` + `k` / `l` | swap with next neighbour |
 | `alt shift` + `q` | exit sora |
 
-Binds can spawn programs: add `command = "<shell cmd>"` with
-`action = "spawn"`; the child is pointed at sora's Wayland socket so it
-joins this compositor.
+### Mouse
 
-Floating windows can be moved with `alt` + left-drag and resized with
-`alt` + right-drag (near an edge the resize starts from that edge,
-otherwise from the bottom-right; minimum 50×50). While a grab is active
-pointer events stay compositor-only — clients see no motion or clicks.
+- **Click** on a window: focus it (click-to-focus).
+- **alt + left-drag** on a floating window: move it.
+- **alt + right-drag** on a floating window: resize it (near an edge the
+  resize starts from that edge, otherwise from the bottom-right corner;
+  minimum 50×50).
+- While a drag/resize grab is active, pointer events are compositor-only —
+  the client sees no motion or clicks (Hyprland-style).
 
-Window state: clients may request maximized/fullscreen/minimized via
-`xdg_toplevel`; sora applies them (maximized/fullscreen fill the tiling
-zone, minimized windows are hidden and skip input) and mirrors the flags
-to taskbars through `zwlr_foreign_toplevel_management_v1`.
+### Window states
+
+Clients may request maximized / fullscreen / minimized via `xdg_toplevel`;
+sora applies them (maximized and fullscreen fill the tiling zone;
+minimized windows are hidden and skip input) and mirrors the flags to
+taskbars through `zwlr_foreign_toplevel_management_v1`.
 
 ## IPC
 
+Socket: `$XDG_RUNTIME_DIR/sora.sock` (fallback `/tmp/sora.sock`). One text
+line in, one line out — hyprctl-style. `sora-cli` forwards its arguments
+verbatim:
+
+| Command | Response | Meaning |
+| --- | --- | --- |
+| `sora-cli workspaces` | `active=N count=M` | Active + total workspace count |
+| `sora-cli workspace N` | `ok` | Switch to workspace `N` (0-based) |
+| `sora-cli movetoworkspace N` | `ok` | Move focused window to workspace `N` |
+| `sora-cli focus next` / `prev` | `ok` | Cycle focus (aliases: `r`/`l`, `p`) |
+| `sora-cli togglefloating` | `ok` | Toggle floating on focused window |
+| `sora-cli close` | `ok` | Close focused window |
+| `sora-cli activewindow` | `title WxH` | Focused window info (`none` if none) |
+| `sora-cli exit` | `ok` | Quit sora |
+| `sora-cli version` | `sora X.Y.Z` | Version |
+
+Any program can talk to the socket directly (it is a plain unix socket,
+one request per connection).
+
+## Development & testing
+
+```sh
+cargo fmt
+cargo clippy --all-targets
+cargo test                     # unit tests (layout engine, config parser)
 ```
-sora-cli workspaces          # "active=N count=M"
-sora-cli workspace 2         # switch workspace
-sora-cli focus next          # cycle focus
-sora-cli activewindow        # focused window info
-sora-cli version
+
+The wlcs conformance gate (needs a prebuilt [wlcs](https://github.com/Smithay/wlcs)):
+
+```sh
+WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
 ```
+
+It spawns the real `sora` binary under a **headless cage parent**, runs the
+official Wayland conformance suite against it, and compares failures to
+`crates/sora-wlcs/conformance/expected-failures.txt` (each entry carries a
+written justification; stale entries are flagged). Current state:
+**121 passed, 5 expected failures, exit 0**. It never touches your own
+session.
+
+CI (GitHub Actions) runs fmt, clippy with `-D warnings`, build and tests on
+every push.
+
+## Known limitations (Alpha 0.1)
+
+- **Single monitor**: the winit backend is windowed; true multi-monitor
+  needs a DRM backend (backlog).
+- **No Xwayland, no portal/screen-sharing, no blur** (deliberate backlog).
+- **No `xdg-decoration`**: CSD clients (kitty, GTK layer-shell apps) draw
+  their own decorations; sora draws none.
+- **Fractional scaling** is inherited from the parent session's window.
+- Pointer-input conformance tests (synthetic injection) are not exercised —
+  needs uinput or an in-process harness.
+
+### Troubleshooting
+
+- **A terminal opens maximized instead of tiled**: check the terminal's
+  own state cache (kitty: `~/.cache/kitty/main.json` → `"window-state"`).
+  A stale `"maximized"` entry is restored on every start.
+- **Clients don't appear**: they must be pointed at sora's socket —
+  `WAYLAND_DISPLAY=sora-0 <app>`.
+- **Debugging**: `RUST_LOG=sora=debug sora` logs input, layout and IPC.
+
+## Contributing
+
+Bug reports and pull requests are welcome. Please keep the workflow:
+`cargo fmt` + `cargo clippy` + `cargo test` clean before submitting, and
+re-run the wlcs gate for protocol-visible changes. Commit messages in
+English; never rebase published history.
 
 ## License
 
