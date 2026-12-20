@@ -269,6 +269,15 @@ file map. The roadmap (milestones M0–M6) lives in
     hot on config reload, unit-tested in the pure layout engine). Gaps
     verified visually under nested sora: gap=0 vs gap=24 screenshots show
     the inset changing live through hot-reload without a restart.
+  - Commits `7ef72ef`/`2722218` (2026-12-20) — daily-driver polish, part 2:
+    window-swap keybinds (`super shift h/j/k/l`, tree order, wrapping;
+    `Layout::swap` finally wired) and floating-window pointer drag/resize
+    (`super`+left move, `super`+right resize from the edge under the
+    pointer, 50×50 minimum, configures during resize; grabs are
+    compositor-only so clients see no phantom input; inert under session
+    lock). Drag/resize has no injection tool on this machine — code-reviewed
+    and built, manual click test still open (same bucket as the existing
+    pointer-verification note below).
 
 ## Next
 
@@ -278,10 +287,10 @@ file map. The roadmap (milestones M0–M6) lives in
   single-window; a DRM/headless backend is prerequisite), wlcs input
   injection (needs uinput or an in-process refactor like smithay's
   wlcs_anvil).
-- Daily-driver polish, part 1 done (window-state keybinds, gaps). Remaining
-  candidates in rough order of value: focus feedback (border/outline on the
-  focused window), floating-window pointer drag/resize, workspace-switch
-  animation, then the deferred heavy items (blur, Xwayland, portal,
+- Daily-driver polish: part 1 done (state keybinds, gaps), part 2 done
+  (swap keybinds, floating drag/resize). Focus borders already existed.
+  Remaining candidate: workspace-switch animation (spring slide/fade of
+  the window map), then the deferred heavy items (blur, Xwayland, portal,
   multi-monitor, wlcs input injection).
 - Concrete gaps the conformance run surfaced: all implemented except xdg
   configure ack validation order (smithay 0.7.1 internals, not sora's code).
