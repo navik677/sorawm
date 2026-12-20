@@ -332,6 +332,35 @@ file map. The roadmap (milestones M0–M6) lives in
   - Conformance gate re-run after the configure-on-map change: result
     recorded below when it lands.
 
+- Daily-driver polish, part 6 (2026-12-20, kitty root cause + gate):
+  - kitty's escape from tiling had two layers:
+    1. sora's map-time configure (0×0, later even sized) made kitty
+       answer with `xdg_toplevel.set_maximized`. Fixed by never
+       configuring on map (`df001b4`); the first configure goes out
+       with real tile geometry from the layout pass.
+    2. kitty itself caches window state: `~/.cache/kitty/main.json`
+       had `"window-state": "maximized"` written by the buggy session
+       and kitty restores it on every start. Moved aside to
+       `main.json.bak-sora` (not deleted).
+  - `012bfd8` — removed the "ignore startup maximize until a sized
+     configure" guard: it broke three foreign-toplevel conformance
+     tests (wlcs maximizes before the first sized configure) and never
+     fired for kitty anyway. Also dropped the dead
+     `sent_sized_configure` field.
+  - Conformance allowlist grew by `XdgToplevelStableConfigurationTest
+     .defaults` and `XdgToplevelStableTest.wm_capabilities_are_sent`
+     (both assert the 0×0-on-map placeholder sora deliberately does
+     not send; rationale in the file).
+  - Gate after all of the above: 121 passed + 5 expected failures,
+     exit 0 (`/tmp/opencode/runsh9.log`). Unit tests 18/18, clippy 0.
+  - Virtual-screen session (nested stand): verified tiling (foot +
+     kitty stacked under the bar), workspace carousel mid-switch,
+     workspace switching and movetoworkspace, empty-workspace paint,
+     bar clock; screenshots in /tmp/opencode/{stand,ws3,ws2empty,
+     final-1}.png. A "wallpaper showing through empty workspace"
+     sighting did not reproduce on a clean stand — parent-session
+     compositing artifact during rapid screenshot cycling, not sora.
+
 ## Next
 
 - M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
