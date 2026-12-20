@@ -794,11 +794,22 @@ impl Sora {
         for entry in &mut self.windows {
             if !entry.utility
                 && now.duration_since(entry.born).as_secs_f64() > 1.0
-                && entry.window.geometry().size.w <= 2
-                && entry.window.geometry().size.h <= 2
+                && let size = entry.window.geometry().size
+                // A committed 1×1/2×2 buffer = helper surface. 0×0 means
+                // "no buffer yet" (slow-starting clients like kitty) and
+                // must never be evicted.
+                && size.w >= 1
+                && size.w <= 2
+                && size.h >= 1
+                && size.h <= 2
             {
                 entry.utility = true;
                 self.layouts[entry.workspace].remove(entry.id);
+                tracing::info!(
+                    title = %entry.title,
+                    app_id = %entry.app_id,
+                    "evicted utility toplevel from tiling"
+                );
                 // Tell taskbars the helper window is gone; it must not
                 // linger as a (phantom-focused) entry.
                 entry.zwlr.send_closed();
