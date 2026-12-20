@@ -93,9 +93,6 @@ pub struct WindowEntry {
 /// Which edges a resize grab affects: top, bottom, left, right.
 pub type DragEdges = [bool; 4];
 
-/// Horizontal travel (logical px) of the workspace-switch slide animation.
-const WS_SLIDE_PX: f64 = 64.0;
-
 /// An active pointer grab on a floating window (alt+left move,
 /// alt+right resize). While a grab is active pointer events are
 /// compositor-only: clients see neither motion nor button events.
@@ -110,6 +107,15 @@ pub struct DragGrab {
     pub offset: Point<f64, Logical>,
     /// Window rect at grab start (resize mode).
     pub start: Rectangle<i32, Logical>,
+}
+
+/// Hyprland-style workspace-switch carousel: while `spring` runs 0→1 the
+/// previous workspace slides out and the incoming one slides in.
+pub struct WsAnim {
+    pub prev: usize,
+    /// +1 when moving to a higher index (incoming enters from the right).
+    pub dir: f64,
+    pub spring: crate::anim::Spring,
 }
 
 /// Global compositor state.
@@ -168,9 +174,8 @@ pub struct Sora {
     pub last_tiling_zone: Option<Rectangle<i32, Logical>>,
     /// Active floating-window pointer grab (alt+drag), if any.
     pub drag: Option<DragGrab>,
-    /// Workspace-switch slide animation: horizontal offset (logical px) of
-    /// the active workspace's window map, springs back to 0.
-    pub ws_slide: crate::anim::Spring,
+    /// Active Hyprland-style workspace-switch carousel, if any.
+    pub ws_anim: Option<WsAnim>,
     /// Set when the whole frame must be repainted (startup, structural changes).
     pub full_damage: bool,
     /// Monotonic serial counter for input events.
@@ -440,11 +445,15 @@ impl Sora {
             self.workspace_focus[self.active_workspace] = Some(id);
         }
         self.active_workspace = index;
-        // Slide the incoming workspace in from the direction of travel.
-        let dir = if index > old { 1.0 } else { -1.0 };
-        self.ws_slide.value = dir * WS_SLIDE_PX;
-        self.ws_slide.target = 0.0;
-        self.ws_slide.velocity = 0.0;
+        // Hyprland-style carousel: the incoming workspace slides in from
+        // the direction of travel while the outgoing one slides out.
+        let mut spring = crate::anim::Spring::new(0.0);
+        spring.set_target(1.0);
+        self.ws_anim = Some(WsAnim {
+            prev: old,
+            dir: if index > old { 1.0 } else { -1.0 },
+            spring,
+        });
         self.layout_dirty = true;
         self.full_damage = true;
         // Restore the last focused window of the target workspace, if alive.

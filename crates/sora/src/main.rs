@@ -232,7 +232,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         pointer_pos: Point::from((0.0, 0.0)),
         last_tiling_zone: None,
         drag: None,
-        ws_slide: crate::anim::Spring::new(0.0),
+        ws_anim: None,
         full_damage: true,
         serial: 0,
     };
@@ -413,8 +413,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 state.full_damage = true;
             }
         }
-        // Workspace slide keeps repainting until it settles.
-        if state.ws_slide.step(dt) {
+        // Workspace carousel keeps repainting until the spring settles.
+        if let Some(anim) = &mut state.ws_anim
+            && anim.spring.step(dt)
+        {
+            state.full_damage = true;
+        } else if state.ws_anim.is_some() {
+            state.ws_anim = None;
             state.full_damage = true;
         }
 
@@ -445,8 +450,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let scale = Scale::from(backend.scale_factor());
-        // Horizontal offset of the workspace-switch slide (physical px).
-        let slide_x = (state.ws_slide.value * backend.scale_factor()).round() as i32;
         let size = backend.window_size();
 
         if state.evict_utility_windows() {
@@ -468,18 +471,37 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // Union of the damaged regions of all dirty windows; structural
         // changes repaint the whole frame. Only the active workspace renders.
         let active = state.active_workspace;
+        // Hyprland-style carousel: while the transition spring runs, the
+        // outgoing workspace slides out and the incoming one slides in;
+        // both render as one moving picture. Offsets in physical px.
+        let (anim_prev, anim_dir, anim_p) = match &state.ws_anim {
+            Some(a) => (Some(a.prev), a.dir, a.spring.value),
+            None => (None, 0.0, 1.0),
+        };
+        let in_scene = |ws: usize| ws == active || anim_prev == Some(ws);
+        let slide_x = |ws: usize| -> i32 {
+            if anim_prev.is_none() {
+                return 0;
+            }
+            let w = size.w as f64;
+            if ws == active {
+                ((1.0 - anim_p) * anim_dir * w).round() as i32
+            } else {
+                (-anim_p * anim_dir * w).round() as i32
+            }
+        };
         let mut damage: Option<Rectangle<i32, Physical>> =
             state.full_damage.then(|| Rectangle::from_size(size));
         for entry in state
             .windows
             .iter()
-            .filter(|e| e.workspace == active && !e.minimized && !e.utility)
+            .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
         {
             if !entry.dirty {
                 continue;
             }
-            let loc =
-                Point::from((entry.loc.x + slide_x, entry.loc.y)).to_physical_precise_round(scale);
+            let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
+                .to_physical_precise_round(scale);
             let size = entry
                 .window
                 .geometry()
@@ -513,7 +535,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             for entry in state
                 .windows
                 .iter()
-                .filter(|e| e.workspace == active && !e.minimized && !e.utility)
+                .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
             {
                 if std::env::var_os("SORA_RENDER_DEBUG").is_some()
                     && let Some(surface) = entry.window.wl_surface()
@@ -533,7 +555,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         "render window state"
                     );
                 }
-                let loc = Point::from((entry.loc.x + slide_x, entry.loc.y))
+                let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
                     .to_physical_precise_round(scale);
                 let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                     AsRenderElements::render_elements(
@@ -638,7 +660,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     minimized = entry.minimized,
                     "rendering window"
                 );
-                let loc = Point::from((entry.loc.x + slide_x, entry.loc.y))
+                let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
                     .to_physical_precise_round(scale);
                 let win_size = entry
                     .window
@@ -713,7 +735,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             for entry in state
                 .windows
                 .iter_mut()
-                .filter(|e| e.workspace == active && !e.minimized && !e.utility)
+                .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
             {
                 if let Some(surface) = entry.window.wl_surface() {
                     state::send_frames(&surface, time);
