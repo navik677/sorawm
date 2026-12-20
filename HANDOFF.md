@@ -230,10 +230,26 @@ file map. The roadmap (milestones M0–M6) lives in
     and is green (2026-12-19). Smithay's own CI only runs a curated wlcs
     subset against anvil, so a green full suite on a smithay base is not
     expected.
-    - Real gaps the suite surfaced for later: zwlr state mirroring
-      (maximized/minimized/fullscreen) and window-state requests
-      (maximize/minimize/fullscreen) are not implemented; xdg configure
-      ack validation order differs from the protocol tests (smithay 0.7.1).
+    - Real gaps the suite surfaced for later: xdg configure ack
+      validation order differs from the protocol tests (smithay 0.7.1);
+      zwlr state mirroring and window-state requests were implemented
+      right after (below).
+  - Commits `478b46a`/`8b81e26` (2026-12-20) — window states: client
+    xdg_toplevel requests (set/unset maximized/fullscreen, minimize) are
+    applied through `Sora::set_window_states`: flags live on
+    `WindowEntry`, pending xdg state bits are set before every configure,
+    maximized/fullscreen windows take the whole tiling zone in
+    `apply_layout`, minimized windows are skipped in rendering, input and
+    focus cycling. zwlr-foreign-toplevel handles mirror the flags into
+    their `state` event and forward taskbar set/unset requests
+    (maximize/fullscreen on a minimized window restores it — wlroots
+    semantics); focus changes now send an xdg configure when the
+    Activated bit flips (`Window::set_activated` only touches the pending
+    state). `ForeignToplevelHandleTest` and
+    `XdgToplevelStableConfigurationTest` are re-included in the gate; the
+    3 remaining pointer-dependent failures are allowlisted in
+    `expected-failures.txt` (they run and fail on purpose, so a fix or a
+    new regression is detected).
 
 ## Next
 
@@ -243,9 +259,11 @@ file map. The roadmap (milestones M0–M6) lives in
   single-window; a DRM/headless backend is prerequisite), wlcs input
   injection (needs uinput or an in-process refactor like smithay's
   wlcs_anvil).
-- Concrete gaps the conformance run surfaced, in order of value:
-  window states (maximize/minimize/fullscreen requests + zwlr state
-  mirroring), then re-including those families in `test-filter.txt`.
+- Concrete gaps the conformance run surfaced, in order of value: all
+  implemented except xdg configure ack validation order (smithay 0.7.1
+  internals, not sora's code). Next candidates from the plan backlog:
+  daily-driver polish (animations, edge-resize, gap controls) or the
+  deferred heavy items below.
 - Open: pointer click verification (needs injection tool or focused-window
   manual test); manual keybind check; taskbar `activate()` click path is
   code-reviewed but not click-tested (no click injection on this machine).

@@ -61,9 +61,12 @@ echo ">> wlcs exited $?"
 
 # Distinct failing test names. gtest prints `[  FAILED  ] Suite.Test/0`
 # both inline (with a " (N ms)" suffix) and again in the trailing summary
-# (with ", where GetParam()..."); strip either suffix and dedup.
+# (with ", where GetParam()..."); strip either suffix and dedup. The
+# summary also contains count lines like `[  FAILED  ] 3 tests failed:` —
+# test names never contain spaces or commas, so those get dropped here.
 actual="$(grep -E '^\[  FAILED  \] ' "$log" \
     | sed -E 's/^\[  FAILED  \] //; s/,? where.*//; s/ \([0-9]+ ms\)//' \
+    | grep -E '^[^[:space:],]+$' \
     | sort -u)"
 
 passed_count="$(grep -cE '^\[       OK \] ' "$log")"
