@@ -82,6 +82,11 @@ pub struct WindowEntry {
     pub fullscreen: bool,
     /// Client-requested minimized state (window is not rendered or hit).
     pub minimized: bool,
+    /// Helper surface (wl-clipboard & friends): maps a 1×1 window that
+    /// would steal a dwindle slot; evicted from tiling/render/focus.
+    pub utility: bool,
+    /// Map time, for the utility-eviction grace period.
+    pub born: std::time::Instant,
     pub dirty: bool,
 }
 
@@ -259,6 +264,7 @@ impl Sora {
         self.active_indices().into_iter().rev().find(|index| {
             let entry = &self.windows[*index];
             !entry.minimized
+                && !entry.utility
                 && entry
                     .window
                     .surface_under(entry_local(entry, pos), WindowSurfaceType::ALL)
@@ -338,6 +344,8 @@ impl Sora {
             maximized: entry.maximized,
             fullscreen: entry.fullscreen,
             minimized: entry.minimized,
+            utility: entry.utility,
+            born: entry.born,
             dirty: true,
         });
         // Raising exposes pixels that belonged to the window underneath.
@@ -383,7 +391,7 @@ impl Sora {
         let order: Vec<usize> = self
             .active_indices()
             .into_iter()
-            .filter(|index| !self.windows[*index].minimized)
+            .filter(|index| !self.windows[*index].minimized && !self.windows[*index].utility)
             .collect();
         if order.is_empty() {
             return;
@@ -765,6 +773,53 @@ impl Sora {
     }
 
     /// Assigns tile geometry from the layout and informs clients of new sizes.
+    /// Flags (and removes from the tiling tree) helper toplevels that
+    /// still map a 1×1 surface a second after mapping — wl-clipboard &
+    /// friends would otherwise steal dwindle slots and starve real
+    /// windows. Returns true when something was evicted (re-layout
+    /// needed). If the focused window was evicted, focus moves to the
+    /// next visible window.
+    pub fn evict_utility_windows(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        let mut evicted: Vec<WindowId> = Vec::new();
+        for entry in &mut self.windows {
+            if !entry.utility
+                && now.duration_since(entry.born).as_secs_f64() > 1.0
+                && entry.window.geometry().size.w <= 2
+                && entry.window.geometry().size.h <= 2
+            {
+                entry.utility = true;
+                self.layouts[entry.workspace].remove(entry.id);
+                // Tell taskbars the helper window is gone; it must not
+                // linger as a (phantom-focused) entry.
+                entry.zwlr.send_closed();
+                evicted.push(entry.id);
+            }
+        }
+        if evicted.is_empty() {
+            return false;
+        }
+        for id in &evicted {
+            if let Some(entry) = self.windows.iter().find(|entry| &entry.id == id) {
+                self.zwlr_toplevel.remove(&entry.zwlr);
+            }
+        }
+        if let Some(focused) = self.focused
+            && evicted.contains(&focused)
+        {
+            self.focused = None;
+            let serial = self.next_serial();
+            if let Some(index) = self
+                .active_indices()
+                .into_iter()
+                .find(|index| !self.windows[*index].minimized && !self.windows[*index].utility)
+            {
+                self.focus_window(index, serial);
+            }
+        }
+        true
+    }
+
     pub fn apply_layout(&mut self, area: Rectangle<i32, Logical>) {
         let workspace = self.active_workspace;
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
@@ -852,6 +907,12 @@ impl XdgShellHandler for Sora {
         let index = self.windows.len();
         let workspace = self.active_workspace;
         let (title, app_id) = Self::toplevel_meta(surface.wl_surface());
+        tracing::info!(
+            title,
+            app_id,
+            surface = %surface.wl_surface().id(),
+            "toplevel mapped"
+        );
         let foreign = self
             .foreign_toplevel
             .new_toplevel::<Sora>(title.clone(), app_id.clone());
@@ -877,6 +938,8 @@ impl XdgShellHandler for Sora {
             maximized: false,
             fullscreen: false,
             minimized: false,
+            utility: false,
+            born: std::time::Instant::now(),
             dirty: true,
         });
         let focus = self.layouts[workspace].focus();

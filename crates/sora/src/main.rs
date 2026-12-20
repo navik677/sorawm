@@ -449,6 +449,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let slide_x = (state.ws_slide.value * backend.scale_factor()).round() as i32;
         let size = backend.window_size();
 
+        if state.evict_utility_windows() {
+            state.layout_dirty = true;
+        }
+
         if state.layout_dirty {
             state.layout_dirty = false;
             // Re-arrange layer surfaces first: their exclusive zones shrink
@@ -469,7 +473,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         for entry in state
             .windows
             .iter()
-            .filter(|e| e.workspace == active && !e.minimized)
+            .filter(|e| e.workspace == active && !e.minimized && !e.utility)
         {
             if !entry.dirty {
                 continue;
@@ -509,7 +513,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             for entry in state
                 .windows
                 .iter()
-                .filter(|e| e.workspace == active && !e.minimized)
+                .filter(|e| e.workspace == active && !e.minimized && !e.utility)
             {
                 if std::env::var_os("SORA_RENDER_DEBUG").is_some()
                     && let Some(surface) = entry.window.wl_surface()
@@ -624,11 +628,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     continue;
                 };
                 tracing::debug!(
+                    title = %entry.title,
+                    app_id = %entry.app_id,
                     geometry = ?entry.window.geometry(),
                     elements = elements.len(),
                     alpha = entry.alpha.value,
                     loc = ?entry.loc,
                     floating = entry.floating,
+                    minimized = entry.minimized,
                     "rendering window"
                 );
                 let loc = Point::from((entry.loc.x + slide_x, entry.loc.y))
@@ -706,7 +713,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             for entry in state
                 .windows
                 .iter_mut()
-                .filter(|e| e.workspace == active && !e.minimized)
+                .filter(|e| e.workspace == active && !e.minimized && !e.utility)
             {
                 if let Some(surface) = entry.window.wl_surface() {
                     state::send_frames(&surface, time);
