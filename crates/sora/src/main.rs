@@ -230,6 +230,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         output_size: Size::from((0, 0)),
         popup_manager: PopupManager::default(),
         pointer_pos: Point::from((0.0, 0.0)),
+        last_tiling_zone: None,
         drag: None,
         ws_slide: crate::anim::Spring::new(0.0),
         full_damage: true,
@@ -456,6 +457,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             map.arrange();
             let zone = map.non_exclusive_zone();
             tracing::debug!(?zone, "tiling zone");
+            state.last_tiling_zone = Some(zone);
             state.apply_layout(Rectangle::new(zone.loc, zone.size));
         }
 

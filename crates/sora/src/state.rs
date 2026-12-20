@@ -158,6 +158,9 @@ pub struct Sora {
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
+    /// Tiling zone applied on the last layout pass; layer-surface commits
+    /// compare against it to notice bar restyles (height/position changes).
+    pub last_tiling_zone: Option<Rectangle<i32, Logical>>,
     /// Active floating-window pointer grab (alt+drag), if any.
     pub drag: Option<DragGrab>,
     /// Workspace-switch slide animation: horizontal offset (logical px) of
@@ -1033,6 +1036,16 @@ impl CompositorHandler for Sora {
         {
             let mut map = layer_map_for_output(&self.output);
             map.arrange();
+            // A bar restyle (height, position, exclusive zone) changes the
+            // usable zone without any toplevel commit; flag a re-layout so
+            // tiles and their borders follow the new bar geometry.
+            let zone = map.non_exclusive_zone();
+            let changed = self
+                .last_tiling_zone
+                .is_none_or(|z| z.loc != zone.loc || z.size != zone.size);
+            if changed {
+                self.layout_dirty = true;
+            }
             let initial_sent = with_states(surface, |states| {
                 states
                     .data_map
