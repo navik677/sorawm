@@ -85,6 +85,25 @@ pub struct WindowEntry {
     pub dirty: bool,
 }
 
+/// Which edges a resize grab affects: top, bottom, left, right.
+pub type DragEdges = [bool; 4];
+
+/// An active pointer grab on a floating window (super+left move,
+/// super+right resize). While a grab is active pointer events are
+/// compositor-only: clients see neither motion nor button events.
+#[derive(Debug, Clone)]
+pub struct DragGrab {
+    pub window: WindowId,
+    pub resize: bool,
+    pub edges: DragEdges,
+    /// Pointer position (logical) at grab start.
+    pub start_pointer: Point<f64, Logical>,
+    /// Pointer offset inside the window at grab start (move mode).
+    pub offset: Point<f64, Logical>,
+    /// Window rect at grab start (resize mode).
+    pub start: Rectangle<i32, Logical>,
+}
+
 /// Global compositor state.
 pub struct Sora {
     pub compositor_state: CompositorState,
@@ -136,6 +155,8 @@ pub struct Sora {
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
+    /// Active floating-window pointer grab (super+drag), if any.
+    pub drag: Option<DragGrab>,
     /// Set when the whole frame must be repainted (startup, structural changes).
     pub full_damage: bool,
     /// Monotonic serial counter for input events.
@@ -561,6 +582,94 @@ impl Sora {
         let id = self.focused_window()?;
         let entry = self.windows.iter().find(|entry| entry.id == id)?;
         Some((id, entry.maximized, entry.fullscreen, entry.minimized))
+    }
+
+    /// Begins a pointer grab on a floating window: `resize` false moves it,
+    /// true resizes it from the edges under the pointer (bottom-right when
+    /// none are near). Tiling windows ignore grabs — the layout owns them.
+    pub fn start_drag(&mut self, window: WindowId, resize: bool, pos: Point<f64, Logical>) {
+        let Some(entry) = self.windows.iter().find(|entry| entry.id == window) else {
+            return;
+        };
+        if !entry.floating {
+            return;
+        }
+        const EDGE: f64 = 6.0;
+        let rect = entry.rect;
+        let (rx, ry) = (rect.loc.x as f64, rect.loc.y as f64);
+        let mut edges: DragEdges = [
+            pos.y - ry < EDGE,                      // top
+            ry + rect.size.h as f64 - pos.y < EDGE, // bottom
+            pos.x - rx < EDGE,                      // left
+            rx + rect.size.w as f64 - pos.x < EDGE, // right
+        ];
+        if resize && !edges.iter().any(|e| *e) {
+            // Right-click away from an edge: resize from the bottom-right.
+            edges[1] = true;
+            edges[3] = true;
+        }
+        self.drag = Some(DragGrab {
+            window,
+            resize,
+            edges,
+            start_pointer: pos,
+            offset: Point::from((pos.x - rx, pos.y - ry)),
+            start: rect,
+        });
+    }
+
+    /// Applies an active grab to the window geometry. Move updates only the
+    /// position (the client keeps its buffer); resize also reconfigures the
+    /// client with the new size.
+    pub fn apply_drag(&mut self, grab: &DragGrab, pos: Point<f64, Logical>) {
+        const MIN: i32 = 50;
+        let Some(entry) = self
+            .windows
+            .iter_mut()
+            .find(|entry| entry.id == grab.window)
+        else {
+            self.drag = None;
+            return;
+        };
+        if grab.resize {
+            let dx = (pos.x - grab.start_pointer.x).round() as i32;
+            let dy = (pos.y - grab.start_pointer.y).round() as i32;
+            let mut loc = grab.start.loc;
+            let mut size = grab.start.size;
+            if grab.edges[2] {
+                let shift = dx.clamp(-(grab.start.size.w - MIN), grab.start.size.w - MIN);
+                loc.x += shift;
+                size.w -= shift;
+            }
+            if grab.edges[3] {
+                size.w = (grab.start.size.w + dx).max(MIN);
+            }
+            if grab.edges[0] {
+                let shift = dy.clamp(-(grab.start.size.h - MIN), grab.start.size.h - MIN);
+                loc.y += shift;
+                size.h -= shift;
+            }
+            if grab.edges[1] {
+                size.h = (grab.start.size.h + dy).max(MIN);
+            }
+            entry.loc = loc;
+            entry.rect = Rectangle::new(loc, size);
+            if let Some(toplevel) = entry.window.toplevel() {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                });
+                toplevel.send_configure();
+            }
+        } else {
+            let loc = Point::from((
+                (pos.x - grab.offset.x).round() as i32,
+                (pos.y - grab.offset.y).round() as i32,
+            ));
+            entry.loc = loc;
+            entry.rect = Rectangle::new(loc, entry.rect.size);
+        }
+        entry.dirty = true;
+        self.full_damage = true;
     }
 
     /// Moves the focused window of the active workspace to `index`.

@@ -19,7 +19,8 @@ animations, shell integration); M6 (polish / daily driver) is landing.
 
 Implemented so far:
 
-- Dwindle tiling with per-workspace layouts, floating toggle, focus cycling
+- Dwindle tiling with per-workspace layouts, floating toggle with pointer
+  drag/resize, focus cycling, window swaps, inter-window gaps
 - Layer-shell (wlr-viewport style exclusive zones reserve space for bars)
 - Foreign toplevels, both variants: `ext_foreign_toplevel_list_v1` (smithay)
   and `zwlr_foreign_toplevel_manager_v1` (for wlroots-style shells such as
@@ -135,6 +136,11 @@ Default keybinds:
 | `super` + `h`/`j`, `super` + `k`/`l` | cycle focus |
 | `super shift` + `h`/`j`, `super shift` + `k`/`l` | swap with neighbour |
 | `super shift` + `q` | exit sora |
+
+Floating windows can be moved with `super` + left-drag and resized with
+`super` + right-drag (near an edge the resize starts from that edge,
+otherwise from the bottom-right; minimum 50×50). While a grab is active
+pointer events stay compositor-only — clients see no motion or clicks.
 
 Window state: clients may request maximized/fullscreen/minimized via
 `xdg_toplevel`; sora applies them (maximized/fullscreen fill the tiling

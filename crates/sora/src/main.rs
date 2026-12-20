@@ -229,6 +229,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         output_size: Size::from((0, 0)),
         popup_manager: PopupManager::default(),
         pointer_pos: Point::from((0.0, 0.0)),
+        drag: None,
         full_damage: true,
         serial: 0,
     };
@@ -278,36 +279,67 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let logical = pos.to_logical(scale);
                 tracing::debug!(?logical, "pointer motion");
                 state.pointer_pos = logical;
-                let focus = state.pointer_focus(logical);
-                let location = focus.as_ref().map(|(_, local)| *local).unwrap_or(logical);
-                let serial = state.next_serial();
-                let time = event.time() as u32;
-                pointer.motion(
-                    &mut state,
-                    focus,
-                    &MotionEvent {
-                        location,
-                        serial,
-                        time,
-                    },
-                );
+                // While a floating-window grab is active the pointer is
+                // compositor-only: drive the grab, never the client.
+                if let Some(grab) = state.drag.clone() {
+                    state.apply_drag(&grab, logical);
+                } else {
+                    let focus = state.pointer_focus(logical);
+                    let location = focus.as_ref().map(|(_, local)| *local).unwrap_or(logical);
+                    let serial = state.next_serial();
+                    let time = event.time() as u32;
+                    pointer.motion(
+                        &mut state,
+                        focus,
+                        &MotionEvent {
+                            location,
+                            serial,
+                            time,
+                        },
+                    );
+                }
             }
             WinitEvent::Input(InputEvent::PointerButton { event }) => {
                 let serial = state.next_serial();
                 let time = event.time() as u32;
-                if event.state() == ButtonState::Pressed
-                    && event.button() == Some(MouseButton::Left)
-                    && let Some(index) = state.window_at(state.pointer_pos)
-                {
-                    state.focus_window(index, serial);
+                let mut swallow = false;
+                if event.state() == ButtonState::Pressed {
+                    // super + press on a floating window: move (left) or
+                    // resize (right) grab instead of a plain click.
+                    if !state.locked
+                        && state.held_mods & config::MOD_SUPER != 0
+                        && let Some(index) = state.window_at(state.pointer_pos)
+                    {
+                        let id = state.windows[index].id;
+                        state.focus_window(index, serial);
+                        state.start_drag(
+                            id,
+                            event.button() == Some(MouseButton::Right),
+                            state.pointer_pos,
+                        );
+                        swallow = state.drag.is_some();
+                    }
+                } else if state.drag.is_some() {
+                    // Grab release: the client never saw the press.
+                    state.drag = None;
+                    swallow = true;
                 }
-                let button_event = ButtonEvent {
-                    serial,
-                    time,
-                    button: event.button_code(),
-                    state: event.state(),
-                };
-                pointer.button(&mut state, &button_event);
+                if !swallow {
+                    if !state.locked
+                        && event.state() == ButtonState::Pressed
+                        && event.button() == Some(MouseButton::Left)
+                        && let Some(index) = state.window_at(state.pointer_pos)
+                    {
+                        state.focus_window(index, serial);
+                    }
+                    let button_event = ButtonEvent {
+                        serial,
+                        time,
+                        button: event.button_code(),
+                        state: event.state(),
+                    };
+                    pointer.button(&mut state, &button_event);
+                }
             }
             WinitEvent::Input(InputEvent::Keyboard { event }) => {
                 let keycode = event.key_code();
