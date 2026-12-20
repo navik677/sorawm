@@ -85,6 +85,7 @@ pub struct WindowEntry {
     /// Helper surface (wl-clipboard & friends): maps a 1×1 window that
     /// would steal a dwindle slot; evicted from tiling/render/focus.
     pub utility: bool,
+    /// True once a non-zero-size configure has been sent to the client.
     /// Map time, for the utility-eviction grace period.
     pub born: std::time::Instant,
     pub dirty: bool,
@@ -869,6 +870,12 @@ impl Sora {
             entry.rect = rect;
             // Only notify the client when the size actually changes, otherwise
             // every layout pass would spam configure events.
+            tracing::debug!(
+                id,
+                cur = ?entry.window.geometry().size,
+                rect = ?rect.size,
+                "apply_layout window"
+            );
             if entry.window.geometry().size != rect.size
                 && let Some(toplevel) = entry.window.toplevel()
             {
@@ -923,10 +930,10 @@ impl XdgShellHandler for Sora {
         surface.with_pending_state(|state| {
             state.states.set(xdg_toplevel::State::Activated);
         });
-        // Deliberately no configure here: a first configure with size 0x0
-        // makes some clients (kitty) answer with set_maximized, yanking the
-        // window out of tiling. The first layout pass (next loop iteration)
-        // configures with real geometry and still carries Activated.
+        // No configure here (Hyprland-style): a 0x0-sized initial configure
+        // makes some clients (kitty) answer with set_maximized and escape
+        // tiling. The first configure goes out with the real tile geometry
+        // right below, once the window has a dwindle slot.
 
         self.next_window_id += 1;
         let id = self.next_window_id;

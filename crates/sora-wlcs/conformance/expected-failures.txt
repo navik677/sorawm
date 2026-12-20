@@ -13,3 +13,14 @@
 ForeignToplevelHandleTest.can_minimize_foreign
 ForeignToplevelHandleTest.can_unminimize_foreign
 XdgToplevelStableConfigurationTest.activated_state_follows_pointer
+
+# sora never sends a placeholder configure on map (Hyprland-style): the
+# first configure goes out with the real tile geometry from the layout
+# pass. Two consequences, both deliberate:
+# - `defaults` asserts width/height == 0 on the first configure, but
+#   sora's first configure carries the tile size (a 0x0 configure makes
+#   clients like kitty answer with set_maximized and escape tiling);
+# - `wm_capabilities_are_sent` round-trips immediately after toplevel
+#   creation, before the first layout pass has run.
+XdgToplevelStableConfigurationTest.defaults
+XdgToplevelStableTest.wm_capabilities_are_sent
