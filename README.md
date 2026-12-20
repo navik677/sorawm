@@ -10,21 +10,20 @@
 > breaking changes. It is already usable as a nested daily driver, but do not
 > wire it into your login manager as *the* session yet.
 
-A tiling Wayland compositor inspired by [Hyprland](https://hyprland.org),
-written in Rust on top of
+A tiling Wayland compositor with animations, written in Rust on top of
 [smithay](https://github.com/Smithay/smithay).
 
 The name *sora* (空) means "sky" in Japanese.
 
 ## Purpose
 
-- A **Hyprland-like tiling experience on pure Wayland**: spiral dwindle
-  layout, workspaces, quick keybinds, smooth animations — without X11
-  habits bolted on.
+- **A smooth tiling experience on pure Wayland**: spiral dwindle
+  layout, workspaces, quick keybinds, smooth animations — designed for
+  Wayland from the ground up, with no X11 habits bolted on.
 - **Compositor-as-core**: sora implements the window management core only.
   Bars, launchers, lock screens and taskbars are *external* shell modules
   (e.g. [Quickshell](https://quickshell.outfoxxed.me/) configs) coupled
-  through standard Wayland protocols and a hyprctl-style IPC socket.
+  through standard Wayland protocols and a simple line-based IPC socket.
 - **Protocol correctness first**: a wlcs conformance gate runs the real
   compositor against the official Wayland test-suite, with an explicit,
   justified allowlist for the few tests sora deliberately fails.
@@ -36,7 +35,7 @@ The name *sora* (空) means "sky" in Japanese.
 ### Tiling & windows
 - Spiral dwindle layout, per-workspace (each new window splits the focused
   one; split direction follows the window's aspect ratio)
-- Workspaces with a Hyprland-style switch animation (carousel slide)
+- Workspaces with a smooth switch animation (carousel slide)
 - Floating windows: toggle, pointer drag, edge resize
 - Configurable gaps between tiled windows
 - Focus cycling, window swapping with neighbours
@@ -53,7 +52,7 @@ The name *sora* (空) means "sky" in Japanese.
 - Session lock: `ext_session_lock_v1` server (lock screens render above
   everything; dead lock clients auto-unlock)
 - Idle inhibition: `zwp_idle_inhibit_manager_v1`
-- IPC control socket + `sora-cli` frontend (hyprctl-style)
+- IPC control socket + `sora-cli` frontend
 
 ### Rendering
 - Custom GLES render pipeline with damage tracking
@@ -256,7 +255,7 @@ standalone session via `[[bind]]` entries.
   resize starts from that edge, otherwise from the bottom-right corner;
   minimum 50×50).
 - While a drag/resize grab is active, pointer events are compositor-only —
-  the client sees no motion or clicks (Hyprland-style).
+  the client sees no motion or clicks during the grab.
 
 ### Window states
 
@@ -268,7 +267,7 @@ taskbars through `zwlr_foreign_toplevel_management_v1`.
 ## IPC
 
 Socket: `$XDG_RUNTIME_DIR/sora.sock` (fallback `/tmp/sora.sock`). One text
-line in, one line out — hyprctl-style. `sora-cli` forwards its arguments
+line in, one line out. `sora-cli` forwards its arguments
 verbatim:
 
 | Command | Response | Meaning |

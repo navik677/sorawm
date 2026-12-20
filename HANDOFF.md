@@ -4,12 +4,33 @@ Operational document for this repo: working rules, decisions, progress and
 file map. The roadmap (milestones M0–M6) lives in
 `/home/ona/.opencode/plan/sora-plan.md`.
 
+## Release
+
+- **2026-12-20 — public repo**: created https://github.com/navik677/sorawm
+  (alpha 0.1) and pushed the full history on branch `main` (local branch
+  renamed master → main). Documentation pass shipped with it:
+  - `README.md` — full English doc: purpose, features, status, architecture,
+    build/install/run, complete configuration guide, IPC reference,
+    testing, known limitations, troubleshooting. Alpha 0.1 marked
+    prominently.
+  - `docs/README.{uk,ja,es}.md` — full translations (UA/JA/ES) with a
+    language switcher on every page.
+  - `examples/quickshell-sora-demo/shell.qml` — the demo bar shell now
+    ships inside the repo (copied from the live `~/.config` copy).
+  - `Cargo.toml` repository URL updated to the new repo.
+  - All Hyprland/hyprctl references removed from the four READMEs and the
+    GitHub repo description (user instruction: nothing was taken from
+    Hyprland, so the project is presented on its own terms; internal code
+    comments keep the design references).
+
 ## Working rules
 
 - **Commit after every completed step, absolutely no exceptions** (user
   instruction, 2026-12-19). A step = one validated unit of work: build +
   `cargo fmt` + `cargo clippy` green before the commit.
-- Never push.
+- Never push — **superseded 2026-12-20 by explicit user instruction**: the
+  project is now published at https://github.com/navik677/sorawm (branch
+  `main`); pushing finished steps there is allowed.
 - Keep this file updated after each step: done / next / file map.
 - Build and run validators after every change; fix errors before reporting done.
 - Docs and commit messages in English; conversation in Ukrainian.

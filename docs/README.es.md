@@ -11,22 +11,23 @@
 > diario anidado, pero todavía no conviene convertirlo en *la* sesión de tu
 > gestor de inicio.
 
-Un compositor de Wayland con disposición en mosaico (tiling) inspirado en
-[Hyprland](https://hyprland.org), escrito en Rust sobre
+Un compositor de Wayland con disposición en mosaico (tiling) y
+animaciones, escrito en Rust sobre
 [smithay](https://github.com/Smithay/smithay).
 
 El nombre *sora* (空) significa «cielo» en japonés.
 
 ## Objetivo
 
-- **La experiencia de tiling de Hyprland sobre Wayland puro**: disposición
+- **Una experiencia de mosaico fluida sobre Wayland puro**: disposición
   espiral dwindle, espacios de trabajo, atajos rápidos y animaciones
-  suaves — sin costumbres de X11 pegadas después.
+  suaves — diseñado para Wayland desde el principio, sin costumbres de
+  X11 pegadas después.
 - **El compositor como núcleo**: sora implementa únicamente el núcleo de
   gestión de ventanas. Las barras, lanzadores, pantallas de bloqueo y
   barras de tareas son *módulos de shell externos* (p. ej. configs de
   [Quickshell](https://quickshell.outfoxxed.me/)) acoplados mediante
-  protocolos Wayland estándar y un socket IPC estilo hyprctl.
+  protocolos Wayland estándar y un socket IPC sencillo basado en líneas.
 - **La corrección de protocolos primero**: un gate de conformidad wlcs
   ejecuta el compositor real contra el suite oficial de tests de Wayland,
   con una lista de excepciones explícita y justificada para los pocos
@@ -41,7 +42,7 @@ El nombre *sora* (空) significa «cielo» en japonés.
 - Disposición espiral dwindle, por espacio de trabajo (cada ventana nueva
   divide la que tiene el foco; la dirección de la división sigue la
   proporción de aspecto de la ventana)
-- Espacios de trabajo con animación de cambio al estilo Hyprland (carrusel)
+- Espacios de trabajo con animación de cambio suave (carrusel)
 - Ventanas flotantes: alternar, arrastrar con el puntero, redimensionar
   desde los bordes
 - Separación (gaps) configurable entre ventanas en mosaico
@@ -63,7 +64,7 @@ El nombre *sora* (空) significa «cielo» en japonés.
   bloqueo se dibujan por encima de todo; los clientes de bloqueo muertos
   desbloquean automáticamente)
 - Inhibición de inactividad: `zwp_idle_inhibit_manager_v1`
-- Socket de control IPC + front-end `sora-cli` (estilo hyprctl)
+- Socket de control IPC + front-end `sora-cli`
 
 ### Renderizado
 - Pipeline de renderizado GLES propio con seguimiento de daños (damage)
@@ -280,8 +281,8 @@ una sesión independiente mediante entradas `[[bind]]`.
   redimensionarla (cerca de un borde la redimensión empieza por ese borde,
   si no, por la esquina inferior derecha; mínimo 50×50).
 - Mientras hay un arrastre/redimensión activo, los eventos del puntero son
-  solo del compositor: el cliente no ve movimiento ni clics (estilo
-  Hyprland).
+  solo del compositor: el cliente no ve movimiento ni clics durante el
+  arrastre.
 
 ### Estados de ventana
 
@@ -294,7 +295,7 @@ refleja los estados a las barras de tareas mediante
 ## IPC
 
 Socket: `$XDG_RUNTIME_DIR/sora.sock` (alternativa `/tmp/sora.sock`). Una
-línea de texto de entrada, una de salida — estilo hyprctl. `sora-cli`
+línea de texto de entrada, una de salida. `sora-cli`
 reenvía sus argumentos tal cual:
 
 | Comando | Respuesta | Significado |
