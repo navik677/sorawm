@@ -113,6 +113,7 @@ crates/
     zwlr_toplevel.rs    zwlr-foreign-toplevel サーバー
     ipc.rs              unix ソケット制御インターフェース
     config.rs           TOML 設定（キーバインド、ワークスペース、gap）
+    effects.rs          [animations] config, styles and curves (pure)
     anim.rs             ばねアニメーションヘルパー
   sora-cli/           薄い IPC クライアント（`sora-cli workspaces` 等）
   sora-wlcs/           wlcs 互換性ゲートのハーネス
@@ -313,6 +314,22 @@ blur_passes = 3
 gaps_in = 6
 gaps_out = 0
 
+[animations]
+speed = 1.0         # 全アニメーション共通
+[animations.curves]
+tide = { stiffness = 340, damping = 0.82 }
+ebb = [0.3, 0.0, 0.2, 1.0]
+[animations.window_open]
+style = "popin"
+curve = "tide"
+[animations.layer_open]
+style = "slide"
+[animations.workspace]
+style = "slidefade"
+[animations.border]
+curve = "ebb"
+duration = 220      # ミリ秒、ベジェのみ
+
 [decoration]
 border_width = 2
 border_active = "#4c8cff"
@@ -339,7 +356,7 @@ accel = 1.0
 name = "*"          # ネスト出力 NESTED-0 に一致
 width = 1600
 height = 900
-refresh = 60
+refresh = 120
 scale = 1.25
 x = 0
 y = 0
@@ -380,6 +397,25 @@ key = "2"
 action = "movetoworkspace"
 arg = 1             # 0 始まりのワークスペースインデックス
 ```
+
+### アニメーション
+
+各イベントは `[animations]` の下に専用テーブルを持ちます。テーブルを書くと有効になり、
+`enabled = false` で無効になります（`[animations]` に書くとすべて無効）。
+このセクションがない場合、ウィンドウはズームと移動、ワークスペースはスライドします。
+
+- イベント: `window_open` `window_close` `window_move` `fullscreen` `floating`
+  `workspace` (既定で有効), `minimize` `restore` `special` `layer_open`
+  `layer_close` `border` `pulse` `dim`
+- ウィンドウとレイヤーのスタイル: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
+- ワークスペースのスタイル: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
+- カーブ: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+  `ease-out` `ease-in-out` `expo-out` `overshoot`, または `[animations.curves]` の名前: `{ stiffness, damping }` か `[x1, y1, x2, y2]`
+- その他のキー: `side`（`auto` `top` `bottom` `left` `right`、`slide` 用）、`scale`（`zoom`/`popin` の開始サイズ）、`speed`、`duration`、`strength`（`pulse`、`dim`）
+
+`[[monitor]]` の `refresh` は省略できます。ネイティブセッションは推奨解像度で最速の
+モードを、ネスト時は親モニターのレートを使います。ネイティブのモードは起動時にのみ、
+`"*"` ではなく出力名（`eDP-1`）を指定したルールで選ばれます。
 
 ホットリロードで gap、角丸/半径、透過、ブラー、枠線色、ワークスペース数、
 既定レイアウト、XKB レイアウト、モニターの scale/refresh が再起動なしで

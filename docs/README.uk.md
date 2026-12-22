@@ -118,6 +118,7 @@ crates/
     zwlr_toplevel.rs    сервер zwlr-foreign-toplevel
     ipc.rs              інтерфейс керування через unix-сокет
     config.rs           TOML-конфіг (бінди, воркспейси, відступи)
+    effects.rs          [animations] config, styles and curves (pure)
     anim.rs             пружинний хелпер анімацій
   sora-cli/           тонкий IPC-клієнт (`sora-cli workspaces`, …)
   sora-wlcs/           обв'язка гейта конформансу wlcs
@@ -314,6 +315,22 @@ blur_passes = 3
 gaps_in = 6
 gaps_out = 0
 
+[animations]
+speed = 1.0         # усі анімації разом
+[animations.curves]
+tide = { stiffness = 340, damping = 0.82 }
+ebb = [0.3, 0.0, 0.2, 1.0]
+[animations.window_open]
+style = "popin"
+curve = "tide"
+[animations.layer_open]
+style = "slide"
+[animations.workspace]
+style = "slidefade"
+[animations.border]
+curve = "ebb"
+duration = 220      # мілісекунди, лише для безьє
+
 [decoration]
 border_width = 2
 border_active = "#4c8cff"
@@ -340,7 +357,7 @@ accel = 1.0
 name = "*"          # збігається з вкладеним виходом NESTED-0
 width = 1600
 height = 900
-refresh = 60
+refresh = 120
 scale = 1.25
 x = 0
 y = 0
@@ -381,6 +398,26 @@ key = "2"
 action = "movetoworkspace"
 arg = 1             # 0-базований індекс воркспейсу
 ```
+
+### Анімації
+
+Кожна подія має власну таблицю в `[animations]`; сама таблиця вмикає подію,
+`enabled = false` вимикає (у `[animations]` — усі одразу). Без цієї секції
+вікна масштабуються й плавно переїжджають, а воркспейси ковзають.
+
+- Події: `window_open` `window_close` `window_move` `fullscreen` `floating`
+  `workspace` (увімкнено типово), `minimize` `restore` `special` `layer_open`
+  `layer_close` `border` `pulse` `dim`
+- Стилі вікон і шарів: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
+- Стилі воркспейсів: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
+- Криві: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+  `ease-out` `ease-in-out` `expo-out` `overshoot`, або назва з `[animations.curves]`: `{ stiffness, damping }` чи `[x1, y1, x2, y2]`
+- Інші ключі: `side` (`auto` `top` `bottom` `left` `right`, для `slide`), `scale` (початковий розмір для `zoom`/`popin`), `speed`, `duration`, `strength` (`pulse`, `dim`)
+
+`refresh` у `[[monitor]]` необовʼязковий: нативна сесія бере найшвидший режим
+панелі за бажаної роздільності, вкладена — частоту батьківського монітора.
+Нативний режим обирається лише під час запуску й лише правилом із назвою виходу
+(`eDP-1`), а не `"*"`.
 
 Гаряче перезавантаження оновлює gaps, заокруглення/радіус, прозорість,
 blur, кольори, кількість воркспейсів, схему розкладки, XKB розкладку та

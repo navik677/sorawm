@@ -1126,6 +1126,12 @@ mod tests {
         assert_eq!(config.workspaces, 5);
         assert_eq!(config.gap, 6);
         assert_eq!(config.monitors.len(), 1);
+        let animations = &config.animations;
+        assert!(animations.layer_open.enabled && !animations.pulse.enabled);
+        assert_ne!(
+            animations.window_open,
+            AnimationsConfig::default().window_open
+        );
         assert_eq!(config.window_rules.len(), 3);
         assert_eq!(config.autostart.len(), 4);
         assert!(!config.binds.is_empty());

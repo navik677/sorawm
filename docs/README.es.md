@@ -130,6 +130,7 @@ crates/
     zwlr_toplevel.rs    servidor zwlr-foreign-toplevel
     ipc.rs              interfaz de control por socket unix
     config.rs           configuración TOML (atajos, espacios, gaps)
+    effects.rs          [animations] config, styles and curves (pure)
     anim.rs             ayudante de animaciones con muelle
   sora-cli/           cliente IPC delgado (`sora-cli workspaces`, …)
   sora-wlcs/           arnés del gate de conformidad wlcs
@@ -336,6 +337,22 @@ blur_passes = 3
 gaps_in = 6
 gaps_out = 0
 
+[animations]
+speed = 1.0         # todas las animaciones a la vez
+[animations.curves]
+tide = { stiffness = 340, damping = 0.82 }
+ebb = [0.3, 0.0, 0.2, 1.0]
+[animations.window_open]
+style = "popin"
+curve = "tide"
+[animations.layer_open]
+style = "slide"
+[animations.workspace]
+style = "slidefade"
+[animations.border]
+curve = "ebb"
+duration = 220      # milisegundos, solo bezier
+
 [decoration]
 border_width = 2
 border_active = "#4c8cff"
@@ -362,7 +379,7 @@ accel = 1.0
 name = "*"          # coincide con la salida anidada NESTED-0
 width = 1600
 height = 900
-refresh = 60
+refresh = 120
 scale = 1.25
 x = 0
 y = 0
@@ -403,6 +420,26 @@ key = "2"
 action = "movetoworkspace"
 arg = 1             # índice de espacio de trabajo basado en 0
 ```
+
+### Animaciones
+
+Cada evento tiene su propia tabla en `[animations]`; escribirla activa el
+evento y `enabled = false` lo desactiva (en `[animations]`: todos). Sin la
+sección, las ventanas hacen zoom y se deslizan, igual que los espacios.
+
+- Eventos: `window_open` `window_close` `window_move` `fullscreen` `floating`
+  `workspace` (activos por defecto), `minimize` `restore` `special` `layer_open`
+  `layer_close` `border` `pulse` `dim`
+- Estilos de ventanas y capas: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
+- Estilos de espacios de trabajo: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
+- Curvas: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+  `ease-out` `ease-in-out` `expo-out` `overshoot`, o un nombre de `[animations.curves]`: `{ stiffness, damping }` o `[x1, y1, x2, y2]`
+- Otras claves: `side` (`auto` `top` `bottom` `left` `right`, para `slide`), `scale` (tamaño inicial de `zoom`/`popin`), `speed`, `duration`, `strength` (`pulse`, `dim`)
+
+`refresh` en `[[monitor]]` es opcional: una sesión nativa toma el modo más
+rápido del panel en su resolución preferida y una anidada la frecuencia del
+monitor padre. El modo nativo solo se elige al arrancar
+y con una regla que nombre la salida (`eDP-1`), no con `"*"`.
 
 La recarga en caliente actualiza gaps, radio de esquinas, opacidad,
 desenfoque, colores, número de espacios, disposición por defecto, diseño XKB

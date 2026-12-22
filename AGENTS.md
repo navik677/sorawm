@@ -58,7 +58,8 @@ crates/
     zwlr_toplevel.rs      zwlr-foreign-toplevel-manager server
     ipc.rs                unix-socket control interface (one line in, one line out)
     config.rs             TOML config + defaults (~/.config/sora/config.toml)
-    anim.rs               spring animation helper
+    effects.rs            [animations] config, styles, curves — pure, unit-tested
+    anim.rs               runs the animations (springs, motions, last pictures)
   sora-cli/             thin IPC client
   sora-wlcs/             conformance gate harness (out-of-process cdylib)
   test-client/           protocol probes: --lock, --toplevels, --inhibit

@@ -28,6 +28,90 @@ blur_passes = 3
 gaps_in = 6
 gaps_out = 0
 
+# Animations. Every event has a style, a curve and a speed; `enabled = false`
+# here turns all of them off at once, `speed = 1.5` makes all of them faster.
+[animations]
+enabled = true
+speed = 1.0
+
+# Springs (damping 1 = no overshoot, less = bouncier) or cubic beziers.
+# Built in: smooth gentle bouncy snappy linear ease ease-in ease-out
+# ease-in-out expo-out overshoot.
+[animations.curves]
+tide = { stiffness = 340, damping = 0.82 }
+drift = { stiffness = 260, damping = 0.9 }
+ebb = [0.3, 0.0, 0.2, 1.0]
+
+# Styles: fade zoom popin slide drop squash none. slide takes a `side`.
+[animations.window_open]
+style = "popin"
+scale = 0.82
+curve = "tide"
+
+[animations.window_close]
+style = "popin"
+scale = 0.86
+curve = "ebb"
+duration = 190
+
+[animations.window_move]
+curve = "tide"
+
+[animations.minimize]
+style = "slide"
+side = "bottom"
+curve = "ebb"
+duration = 260
+
+[animations.restore]
+style = "slide"
+side = "bottom"
+curve = "tide"
+
+[animations.fullscreen]
+curve = "drift"
+
+[animations.floating]
+curve = "tide"
+
+# The special workspace comes down from the top.
+[animations.special]
+style = "slide"
+side = "top"
+curve = "drift"
+
+# Launcher, menus, bars, OSD and notifications.
+[animations.layer_open]
+style = "slide"
+curve = "drift"
+speed = 1.2
+
+[animations.layer_close]
+style = "slide"
+curve = "ebb"
+duration = 200
+
+# Styles: slide slidevert fade slidefade zoom stack none.
+[animations.workspace]
+style = "slidefade"
+curve = "drift"
+
+# The border colour fades between windows.
+[animations.border]
+curve = "ebb"
+duration = 220
+
+# A short bump of the window that gets the focus. Off: with
+# focus_follows_mouse it fires on every hover.
+[animations.pulse]
+enabled = false
+strength = 0.012
+
+# Darkens windows without the focus.
+[animations.dim]
+enabled = false
+strength = 0.15
+
 # Legacy decoration keys remain supported; see [appearance] for the new
 # full set (colors, opacity, blur, radius, gaps).
 [decoration]

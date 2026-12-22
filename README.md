@@ -123,6 +123,7 @@ crates/
     zwlr_toplevel.rs    zwlr-foreign-toplevel server
     ipc.rs              unix-socket control interface (calloop sources)
     config.rs           TOML config (binds, monitors, input, rules, ...)
+    effects.rs          [animations] config, styles and curves (pure)
     anim.rs             spring animation helper
     test_support.rs     headless Wayland client harness for tests
   sora-cli/           thin IPC client (`sora-cli workspaces`, …)
@@ -318,6 +319,22 @@ blur_passes = 3
 gaps_in = 6
 gaps_out = 0
 
+[animations]
+speed = 1.0         # all animations at once
+[animations.curves]
+tide = { stiffness = 340, damping = 0.82 }
+ebb = [0.3, 0.0, 0.2, 1.0]
+[animations.window_open]
+style = "popin"
+curve = "tide"
+[animations.layer_open]
+style = "slide"
+[animations.workspace]
+style = "slidefade"
+[animations.border]
+curve = "ebb"
+duration = 220      # milliseconds, beziers only
+
 [decoration]
 border_width = 2
 border_active = "#4c8cff"
@@ -344,7 +361,7 @@ accel = 1.0
 name = "*"          # matches the nested NESTED-0 output
 width = 1600
 height = 900
-refresh = 60
+refresh = 120
 scale = 1.25
 x = 0
 y = 0
@@ -387,6 +404,26 @@ key = "2"
 action = "movetoworkspace"
 arg = 1             # 0-based workspace index
 ```
+
+### Animations
+
+Each event has its own table under `[animations]`; writing the table turns the
+event on, `enabled = false` turns it off (in `[animations]`: all of them).
+Without the section windows zoom and glide and workspaces slide.
+
+- Events: `window_open` `window_close` `window_move` `fullscreen` `floating`
+  `workspace` (on by default), `minimize` `restore` `special` `layer_open`
+  `layer_close` `border` `pulse` `dim`
+- Window and layer styles: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
+- Workspace styles: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
+- Curves: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+  `ease-out` `ease-in-out` `expo-out` `overshoot`, or a name from `[animations.curves]`: `{ stiffness, damping }` or `[x1, y1, x2, y2]`
+- Other keys: `side` (`auto` `top` `bottom` `left` `right`, for `slide`), `scale` (where `zoom`/`popin` start), `speed`, `duration`, `strength` (`pulse`, `dim`)
+
+`refresh` in `[[monitor]]` is optional: a native session takes the panel's
+fastest mode at its preferred resolution, a nested one the parent monitor's
+rate. A native mode is chosen at startup only, by a rule that names the output
+(`eDP-1`), not by `"*"`.
 
 Hot-reload updates gaps, rounded corners/radius, opacity, blur, border
 colors, workspace count, default layout, XKB layout and monitor

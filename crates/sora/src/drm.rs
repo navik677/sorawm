@@ -150,7 +150,12 @@ fn find_connector(
                 (wl_mode.size.w, wl_mode.size.h, refresh, preferred)
             })
             .collect();
-        let monitor = config.monitor_for(&connector_name(&info));
+        // A "*" rule describes the nested window in the shipped configs, so
+        // only a rule that names the connector may change its mode.
+        let name = connector_name(&info);
+        let monitor = config
+            .monitor_for(&name)
+            .filter(|monitor| monitor.name.eq_ignore_ascii_case(&name));
         let wanted_size = monitor.and_then(|monitor| monitor.width.zip(monitor.height));
         let wanted_hz = monitor.and_then(|monitor| monitor.refresh);
         let mode_index = pick_mode(&candidates, wanted_size, wanted_hz).unwrap_or(0);

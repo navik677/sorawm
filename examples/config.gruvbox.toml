@@ -54,11 +54,11 @@ accel = 1.0
 
 [[monitor]]
 name = "*"
-# Window size of a nested sora. A native session always uses the preferred
-# mode of the display.
+# Window size of a nested sora. A native session takes the fastest mode at the
+# display's preferred resolution; a rule that names the output (eDP-1, DP-1)
+# can choose another width/height/refresh.
 width = 1280
 height = 800
-refresh = 60
 # Uncomment for HiDPI, e.g. 1.5 or 2.0 (default: the parent's scale or 1.0).
 # scale = 1.5
 x = 0

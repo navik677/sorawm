@@ -900,7 +900,32 @@ wlcs gate (no binary on this machine).
   headless: volume, mute, output, layout, brightness. Not triggered: charger,
   low battery, network, media, Caps Lock, microphone.
 
+## Configurable animations, real refresh rate (2026-12-22)
+
+- `effects.rs` (pure) holds the `[animations]` settings and turns
+  style + progress into a `Pose` (opacity + `Affine`); `anim.rs` runs the
+  values; `render.rs` composes own pose, focus pulse and workspace pose in
+  `WindowGroup::map`. A new style is one arm in `Animation::pose`.
+- `AnimationsConfig::default()` is what sora did before the section existed,
+  except that a tile now also glides when it becomes floating.
+- Minimized/special windows and unmapped top/overlay layers leave their last
+  picture behind (`Sora::closing`, `closing_layers`). Bottom/background layers
+  and the lock screen are never animated.
+- DRM picks the mode from a `[[monitor]]` rule naming the connector
+  (`drm::pick_mode`; `"*"` is ignored, shipped configs use it for the window), else the fastest at
+  the preferred resolution, at startup only. Nested output: parent's rate
+  instead of a hard-coded 60 Hz.
+- The owner's eDP-1 has a single 2880x1800 mode, 120.001 Hz, and already ran
+  at it before this change. Compositing 4 windows at that size takes about
+  0.8 ms (`cargo test --release frame_time -- --ignored --nocapture`).
+- Checked with grim under headless cage: open, close, float, workspace, layer
+  in/out. Unit-tested only: minimize, special, fullscreen, pulse, dim. Not
+  verified: the new build on DRM, a nested 120 Hz parent, the wlcs gate (no
+  binary on this machine).
+
 ## File map
+
+- `crates/sora/src/effects.rs` — animation config, styles, curves
 
 - `crates/sora/src/actions.rs` — directional/resize/special workspace actions
 - `Cargo.toml` — workspace root
