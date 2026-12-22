@@ -50,7 +50,7 @@ portals=$destdir/usr/share/xdg-desktop-portal
 units=$destdir$prefix/lib/systemd/user
 
 if [ "$uninstall" = 1 ]; then
-    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-shell" "$bin/sora-session" \
+    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-config" "$bin/sora-shell" "$bin/sora-session" \
         "$destdir/etc/pam.d/sora-lock" \
         "$share/applications/sora.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
@@ -66,10 +66,10 @@ fi
 
 if [ "$build" = 1 ]; then
     command -v cargo >/dev/null || { echo "install.sh: cargo not found; install Rust from https://rustup.rs" >&2; exit 1; }
-    (cd "$repo" && cargo build --release --locked -p sora -p sora-cli -p sora-lock -p sora-wallpaper)
+    (cd "$repo" && cargo build --release --locked -p sora -p sora-cli -p sora-lock -p sora-wallpaper -p sora-config)
 fi
 target=${CARGO_TARGET_DIR:-$repo/target}/release
-for name in sora sora-cli sora-lock sora-wallpaper; do
+for name in sora sora-cli sora-lock sora-wallpaper sora-config; do
     [ -x "$target/$name" ] || { echo "install.sh: $target/$name is missing; run without --no-build." >&2; exit 1; }
 done
 
@@ -84,6 +84,7 @@ put 755 "$target/sora" "$bin/sora"
 put 755 "$target/sora-cli" "$bin/sora-cli"
 put 755 "$target/sora-lock" "$bin/sora-lock"
 put 755 "$target/sora-wallpaper" "$bin/sora-wallpaper"
+put 755 "$target/sora-config" "$bin/sora-config"
 # PAM only reads the system directories. A changed file is the admin's.
 [ -e "$destdir/etc/pam.d/sora-lock" ] || put 644 "$repo/packaging/sora-lock.pam" "$destdir/etc/pam.d/sora-lock"
 put 755 "$repo/packaging/sora-session.sh" "$bin/sora-session"

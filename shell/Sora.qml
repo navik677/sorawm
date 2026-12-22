@@ -16,6 +16,10 @@ Singleton {
     property string keyboard: ""
     property string keyboardName: ""
     property bool caps: false
+    /// `[appearance] theme_mode`: "light", "dark", "auto", or "none" without one.
+    property string themeMode: "none"
+    /// What it is now: "light" or "dark".
+    property string scheme: "dark"
 
     function call(...args) { Quickshell.execDetached([cli].concat(args.map(String))); }
 
@@ -32,6 +36,9 @@ Singleton {
             keyboardName = m[3];
             caps = m[2] === "on";
             keyboard = m[1];
+        } else if ((m = line.match(/^theme mode=(\S+) scheme=(\S+)$/))) {
+            themeMode = m[1];
+            scheme = m[2];
         }
     }
 

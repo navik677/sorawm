@@ -196,11 +196,10 @@ mod tests {
     use super::*;
 
     fn palette() -> Palette {
-        Palette::from_picture(&image::RgbImage::from_pixel(
-            8,
-            8,
-            image::Rgb([60, 120, 90]),
-        ))
+        Palette::from_picture(
+            &image::RgbImage::from_pixel(8, 8, image::Rgb([60, 120, 90])),
+            sora_config::Scheme::Dark,
+        )
     }
 
     #[test]

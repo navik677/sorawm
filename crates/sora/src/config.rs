@@ -21,6 +21,8 @@
 
 use std::path::Path;
 
+use sora_config::ThemeMode;
+
 use crate::effects::AnimationsConfig;
 use crate::layout::{Direction, LayoutMode};
 
@@ -53,9 +55,6 @@ impl Modifier {
 /// Upper bound for sizes, gaps and offsets read from the config. Keeps the
 /// i64 -> i32 conversion and later geometry arithmetic from overflowing.
 const MAX_PIXELS: i64 = 65_535;
-/// First installed terminal; used by the default alt+enter bind.
-const DEFAULT_TERMINAL: &str =
-    "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done";
 /// Lockers to try, best first, when `[lock] command` is not set.
 const DEFAULT_LOCKERS: &str = "sora-lock swaylock hyprlock gtklock waylock";
 /// Colours that belong to the wallpaper, next to config.toml.
@@ -131,9 +130,7 @@ pub struct Bind {
     pub locked: bool,
 }
 
-/// Pseudo keycodes of the scroll wheel, outside the evdev range.
-pub const WHEEL_UP: u32 = 0x1_0000;
-pub const WHEEL_DOWN: u32 = 0x1_0001;
+pub use sora_config::binds::{WHEEL_DOWN, WHEEL_UP, key_code};
 
 /// Linear RGBA color parsed from `#rrggbb` or `#rrggbbaa`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -295,6 +292,18 @@ pub struct InputConfig {
     pub keyboard: KeyboardConfig,
     pub touchpad: TouchpadConfig,
     pub mouse: MouseConfig,
+    pub touch: TouchConfig,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TouchConfig {
+    pub enabled: bool,
+}
+
+impl Default for TouchConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 /// Per-output configuration. The winit backend exposes a single nested
@@ -383,6 +392,10 @@ pub struct Config {
     /// Shell command of the ext-session-lock client (`[lock] command`).
     pub lock_command: String,
     pub binds: Vec<Bind>,
+    /// `None`: colours follow the wallpaper, as without this setting.
+    pub theme_mode: Option<ThemeMode>,
+    /// Everything the colours and the wallpaper depend on, apart from the time.
+    pub look: String,
 }
 
 impl Config {
@@ -425,87 +438,14 @@ impl Config {
 
 /// Last change of the config or its theme, for the config watcher fallback.
 pub fn mtime_of(path: &Path) -> Option<std::time::SystemTime> {
-    [path, &path.with_file_name(THEME_FILE)]
-        .into_iter()
-        .filter_map(|path| std::fs::metadata(path).ok()?.modified().ok())
-        .max()
-}
-
-// Linux input keycodes (input-event-codes.h, i.e. evdev — NOT xkb) for
-// the keys we map by name. main.rs converts the incoming xkb keycodes
-// (evdev + 8) back to evdev before matching.
-const KEY_MAP: &[(&str, u32)] = &[
-    ("q", 16),
-    ("enter", 28),
-    ("w", 17),
-    ("e", 18),
-    ("r", 19),
-    ("t", 20),
-    ("y", 21),
-    ("u", 22),
-    ("i", 23),
-    ("o", 24),
-    ("p", 25),
-    ("a", 30),
-    ("s", 31),
-    ("d", 32),
-    ("f", 33),
-    ("g", 34),
-    ("h", 35),
-    ("j", 36),
-    ("k", 37),
-    ("l", 38),
-    ("z", 44),
-    ("x", 45),
-    ("c", 46),
-    ("v", 47),
-    ("b", 48),
-    ("n", 49),
-    ("m", 50),
-    ("1", 2),
-    ("2", 3),
-    ("3", 4),
-    ("4", 5),
-    ("5", 6),
-    ("6", 7),
-    ("7", 8),
-    ("8", 9),
-    ("9", 10),
-    ("0", 11),
-    ("escape", 1),
-    ("tab", 15),
-    ("space", 57),
-    ("print", 99),
-    ("up", 103),
-    ("left", 105),
-    ("right", 106),
-    ("down", 108),
-    ("mute", 113),
-    ("volumedown", 114),
-    ("volumeup", 115),
-    ("playpause", 164),
-    ("brightnessdown", 224),
-    ("brightnessup", 225),
-    ("micmute", 248),
-    ("comma", 51),
-    ("period", 52),
-    ("slash", 53),
-    ("semicolon", 39),
-    ("minus", 12),
-    ("equal", 13),
-    ("nexttrack", 163),
-    ("prevtrack", 165),
-    ("pause", 201),
-    ("play", 207),
-    ("wheelup", WHEEL_UP),
-    ("wheeldown", WHEEL_DOWN),
-];
-
-fn key_code(name: &str) -> Option<u32> {
-    KEY_MAP
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, code)| *code)
+    [
+        path,
+        &path.with_file_name(sora_config::OVERRIDES),
+        &path.with_file_name(THEME_FILE),
+    ]
+    .into_iter()
+    .filter_map(|path| std::fs::metadata(path).ok()?.modified().ok())
+    .max()
 }
 
 fn modifier(name: &str) -> Option<Modifier> {
@@ -519,55 +459,11 @@ fn modifier(name: &str) -> Option<Modifier> {
 }
 
 /// The binding table shipped when the user config is absent or incomplete.
-///
-/// The primary modifier is Alt, not Super: while sora runs nested inside
-/// another Wayland compositor (the development setup), Super belongs to the
-/// parent and never reaches sora. On a standalone session, remap via
-/// `[[bind]]` entries in the config.
 pub fn default_binds() -> Vec<Bind> {
-    let mut binds = Vec::new();
-    let mut push = |keys: &str, key: &str, action: Action| {
-        let mods = keys
-            .split_whitespace()
-            .filter_map(modifier)
-            .collect::<Vec<_>>();
-        if let Some(code) = key_code(key) {
-            binds.push(Bind {
-                mods,
-                key: code,
-                action,
-                repeat: false,
-                locked: false,
-            });
-        }
-    };
-    push("alt", "q", Action::Close);
-    push("alt", "v", Action::ToggleFloating);
-    push("alt", "f", Action::ToggleFullscreen);
-    push("alt", "m", Action::ToggleMinimized);
-    push("alt", "r", Action::LayoutNext);
-    push("alt shift", "m", Action::ToggleMaximized);
-    push("alt shift", "q", Action::Exit);
-    push("ctrl alt", "l", Action::Lock);
-    push("alt", "enter", Action::Spawn(DEFAULT_TERMINAL.to_string()));
-    for (index, digit) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
-        .into_iter()
-        .enumerate()
-    {
-        push("alt", digit, Action::Workspace(index));
-        push("alt shift", digit, Action::MoveToWorkspace(index));
-    }
-    push("alt", "tab", Action::SwitcherNext);
-    push("alt shift", "tab", Action::SwitcherPrev);
-    push("alt", "h", Action::FocusPrev);
-    push("alt", "j", Action::FocusPrev);
-    push("alt", "k", Action::FocusNext);
-    push("alt", "l", Action::FocusNext);
-    push("alt shift", "h", Action::SwapPrev);
-    push("alt shift", "j", Action::SwapPrev);
-    push("alt shift", "k", Action::SwapNext);
-    push("alt shift", "l", Action::SwapNext);
-    binds
+    sora_config::binds::defaults()
+        .iter()
+        .filter_map(parse_bind)
+        .collect()
 }
 
 /// Defaults with no binds overridden.
@@ -592,7 +488,18 @@ pub fn default_config() -> Config {
                 .and_then(Path::parent),
         ),
         binds: default_binds(),
+        theme_mode: None,
+        look: String::new(),
     }
+}
+
+/// The settings that sora-wallpaper turns into a theme.
+fn look_of(doc: &toml_edit::DocumentMut) -> String {
+    ["wallpaper", "palette"]
+        .iter()
+        .filter_map(|section| doc.get(section))
+        .map(sora_config::json)
+        .collect()
 }
 
 /// Puts the colours of a generated theme over those of the config. Nothing else
@@ -636,15 +543,18 @@ fn apply_theme(doc: &mut toml_edit::DocumentMut, theme: &str) {
 /// Parses a TOML config file. Unknown keys are ignored, unknown binds are
 /// dropped with a warning so a typo cannot brick the keymap.
 pub fn load(path: &Path) -> Result<Config, String> {
-    let text = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
-    let mut doc = text
-        .parse::<toml_edit::DocumentMut>()
-        .map_err(|err| format!("parse error: {err}"))?;
+    let layers = sora_config::read(path)?;
+    if let Some(problem) = &layers.problem {
+        tracing::warn!(error = %problem, "config: overrides ignored");
+    }
+    let mut doc = layers.merged;
     if let Ok(theme) = std::fs::read_to_string(path.with_file_name(THEME_FILE)) {
         apply_theme(&mut doc, &theme);
     }
 
     let mut config = default_config();
+    config.theme_mode = ThemeMode::of(&doc);
+    config.look = look_of(&doc);
 
     if let Some(general) = doc.get("general").and_then(|g| g.as_table()) {
         if let Some(workspaces) = general.get("workspaces").and_then(|w| w.as_integer())
@@ -786,6 +696,13 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 config.input.touchpad.accel = accel;
             }
         }
+        if let Some(enabled) = input
+            .get("touch")
+            .and_then(|touch| touch.get("enabled"))
+            .and_then(|v| v.as_bool())
+        {
+            config.input.touch.enabled = enabled;
+        }
         if let Some(mouse) = input.get("mouse").and_then(|m| m.as_table()) {
             if let Some(natural) = mouse.get("natural_scroll").and_then(|v| v.as_bool()) {
                 config.input.mouse.natural_scroll = natural;
@@ -873,100 +790,101 @@ pub fn load(path: &Path) -> Result<Config, String> {
     }
 
     if let Some(items) = doc.get("bind").and_then(|b| b.as_array_of_tables()) {
-        let mut binds = Vec::new();
-        for table in items.iter() {
-            let keys = table.get("keys").and_then(|k| k.as_str()).unwrap_or("alt");
-            let key_name = table.get("key").and_then(|k| k.as_str()).unwrap_or("");
-            let action = table.get("action").and_then(|a| a.as_str()).unwrap_or("");
-            let arg = table.get("arg").and_then(|a| a.as_integer()).unwrap_or(0);
-            let command = table
-                .get("command")
-                .and_then(|c| c.as_str())
-                .unwrap_or("")
-                .to_string();
-
-            let flag = |name| table.get(name).and_then(|v| v.as_bool()).unwrap_or(false);
-            let pixels = |name| {
-                let value = table.get(name).and_then(|v| v.as_integer()).unwrap_or(0);
-                value.clamp(-10_000, 10_000) as i32
-            };
-
-            let mut mods: Vec<Modifier> = Vec::new();
-            let mut unknown_modifier = false;
-            for token in keys.split_whitespace() {
-                match modifier(token) {
-                    Some(m) => mods.push(m),
-                    None => {
-                        tracing::warn!(modifier = token, "config: unknown modifier");
-                        unknown_modifier = true;
-                    }
-                }
-            }
-            if unknown_modifier {
-                // Dropping the whole bind avoids turning a typo into an
-                // unintended bare-key binding.
-                continue;
-            }
-            let Some(code) = key_code(key_name) else {
-                tracing::warn!(key = key_name, "config: unknown key name");
-                continue;
-            };
-            let action = match action {
-                "close" => Action::Close,
-                "togglefloating" => Action::ToggleFloating,
-                "togglemaximized" => Action::ToggleMaximized,
-                "togglefullscreen" => Action::ToggleFullscreen,
-                "toggleminimized" => Action::ToggleMinimized,
-                "swapnext" => Action::SwapNext,
-                "swapprev" => Action::SwapPrev,
-                "layoutnext" => Action::LayoutNext,
-                "spawn" => {
-                    if command.is_empty() {
-                        tracing::warn!("config: spawn bind without command");
-                        continue;
-                    }
-                    Action::Spawn(command)
-                }
-                "lock" => Action::Lock,
-                "focusleft" => Action::FocusDirection(Direction::Left),
-                "focusright" => Action::FocusDirection(Direction::Right),
-                "focusup" => Action::FocusDirection(Direction::Up),
-                "focusdown" => Action::FocusDirection(Direction::Down),
-                "swapleft" => Action::SwapDirection(Direction::Left),
-                "swapright" => Action::SwapDirection(Direction::Right),
-                "swapup" => Action::SwapDirection(Direction::Up),
-                "swapdown" => Action::SwapDirection(Direction::Down),
-                "resize" => Action::Resize(pixels("x"), pixels("y")),
-                "togglesplit" => Action::ToggleSplit,
-                "togglepseudo" => Action::TogglePseudo,
-                "togglespecial" => Action::ToggleSpecial,
-                "movetospecial" => Action::MoveToSpecial,
-                "workspacenext" => Action::WorkspaceNext,
-                "workspaceprev" => Action::WorkspacePrev,
-                "exit" => Action::Exit,
-                "switchernext" => Action::SwitcherNext,
-                "switcherprev" => Action::SwitcherPrev,
-                "focusnext" => Action::FocusNext,
-                "focusprev" => Action::FocusPrev,
-                "workspace" | "tag" => Action::Workspace(arg.max(0) as usize),
-                "movetoworkspace" | "movetotag" => Action::MoveToWorkspace(arg.max(0) as usize),
-                _ => {
-                    tracing::warn!(action, "config: unknown action");
-                    continue;
-                }
-            };
-            binds.push(Bind {
-                mods,
-                key: code,
-                action,
-                repeat: flag("repeat"),
-                locked: flag("locked"),
-            });
-        }
-        config.binds = binds;
+        config.binds = items.iter().filter_map(parse_bind).collect();
     }
 
     Ok(config)
+}
+
+/// Unknown binds are dropped with a warning.
+fn parse_bind(table: &toml_edit::Table) -> Option<Bind> {
+    let keys = table.get("keys").and_then(|k| k.as_str()).unwrap_or("alt");
+    let key_name = table.get("key").and_then(|k| k.as_str()).unwrap_or("");
+    let action = table.get("action").and_then(|a| a.as_str()).unwrap_or("");
+    let arg = table.get("arg").and_then(|a| a.as_integer()).unwrap_or(0);
+    let command = table
+        .get("command")
+        .and_then(|c| c.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let flag = |name| table.get(name).and_then(|v| v.as_bool()).unwrap_or(false);
+    let pixels = |name| {
+        let value = table.get(name).and_then(|v| v.as_integer()).unwrap_or(0);
+        value.clamp(-10_000, 10_000) as i32
+    };
+
+    let mut mods: Vec<Modifier> = Vec::new();
+    let mut unknown_modifier = false;
+    for token in keys.split_whitespace() {
+        match modifier(token) {
+            Some(m) => mods.push(m),
+            None => {
+                tracing::warn!(modifier = token, "config: unknown modifier");
+                unknown_modifier = true;
+            }
+        }
+    }
+    if unknown_modifier {
+        // Dropping the whole bind avoids turning a typo into an
+        // unintended bare-key binding.
+        return None;
+    }
+    let Some(code) = key_code(key_name) else {
+        tracing::warn!(key = key_name, "config: unknown key name");
+        return None;
+    };
+    let action = match action {
+        "close" => Action::Close,
+        "togglefloating" => Action::ToggleFloating,
+        "togglemaximized" => Action::ToggleMaximized,
+        "togglefullscreen" => Action::ToggleFullscreen,
+        "toggleminimized" => Action::ToggleMinimized,
+        "swapnext" => Action::SwapNext,
+        "swapprev" => Action::SwapPrev,
+        "layoutnext" => Action::LayoutNext,
+        "spawn" => {
+            if command.is_empty() {
+                tracing::warn!("config: spawn bind without command");
+                return None;
+            }
+            Action::Spawn(command)
+        }
+        "lock" => Action::Lock,
+        "focusleft" => Action::FocusDirection(Direction::Left),
+        "focusright" => Action::FocusDirection(Direction::Right),
+        "focusup" => Action::FocusDirection(Direction::Up),
+        "focusdown" => Action::FocusDirection(Direction::Down),
+        "swapleft" => Action::SwapDirection(Direction::Left),
+        "swapright" => Action::SwapDirection(Direction::Right),
+        "swapup" => Action::SwapDirection(Direction::Up),
+        "swapdown" => Action::SwapDirection(Direction::Down),
+        "resize" => Action::Resize(pixels("x"), pixels("y")),
+        "togglesplit" => Action::ToggleSplit,
+        "togglepseudo" => Action::TogglePseudo,
+        "togglespecial" => Action::ToggleSpecial,
+        "movetospecial" => Action::MoveToSpecial,
+        "workspacenext" => Action::WorkspaceNext,
+        "workspaceprev" => Action::WorkspacePrev,
+        "exit" => Action::Exit,
+        "switchernext" => Action::SwitcherNext,
+        "switcherprev" => Action::SwitcherPrev,
+        "focusnext" => Action::FocusNext,
+        "focusprev" => Action::FocusPrev,
+        "workspace" | "tag" => Action::Workspace(arg.max(0) as usize),
+        "movetoworkspace" | "movetotag" => Action::MoveToWorkspace(arg.max(0) as usize),
+        _ => {
+            tracing::warn!(action, "config: unknown action");
+            return None;
+        }
+    };
+    Some(Bind {
+        mods,
+        key: code,
+        action,
+        repeat: flag("repeat"),
+        locked: flag("locked"),
+    })
 }
 
 fn as_f64(value: &toml_edit::Item) -> Option<f64> {
@@ -1118,7 +1036,7 @@ mod tests {
                 .iter()
                 .any(|b| b.key == key_code("enter").unwrap()
                     && b.mods == [Modifier::Alt]
-                    && matches!(&b.action, Action::Spawn(cmd) if cmd == DEFAULT_TERMINAL))
+                    && matches!(&b.action, Action::Spawn(cmd) if cmd.contains("kitty")))
         );
     }
 

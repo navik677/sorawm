@@ -1,10 +1,12 @@
 //! sora-wallpaper: sets the wallpaper and makes the colours follow it.
 //!
-//! swaybg draws the picture, a small Quickshell program the video above it. The compositor only sees `theme.toml`, a file with
-//! colours that it reads on top of its own config.
+//! swaybg draws the picture, a small Quickshell program the video above it. The
+//! compositor only sees `theme.toml`, a file with colours that it reads on top of
+//! its own config. It starts `restore` when light turns into dark.
 
 mod library;
 mod palette;
+mod scheme;
 mod theme;
 
 use std::{
@@ -19,13 +21,15 @@ use std::{
     time::Duration,
 };
 
-use palette::Palette;
+use palette::{Palette, Rgb};
+use sora_config::{Scheme, ThemeMode};
 
 const USAGE: &str = "usage: sora-wallpaper COMMAND
   pick       choose a wallpaper from a carousel of thumbnails
   set FILE   use this picture or video
   random     use another picture from the folder
-  restore    use the last chosen picture again (for [autostart])
+  restore    bring wallpaper and colours in line with the settings and the
+             time of day (for [autostart])
   current    print the picture in use
   preview    for the picker: show the colours of the pictures named on stdin,
              put the old ones back on an empty line and at the end
@@ -85,18 +89,53 @@ struct Options {
     default: Option<PathBuf>,
     theme: bool,
     on_change: Option<String>,
+    mode: Option<ThemeMode>,
+    light: Side,
+    dark: Side,
     border_width: i64,
     border_radius: i64,
 }
 
+/// What is only for light, or only for dark.
+#[derive(Debug, Default, PartialEq)]
+struct Side {
+    /// `[wallpaper] light` and `dark`
+    picture: Option<PathBuf>,
+    /// `[palette.light]` and `[palette.dark]`: these do not follow the wallpaper.
+    colours: Vec<(String, Rgb)>,
+}
+
+fn colours(doc: &toml_edit::DocumentMut, scheme: Scheme) -> Vec<(String, Rgb)> {
+    let table = sora_config::get(doc, &format!("palette.{}", scheme.name()));
+    let Some(table) = table.and_then(|item| item.as_table_like()) else {
+        return Vec::new();
+    };
+    table
+        .iter()
+        .filter_map(|(name, item)| {
+            let colour = item.as_str().and_then(Rgb::parse);
+            if colour.is_none() {
+                eprintln!("sora-wallpaper: palette: {name} must look like \"#rrggbb\"");
+            }
+            Some((name.to_string(), colour?))
+        })
+        .collect()
+}
+
 impl Options {
-    fn parse(text: &str, home: &Path) -> Self {
-        let doc = text
-            .parse::<toml_edit::DocumentMut>()
-            .unwrap_or_else(|err| {
-                eprintln!("sora-wallpaper: config ignored: {err}");
-                Default::default()
-            });
+    /// The scheme of this moment; without `theme_mode` it is dark.
+    fn scheme(&self) -> Scheme {
+        self.mode.map_or(Scheme::Dark, ThemeMode::now)
+    }
+
+    fn side(&self, scheme: Scheme) -> &Side {
+        match scheme {
+            Scheme::Light => &self.light,
+            Scheme::Dark => &self.dark,
+        }
+    }
+
+    fn read(doc: &toml_edit::DocumentMut, home: &Path) -> Self {
         let get = |key: &str| doc.get("wallpaper").and_then(|section| section.get(key));
         let string = |key| get(key).and_then(|v| v.as_str()).filter(|v| !v.is_empty());
         let path = |key| {
@@ -106,7 +145,14 @@ impl Options {
             })
         };
         let number = |section: &str, key: &str| doc.get(section)?.get(key)?.as_integer();
+        let side = |scheme: Scheme| Side {
+            picture: path(scheme.name()),
+            colours: colours(doc, scheme),
+        };
         Self {
+            mode: ThemeMode::of(doc),
+            light: side(Scheme::Light),
+            dark: side(Scheme::Dark),
             directory: path("directory").unwrap_or_else(|| home.join("Pictures/Wallpapers")),
             default: path("default"),
             theme: get("theme").and_then(|v| v.as_bool()).unwrap_or(true),
@@ -131,9 +177,20 @@ impl Setup {
                 .join("sora")
         };
         let config = base("XDG_CONFIG_HOME", ".config");
-        let text = fs::read_to_string(config.join("config.toml")).unwrap_or_default();
+        let doc = match sora_config::read(&config.join(sora_config::CONFIG)) {
+            Ok(layers) => {
+                if let Some(problem) = layers.problem {
+                    eprintln!("sora-wallpaper: {problem}");
+                }
+                layers.merged
+            }
+            Err(err) => {
+                eprintln!("sora-wallpaper: config ignored: {err}");
+                Default::default()
+            }
+        };
         let setup = Self {
-            options: Options::parse(&text, &home),
+            options: Options::read(&doc, &home),
             config,
             state: base("XDG_STATE_HOME", ".local/state"),
             cache: base("XDG_CACHE_HOME", ".cache").join("wallpapers"),
@@ -146,21 +203,53 @@ impl Setup {
 
     /// The picture that `restore` shows, as a real path.
     fn current(&self) -> Option<PathBuf> {
-        [self.chosen(), self.options.default.clone()]
-            .into_iter()
-            .flatten()
+        self.wanted()
+            .iter()
             .find_map(|path| fs::canonicalize(path).ok())
     }
 
-    fn chosen(&self) -> Option<PathBuf> {
-        let bytes = fs::read(self.state.join("wallpaper")).ok()?;
-        (!bytes.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&bytes)))
+    /// Pictures to show, the best one first.
+    fn wanted(&self) -> Vec<PathBuf> {
+        let scheme = self.options.scheme();
+        let own = self.options.side(scheme).picture.clone();
+        let chosen_instead = own
+            .as_deref()
+            .and_then(|own| self.chosen_instead(scheme, own));
+        let chosen = fs::read(self.state.join("wallpaper"))
+            .ok()
+            .filter(|bytes| !bytes.is_empty())
+            .map(|bytes| as_path(&bytes));
+        [chosen_instead, own, chosen, self.options.default.clone()]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// What the user has picked in place of `[wallpaper] light` or `dark`. A new
+    /// path in the settings ends that.
+    fn chosen_instead(&self, scheme: Scheme, own: &Path) -> Option<PathBuf> {
+        let bytes = fs::read(self.state.join(format!("wallpaper-{}", scheme.name()))).ok()?;
+        let mut parts = bytes.splitn(2, |byte| *byte == 0);
+        (parts.next()? == own.as_os_str().as_bytes()).then(|| as_path(parts.next().unwrap_or(b"")))
+    }
+
+    fn remember(&self, file: &Path) -> std::io::Result<()> {
+        let scheme = self.options.scheme();
+        let mut name = "wallpaper".to_string();
+        let mut bytes = Vec::new();
+        if let Some(own) = &self.options.side(scheme).picture {
+            name = format!("wallpaper-{}", scheme.name());
+            bytes.extend_from_slice(own.as_os_str().as_bytes());
+            bytes.push(0);
+        }
+        bytes.extend_from_slice(file.as_os_str().as_bytes());
+        fs::write(self.state.join(name), bytes)
     }
 
     fn set(&self, file: &Path) -> Result<()> {
         let file = fs::canonicalize(file).map_err(|err| format!("{}: {err}", file.display()))?;
         self.show(&file)?;
-        fs::write(self.state.join("wallpaper"), file.as_os_str().as_bytes())
+        self.remember(&file)
             .map_err(|err| format!("cannot remember the wallpaper: {err}"))
     }
 
@@ -183,10 +272,7 @@ impl Setup {
 
     fn restore(&self) -> Result<()> {
         let mut last = "no wallpaper chosen yet".to_string();
-        for picture in [self.chosen(), self.options.default.clone()]
-            .into_iter()
-            .flatten()
-        {
+        for picture in self.wanted() {
             match self.show(&picture) {
                 Ok(()) => return Ok(()),
                 Err(err) => last = err,
@@ -221,7 +307,7 @@ impl Setup {
         // Quickshell terminates its children; the old colours must come back.
         // SAFETY: ignoring a signal installs no handler.
         unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
-        let lock = || lock(&self.state.join("wallpaper.lock"));
+        let lock = || lock(&self.state.join("theme.lock"));
         let mut preview = theme::Preview::new(&self.config);
         let current = self.current();
         let mut out = std::io::stdout();
@@ -260,14 +346,40 @@ impl Setup {
             })
         })?;
         let pixels = library::open(&thumbnail).map_err(|err| error(&err.to_string()))?;
-        Ok(Palette::from_picture(&pixels))
+        let scheme = self.options.scheme();
+        let mut palette = Palette::from_picture(&pixels, scheme);
+        for (name, colour) in &self.options.side(scheme).colours {
+            if !palette.set(name, *colour) {
+                eprintln!("sora-wallpaper: palette: unknown colour {name}");
+            }
+        }
+        Ok(palette)
+    }
+
+    /// Writes the colours and tells running programs. `still` is what the lock
+    /// screen shows.
+    fn colour(&self, palette: &Palette, still: &Path) -> Result<bool> {
+        let _lock = lock(&self.state.join("theme.lock"))?;
+        let mut changed = false;
+        if self.options.theme {
+            changed = theme::write(&self.config, &theme::files(palette, still))
+                .map_err(|err| format!("{}: {err}", self.config.display()))?;
+        }
+        if changed {
+            for kitty in session_processes("kitty", None) {
+                signal(kitty, libc::SIGUSR1);
+            }
+        }
+        // Only for those who asked for a mode: it is a setting of all sessions.
+        if self.options.mode.is_some() {
+            scheme::announce(self.options.scheme());
+        }
+        Ok(changed)
     }
 
     fn show(&self, picture: &Path) -> Result<()> {
         let error = |what: &str| format!("{}: {what}", picture.display());
         let palette = self.palette(picture)?;
-        // Two calls at once would each stop the other's swaybg.
-        let _lock = lock(&self.state.join("wallpaper.lock"))?;
 
         // Not every system has a WebP loader for swaybg.
         let mut drawn = picture.to_path_buf();
@@ -286,6 +398,34 @@ impl Setup {
             }
         }
 
+        let changed = self.colour(
+            &palette,
+            if library::is_video(picture) {
+                &drawn
+            } else {
+                picture
+            },
+        )?;
+        // Two calls at once would each stop the other's swaybg.
+        let _lock = lock(&self.state.join("wallpaper.lock"))?;
+        let on_screen = shown(picture, &drawn);
+        if (changed || !on_screen)
+            && let Some(command) = &self.options.on_change
+        {
+            let status = Command::new("sh")
+                .args(["-c", command])
+                .env("WALLPAPER", picture)
+                .env("THEME", self.options.scheme().name())
+                .stdout(Stdio::null())
+                .status();
+            if !status.is_ok_and(|status| status.success()) {
+                eprintln!("sora-wallpaper: on_change failed: {command}");
+            }
+        }
+        if on_screen {
+            return Ok(());
+        }
+
         let mut old = session_processes("swaybg", None);
         old.extend(session_processes("quickshell", Some(VIDEO)));
         let mut swaybg = Command::new("swaybg")
@@ -297,33 +437,6 @@ impl Setup {
             .process_group(0)
             .spawn()
             .map_err(|err| format!("cannot start swaybg: {err}"))?;
-
-        if self.options.theme {
-            // The lock screen shows a picture, not a video.
-            let still = if library::is_video(picture) {
-                &drawn
-            } else {
-                picture
-            };
-            let files = theme::files(&palette, still);
-            let changed = theme::write(&self.config, &files)
-                .map_err(|err| format!("{}: {err}", self.config.display()))?;
-            if changed {
-                for kitty in session_processes("kitty", None) {
-                    signal(kitty, libc::SIGUSR1);
-                }
-            }
-        }
-        if let Some(command) = &self.options.on_change {
-            let status = Command::new("sh")
-                .args(["-c", command])
-                .env("WALLPAPER", picture)
-                .stdout(Stdio::null())
-                .status();
-            if !status.is_ok_and(|status| status.success()) {
-                eprintln!("sora-wallpaper: on_change failed: {command}");
-            }
-        }
 
         // The old picture stays below the new one until that is drawn.
         std::thread::sleep(DRAW_TIME);
@@ -339,6 +452,28 @@ impl Setup {
         }
         Ok(())
     }
+}
+
+fn as_path(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+}
+
+/// Whether just this picture or video is on the screen already.
+fn shown(picture: &Path, drawn: &Path) -> bool {
+    let has = |process: &i32, file: &str, wanted: &[u8]| {
+        fs::read(format!("/proc/{process}/{file}"))
+            .is_ok_and(|text| text.split(|b| *b == 0).any(|item| item == wanted))
+    };
+    let pictures = session_processes("swaybg", None);
+    let videos = session_processes("quickshell", Some(VIDEO));
+    let mut video = format!("{VIDEO}=").into_bytes();
+    video.extend_from_slice(picture.as_os_str().as_bytes());
+    matches!(&pictures[..], [one] if has(one, "cmdline", drawn.as_os_str().as_bytes()))
+        && match &videos[..] {
+            [] => !library::is_video(picture),
+            [one] => has(one, "environ", &video),
+            _ => false,
+        }
 }
 
 /// Marks the process that plays a video, among all others called quickshell.
@@ -449,6 +584,10 @@ fn session_processes(name: &str, variable: Option<&str>) -> Vec<i32> {
 mod tests {
     use super::*;
 
+    fn parse(text: &str, home: &Path) -> Options {
+        Options::read(&text.parse().unwrap_or_default(), home)
+    }
+
     #[test]
     fn options_have_defaults_and_survive_bad_input() {
         let home = Path::new("/home/me");
@@ -457,6 +596,9 @@ mod tests {
             default: None,
             theme: true,
             on_change: None,
+            mode: None,
+            light: Side::default(),
+            dark: Side::default(),
             border_width: 2,
             border_radius: 10,
         };
@@ -466,9 +608,9 @@ mod tests {
             "wallpaper = 1",
             "[wallpaper]\ntheme = 3\ndirectory = \"\"",
         ] {
-            assert_eq!(Options::parse(text, home), defaults, "{text}");
+            assert_eq!(parse(text, home), defaults, "{text}");
         }
-        let options = Options::parse(
+        let options = parse(
             "[wallpaper]\ndirectory = \"/w\"\ndefault = \"~/a.png\"\ntheme = false\non_change = \"x\"\n\
              [appearance]\nborder_radius = 0\nborder_width = 900\n[decoration]\nborder_width = 1",
             home,
@@ -478,5 +620,50 @@ mod tests {
         assert!(!options.theme);
         assert_eq!(options.on_change.as_deref(), Some("x"));
         assert_eq!((options.border_width, options.border_radius), (32, 0));
+    }
+
+    #[test]
+    fn light_and_dark_have_their_own_picture_and_colours() {
+        let dir = env::temp_dir().join(format!("sora-sides-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let setup = |mode: &str, light: &str| Setup {
+            config: dir.clone(),
+            state: dir.clone(),
+            cache: dir.clone(),
+            options: parse(
+                &format!(
+                    "[appearance]\ntheme_mode = \"{mode}\"\n[wallpaper]\nlight = \"{light}\"\n\
+                     default = \"/w/d.png\"\n[palette.light]\naccent = \"#102030\"\nmuted = \"red\""
+                ),
+                Path::new("/home/me"),
+            ),
+        };
+        let first = |setup: &Setup| setup.wanted()[0].clone();
+        assert_eq!(
+            first(&setup("light", "~/l.png")),
+            Path::new("/home/me/l.png")
+        );
+        assert_eq!(first(&setup("dark", "/l.png")), Path::new("/w/d.png"));
+        let light = setup("light", "/l.png");
+        assert_eq!(
+            light.options.light.colours,
+            [("accent".to_string(), Rgb(16, 32, 48))]
+        );
+        assert!(light.options.dark.colours.is_empty());
+
+        // Picked by hand: only for light, and only until the setting changes.
+        light.remember(Path::new("/my.png")).unwrap();
+        assert_eq!(first(&light), Path::new("/my.png"));
+        assert_eq!(
+            first(&setup("light", "/other.png")),
+            Path::new("/other.png")
+        );
+        assert_eq!(first(&setup("dark", "/l.png")), Path::new("/w/d.png"));
+        setup("dark", "/l.png")
+            .remember(Path::new("/night.png"))
+            .unwrap();
+        assert_eq!(first(&setup("dark", "/l.png")), Path::new("/night.png"));
+        assert_eq!(first(&light), Path::new("/my.png"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

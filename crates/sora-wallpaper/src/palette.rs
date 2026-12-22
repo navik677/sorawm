@@ -1,10 +1,11 @@
-//! Turns a picture into a dark colour scheme. Works in OKLCH, where equal
+//! Turns a picture into a dark or a light colour scheme. Works in OKLCH, where equal
 //! lightness looks equally bright for every hue, so contrast does not depend on
 //! the picture.
 
 use std::f32::consts::TAU;
 
 use image::RgbImage;
+use sora_config::Scheme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -13,6 +14,16 @@ impl Rgb {
     /// `rrggbb`
     pub fn hex(self) -> String {
         format!("{:02x}{:02x}{:02x}", self.0, self.1, self.2)
+    }
+
+    /// Reads `#rrggbb`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let hex = text.strip_prefix('#')?;
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let part = |at| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+        Some(Self(part(0)?, part(2)?, part(4)?))
     }
 }
 
@@ -45,20 +56,22 @@ const HUE_BINS: usize = 36;
 const GREY: f32 = 0.025;
 
 impl Palette {
-    pub fn from_picture(picture: &RgbImage) -> Self {
+    pub fn from_picture(picture: &RgbImage, scheme: Scheme) -> Self {
         let (hue, chroma) = dominant(picture);
+        let light = scheme == Scheme::Light;
+        let by = |dark: f32, bright: f32| if light { bright } else { dark };
         let tone = |l: f32, c: f32| to_rgb(Lch { l, c, h: hue });
         // A grey picture gives a grey theme, not one tinted by noise.
         let tint = |c: f32| c.min(chroma);
         let accent = chroma.clamp(0.0, 0.15);
-        let foreground = tone(0.88, tint(0.02));
-        let background = tone(0.15, tint(0.015));
+        let foreground = tone(by(0.88, 0.27), tint(by(0.02, 0.03)));
+        let background = tone(by(0.15, 0.965), tint(by(0.015, 0.01)));
 
         let mut ansi = [background; 16];
-        ansi[0] = tone(0.22, tint(0.02));
-        ansi[8] = tone(0.55, tint(0.03));
-        ansi[7] = tone(0.80, tint(0.02));
-        ansi[15] = tone(0.94, tint(0.015));
+        ansi[0] = tone(by(0.22, 0.88), tint(0.02));
+        ansi[8] = tone(by(0.55, 0.60), tint(0.03));
+        ansi[7] = tone(by(0.80, 0.40), tint(0.02));
+        ansi[15] = tone(by(0.94, 0.22), tint(by(0.015, 0.03)));
         // Colours keep their meaning (red stays red) but lean towards the
         // picture and are as vivid as it is.
         let vivid = 0.06 + accent * 0.45;
@@ -71,12 +84,12 @@ impl Palette {
             };
             let h = ansi_hue + lean;
             ansi[index + 1] = to_rgb(Lch {
-                l: 0.68,
+                l: by(0.68, 0.49),
                 c: vivid,
                 h,
             });
             ansi[index + 9] = to_rgb(Lch {
-                l: 0.78,
+                l: by(0.78, 0.42),
                 c: vivid,
                 h,
             });
@@ -84,19 +97,42 @@ impl Palette {
 
         Self {
             background,
-            surface: tone(0.24, tint(0.025)),
-            outline: tone(0.40, tint(0.04)),
-            muted: tone(0.66, tint(0.03)),
+            surface: tone(by(0.24, 0.90), tint(by(0.025, 0.02))),
+            outline: tone(by(0.40, 0.77), tint(by(0.04, 0.03))),
+            muted: tone(by(0.66, 0.50), tint(0.03)),
             foreground,
-            accent: tone(0.76, accent),
-            accent_dim: tone(0.60, accent * 0.8),
+            accent: tone(by(0.76, 0.49), accent),
+            accent_dim: tone(by(0.60, 0.62), accent * 0.8),
             alert: to_rgb(Lch {
-                l: 0.68,
+                l: by(0.68, 0.50),
                 c: 0.16,
                 h: 0.07,
             }),
             ansi,
         }
+    }
+
+    /// Changes one colour, by the name it has in `colors.json` or in kitty.
+    pub fn set(&mut self, name: &str, colour: Rgb) -> bool {
+        let place = match name {
+            "background" => &mut self.background,
+            "surface" => &mut self.surface,
+            "outline" => &mut self.outline,
+            "muted" => &mut self.muted,
+            "foreground" => &mut self.foreground,
+            "accent" => &mut self.accent,
+            "accent_dim" => &mut self.accent_dim,
+            "alert" => &mut self.alert,
+            _ => {
+                let index = name.strip_prefix("color").and_then(|n| n.parse().ok());
+                match index.and_then(|index: usize| self.ansi.get_mut(index)) {
+                    Some(place) => place,
+                    None => return false,
+                }
+            }
+        };
+        *place = colour;
+        true
     }
 }
 
@@ -201,7 +237,11 @@ mod tests {
     use image::Rgb as Pixel;
 
     fn plain(r: u8, g: u8, b: u8) -> Palette {
-        Palette::from_picture(&RgbImage::from_pixel(32, 32, Pixel([r, g, b])))
+        with(r, g, b, Scheme::Dark)
+    }
+
+    fn with(r: u8, g: u8, b: u8, scheme: Scheme) -> Palette {
+        Palette::from_picture(&RgbImage::from_pixel(32, 32, Pixel([r, g, b])), scheme)
     }
 
     /// WCAG contrast ratio.
@@ -241,15 +281,33 @@ mod tests {
         for r in [0, 128, 255] {
             for g in [0, 128, 255] {
                 for b in [0, 128, 255] {
-                    let p = plain(r, g, b);
-                    assert!(contrast(p.foreground, p.background) >= 10.0);
-                    for colour in [p.accent, p.muted, p.alert].iter().chain(&p.ansi[1..8]) {
-                        assert!(contrast(*colour, p.background) >= 4.5, "{r} {g} {b}: {p:?}");
+                    for scheme in [Scheme::Dark, Scheme::Light] {
+                        let p = with(r, g, b, scheme);
+                        assert!(contrast(p.foreground, p.background) >= 10.0);
+                        for colour in [p.accent, p.muted, p.alert].iter().chain(&p.ansi[1..8]) {
+                            assert!(contrast(*colour, p.background) >= 4.5, "{r} {g} {b}: {p:?}");
+                        }
+                        assert!(contrast(p.ansi[8], p.background) >= 3.0);
+                        assert!((p.background.1 > 200) == (scheme == Scheme::Light));
                     }
-                    assert!(contrast(p.ansi[8], p.background) >= 3.0);
                 }
             }
         }
+    }
+
+    #[test]
+    fn single_colours_can_be_fixed() {
+        let mut p = plain(170, 40, 40);
+        let colour = Rgb::parse("#0a1B2c").unwrap();
+        assert_eq!(colour, Rgb(10, 27, 44));
+        assert!(
+            ["#12345", "123456", "#12345é", "#+12345"]
+                .iter()
+                .all(|t| Rgb::parse(t).is_none())
+        );
+        assert!(p.set("accent_dim", colour) && p.set("color15", colour));
+        assert_eq!((p.accent_dim, p.ansi[15]), (colour, colour));
+        assert!(!p.set("color16", colour) && !p.set("nothing", colour));
     }
 
     #[test]
@@ -269,7 +327,7 @@ mod tests {
                 [60, 120, 90]
             })
         });
-        let accent = Palette::from_picture(&picture).accent;
+        let accent = Palette::from_picture(&picture, Scheme::Dark).accent;
         assert!(accent.1 > accent.0, "green, not orange: {accent:?}");
     }
 
@@ -279,7 +337,7 @@ mod tests {
             let accent = plain(value, value, value).accent;
             assert!(accent.0.abs_diff(accent.1) <= 2 && accent.1.abs_diff(accent.2) <= 2);
         }
-        Palette::from_picture(&RgbImage::new(0, 0));
+        Palette::from_picture(&RgbImage::new(0, 0), Scheme::Light);
     }
 
     #[test]

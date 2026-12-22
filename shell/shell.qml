@@ -19,6 +19,10 @@ ShellRoot {
     IpcHandler {
         target: "shell"
         function toggle(panel: string): string {
+            if (panel === "theme") {
+                Config.toggleTheme();
+                return "ok";
+            }
             return Panels.toggle(panel) ? "ok" : "error: no such panel";
         }
         function close(): string { Panels.close(); return "ok"; }

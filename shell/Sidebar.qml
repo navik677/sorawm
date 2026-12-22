@@ -115,6 +115,24 @@ Drawer {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Label { Layout.preferredWidth: 46; text: "THEME"; color: Theme.accent }
+            Repeater {
+                model: ["light", "dark", "auto"]
+                Box {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    implicitHeight: 26
+                    text: modelData.toUpperCase()
+                    on: Sora.themeMode === modelData
+                    onClicked: Config.set("appearance.theme_mode", modelData)
+                }
+            }
+        }
+
         Fold {
             open: sidebar.list === "wifi"
             Card {

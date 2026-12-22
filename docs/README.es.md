@@ -155,6 +155,7 @@ crates/
     test_support.rs     cliente Wayland headless para tests
   sora-cli/             cliente IPC delgado (`sora-cli workspaces`, …)
   sora-lock/            la pantalla de bloqueo, cliente ext-session-lock aparte
+  sora-config/          the config in its layers; `sora-config` writes overrides.toml
   sora-wallpaper/       cambia el fondo y deriva de él el tema de colores
   sora-wlcs/            arnés del gate de conformidad wlcs
   test-client/          sondas de protocolo: --lock, --toplevels, --inhibit
@@ -378,6 +379,43 @@ Archivos generados, reescritos en cada cambio:
 | `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` al principio de `fuzzel.ini`, sin sección `[colors]` propia |
 | `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` en `on_change` |
 | `~/.config/sora/theme/colors.json` | para barras y scripts |
+
+### Claro y oscuro
+
+```toml
+[appearance]
+theme_mode = "auto"        # light, dark, auto
+day_start = "08:00"
+night_start = "20:00"
+
+[wallpaper]
+light = "~/Pictures/day.jpg"
+dark = "~/Pictures/night.jpg"
+
+[palette.dark]
+accent = "#8ec07c"
+```
+
+Todas las líneas son opcionales. Sin `theme_mode` los colores son oscuros y siguen al
+fondo, y sora no toca otros programas. Con él, sora cambia a la vez los colores, el
+fondo y el ajuste de escritorio `color-scheme` (GTK y, mediante xdg-desktop-portal, Qt
+y los navegadores; los temas GTK 3 `NOMBRE` y `NOMBRE-dark` se intercambian). Ese
+ajuste se comparte con sus otras sesiones. Un fondo elegido mientras hay `light` o
+`dark` vale solo para esa mitad. `[palette.light]` y `[palette.dark]` fijan colores
+concretos: `background`, `surface`, `outline`, `muted`, `foreground`, `accent`,
+`accent_dim`, `alert` y de `color0` a `color15` para terminales.
+
+Se cambia con `sora-shell toggle theme`, en la barra lateral derecha o con
+`sora-config set appearance.theme_mode auto`.
+
+### Cambiar ajustes desde programas: overrides.toml
+
+`config.toml` es suyo: ningún programa lo escribe. `sora-config set CLAVE VALOR` y los
+botones de `sora-shell` escriben `~/.config/sora/overrides.toml`, con el mismo formato
+y prioridad sobre `config.toml`. Las tablas se combinan clave a clave, `[[monitor]]` por
+`name`, y un `[[bind]]` sustituye al que tiene las mismas teclas (`action = "none"` lo
+quita). Borre una línea o el archivo para volver atrás; la versión anterior queda en
+`overrides.toml.bak`.
 
 ### El shell: sora-shell
 
@@ -762,6 +800,8 @@ reenvía sus argumentos tal cual:
 | `sora-cli close` | `ok` | Cierra la ventana enfocada |
 | `sora-cli activewindow` | `title WxH` | Información de la ventana enfocada (`none` si no hay) |
 | `sora-cli lock` | `ok` / `error: ...` | Inicia o reinicia el bloqueador (nunca desbloquea) |
+| `sora-cli theme` | `theme mode=auto scheme=dark` | Modo del tema y cuál es ahora |
+| `sora-cli reload` | `ok` / `error: …` | Lee la configuración ahora e informa de errores |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Estado del bloqueo |
 | `sora-cli exit` | `ok` | Sale de sora |
 | `sora-cli version` | `sora X.Y.Z` | Versión |

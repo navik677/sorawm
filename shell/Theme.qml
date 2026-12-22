@@ -1,5 +1,5 @@
-// Colours of the wallpaper (written by sora-wallpaper) and the window frame and
-// `[shell]` settings from sora's config.toml. Changes to both show up at once.
+// Colours of the wallpaper (written by sora-wallpaper) and the settings from
+// sora's config.toml and overrides.toml. Changes to all of them show up at once.
 pragma Singleton
 import Quickshell
 import Quickshell.Io
@@ -17,7 +17,8 @@ Singleton {
     property color accentDim: "#d79921"
     property color alert: "#fb4934"
     /// "It runs": green whatever the wallpaper is.
-    readonly property color good: "#7fc98a"
+    readonly property color good: light ? "#2c7a42" : "#7fc98a"
+    readonly property bool light: Qt.color(background).hslLightness > 0.5
 
     component Fade: ColorAnimation { duration: 250 }
     Behavior on background { Fade {} }
@@ -44,7 +45,9 @@ Singleton {
     readonly property string city: settings["shell.city"] ?? ""
 
     /// "section.key" -> text. Only plain `key = value` lines are needed here.
-    property var settings: ({})
+    readonly property var settings: Object.assign({}, base, overrides)
+    property var base: ({})
+    property var overrides: ({})
     function number(section, key, fallback) {
         const value = Number(settings[section + "." + key]);
         return Number.isFinite(value) ? value : fallback;
@@ -58,7 +61,7 @@ Singleton {
             const entry = line.match(/^\s*([\w-]+)\s*=\s*(?:"([^"]*)"|([^#\s]+))/);
             if (entry) found[section + "." + entry[1]] = entry[2] ?? entry[3];
         }
-        settings = found;
+        return found;
     }
 
     readonly property string directory: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/sora"
@@ -68,8 +71,19 @@ Singleton {
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
-        onLoaded: theme.parse(text())
+        onLoaded: theme.base = theme.parse(text())
     }
+    FileView {
+        id: upper
+        path: theme.directory + "/overrides.toml"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: theme.overrides = theme.parse(text())
+        onLoadFailed: { theme.overrides = {}; again.start(); }
+    }
+    // A file that does not exist yet is not watched.
+    Timer { id: again; interval: 2000; onTriggered: upper.reload() }
     FileView {
         id: colours
         path: theme.directory + "/theme/colors.json"

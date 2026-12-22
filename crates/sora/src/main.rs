@@ -340,6 +340,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         prev: start,
         render_debug: std::env::var_os("SORA_RENDER_DEBUG").is_some(),
         consumed_keys: std::collections::HashSet::new(),
+        themed: None,
         animating: false,
     };
 

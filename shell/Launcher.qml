@@ -23,6 +23,7 @@ Drawer {
     readonly property var commands: [
         { text: "wallpaper", detail: "Choose a wallpaper", run: ["sora-wallpaper", "pick"] },
         { text: "random", detail: "Random wallpaper", run: ["sora-wallpaper", "random"] },
+        { text: "theme", detail: "Light or dark", act: () => Config.toggleTheme() },
         { text: "layout", detail: "Next tiling layout", run: [Sora.cli, "layout", "next"] },
         { text: "quiet", detail: "Do not disturb on/off", act: () => Notifications.silent = !Notifications.silent },
         { text: "record", detail: "Start or stop recording the screen", act: () => Recorder.toggle() },

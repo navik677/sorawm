@@ -1047,6 +1047,18 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   joining Wi-Fi, pairing Bluetooth, volume sliders, tray, recording, weather
   answers, the session actions, DRM.
 
+## Themes, presets, settings (2026-12-22)
+
+Four steps asked for by the owner; `config.toml` must never be written.
+
+1. **Layers and light/dark** (done): crate `sora-config`. `overrides.toml` is merged
+   over `config.toml` in sora, sora-lock, sora-wallpaper and `Theme.qml`; writers hold a
+   lock on the directory. sora works out light/dark (`App::follow_theme_mode`) and starts
+   `sora-wallpaper restore`, which writes the colours first and draws afterwards, and
+   does nothing for what is already on the screen. `gsettings` is only touched when
+   `theme_mode` is set: dconf is shared with the owner's other sessions.
+   The stand uses `GSETTINGS_BACKEND=keyfile`.
+
 ## File map
 
 - `shell/` — `sora-shell`: `shell.qml` (entry, IPC), one file per part

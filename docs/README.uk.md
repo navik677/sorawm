@@ -149,6 +149,7 @@ crates/
     test_support.rs     headless-клієнт Wayland для тестів
   sora-cli/             тонкий IPC-клієнт (`sora-cli workspaces`, …)
   sora-lock/            екран блокування, окремий клієнт ext-session-lock
+  sora-config/          the config in its layers; `sora-config` writes overrides.toml
   sora-wallpaper/       зміна шпалер, кольорова тема з картинки
   sora-wlcs/            обв'язка гейта конформансу wlcs
   test-client/          протокольні зонди: --lock, --toplevels, --inhibit
@@ -365,6 +366,43 @@ on_change = "dunstctl reload"          # необов'язково; $WALLPAPER �
 | `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` на початку `fuzzel.ini`, без власної секції `[colors]` |
 | `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` в `on_change` |
 | `~/.config/sora/theme/colors.json` | для барів і скриптів |
+
+### Світла й темна тема
+
+```toml
+[appearance]
+theme_mode = "auto"        # light, dark, auto
+day_start = "08:00"
+night_start = "20:00"
+
+[wallpaper]
+light = "~/Pictures/day.jpg"
+dark = "~/Pictures/night.jpg"
+
+[palette.dark]
+accent = "#8ec07c"
+```
+
+Усі рядки необов'язкові. Без `theme_mode` кольори темні й беруться зі шпалер, а інші
+програми sora не чіпає. З ним sora разом змінює кольори, шпалери та системне
+налаштування `color-scheme` (GTK, а через xdg-desktop-portal — Qt і браузери; теми
+GTK 3 з назвами `НАЗВА` і `НАЗВА-dark` міняються місцями). Це налаштування спільне з
+іншими вашими сесіями. Шпалери, вибрані вручну, коли задано `light` або `dark`,
+діють лише для цієї половини. `[palette.light]` і `[palette.dark]` фіксують окремі
+кольори: `background`, `surface`, `outline`, `muted`, `foreground`, `accent`,
+`accent_dim`, `alert` і `color0`–`color15` для терміналів.
+
+Перемикання: `sora-shell toggle theme`, правий сайдбар або
+`sora-config set appearance.theme_mode auto`.
+
+### Зміна налаштувань програмами: overrides.toml
+
+`config.toml` — ваш: жодна програма його не пише. `sora-config set КЛЮЧ ЗНАЧЕННЯ` і
+кнопки `sora-shell` пишуть у `~/.config/sora/overrides.toml`: формат той самий, і він
+має перевагу над `config.toml`. Таблиці зливаються за ключами, `[[monitor]]` — за
+`name`, а `[[bind]]` замінює бінд із тими самими клавішами (`action = "none"` його
+прибирає). Щоб повернутися, видаліть рядок або файл; попередня версія лишається в
+`overrides.toml.bak`.
 
 ### Оболонка sora-shell
 
@@ -742,6 +780,8 @@ focus_follows_mouse = true # наведення на вікно дає йому 
 | `sora-cli close` | `ok` | Закрити фокусне вікно |
 | `sora-cli activewindow` | `title WxH` | Інфо про фокусне вікно (`none`, якщо немає) |
 | `sora-cli lock` | `ok` / `error: ...` | Запустити або перезапустити локер (ніколи не розблоковує) |
+| `sora-cli theme` | `theme mode=auto scheme=dark` | Режим теми і яка вона зараз |
+| `sora-cli reload` | `ok` / `error: …` | Перечитати налаштування і показати помилку |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Стан блокування |
 | `sora-cli exit` | `ok` | Вийти з sora |
 | `sora-cli version` | `sora X.Y.Z` | Версія |

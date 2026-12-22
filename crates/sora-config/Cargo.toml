@@ -1,0 +1,11 @@
+[package]
+name = "sora-config"
+description = "Reads sora's configuration in its layers, and changes the upper one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+toml_edit = "0.25.22"

@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+sora-config = { path = "../sora-config" }
 smithay-client-toolkit = "0.19"
 wayland-client = "0.31"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }

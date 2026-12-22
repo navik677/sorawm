@@ -142,6 +142,7 @@ crates/
     test_support.rs     テスト用 headless Wayland クライアント
   sora-cli/             薄い IPC クライアント（`sora-cli workspaces` 等）
   sora-lock/            ロック画面（独立した ext-session-lock クライアント）
+  sora-config/          the config in its layers; `sora-config` writes overrides.toml
   sora-wallpaper/       壁紙の切替と、画像からの配色テーマ生成
   sora-wlcs/            wlcs 互換性ゲートのハーネス
   test-client/          プロトコルプローブ: --lock, --toplevels, --inhibit
@@ -364,6 +365,41 @@ on_change = "dunstctl reload"          # 任意。$WALLPAPER は画像
 | `~/.config/sora/theme/fuzzel.ini` | `fuzzel.ini` の先頭に `include=~/.config/sora/theme/fuzzel.ini`（独自の `[colors]` は不可） |
 | `~/.config/sora/theme/dunstrc` | `on_change` で `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` |
 | `~/.config/sora/theme/colors.json` | バーやスクリプト用 |
+
+### ライトとダーク
+
+```toml
+[appearance]
+theme_mode = "auto"        # light, dark, auto
+day_start = "08:00"
+night_start = "20:00"
+
+[wallpaper]
+light = "~/Pictures/day.jpg"
+dark = "~/Pictures/night.jpg"
+
+[palette.dark]
+accent = "#8ec07c"
+```
+
+どの行も省略できます。`theme_mode` がなければ配色はダークで壁紙に従い、他のプログラムには
+触れません。設定すると、配色、壁紙、デスクトップ設定 `color-scheme` が一緒に切り替わります
+（GTK、および xdg-desktop-portal 経由で Qt とブラウザー。GTK 3 のテーマは `名前` と
+`名前-dark` を入れ替えます）。この設定は他のデスクトップセッションと共有されます。
+`light` や `dark` があるときに選んだ壁紙は、その側だけに使われます。
+`[palette.light]` と `[palette.dark]` は個々の色を固定します: `background`、`surface`、
+`outline`、`muted`、`foreground`、`accent`、`accent_dim`、`alert`、端末用の `color0`〜`color15`。
+
+切り替えは `sora-shell toggle theme`、右サイドバー、または
+`sora-config set appearance.theme_mode auto` で行います。
+
+### プログラムからの設定変更: overrides.toml
+
+`config.toml` を書き換えるプログラムはありません。`sora-config set キー 値` と `sora-shell` の
+ボタンは `~/.config/sora/overrides.toml` に書き込みます。形式は同じで、`config.toml` より
+優先されます。テーブルはキーごとに、`[[monitor]]` は `name` ごとに統合され、`[[bind]]` は同じ
+キーの割り当てを置き換えます（`action = "none"` で削除）。元に戻すには行かファイルを
+削除します。直前の版は `overrides.toml.bak` に残ります。
 
 ### シェル: sora-shell
 
@@ -738,6 +774,8 @@ focus_follows_mouse = true # ポインタを重ねるとフォーカス（既定
 | `sora-cli close` | `ok` | フォーカス中ウィンドウを閉じる |
 | `sora-cli activewindow` | `title WxH` | フォーカス中ウィンドウ情報（なければ `none`） |
 | `sora-cli lock` | `ok` / `error: ...` | ロッカーを起動／再起動（解除はしない） |
+| `sora-cli theme` | `theme mode=auto scheme=dark` | テーマのモードと現在の状態 |
+| `sora-cli reload` | `ok` / `error: …` | 設定を読み直し、誤りを報告 |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | ロック状態 |
 | `sora-cli exit` | `ok` | sora を終了 |
 | `sora-cli version` | `sora X.Y.Z` | バージョン |

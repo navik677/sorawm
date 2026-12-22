@@ -73,6 +73,7 @@ crates/
     anim.rs               runs the animations (springs, motions, last pictures)
     test_support.rs       headless Wayland client harness for tests
   sora-cli/             thin IPC client
+  sora-config/          layers config.toml < overrides.toml, theme mode, bind table; the CLI writes overrides
   sora-lock/            lock screen: separate ext-session-lock client, PAM (FFI in auth.rs)
   sora-wallpaper/       sets the wallpaper, writes the colour theme derived from it
   sora-wlcs/            conformance gate harness (out-of-process cdylib)
@@ -118,6 +119,9 @@ windows, layer surfaces, focus borders, then the lock screen on top.
   broke foreign-toplevel conformance tests — history in HANDOFF).
 - **A locked session stays locked**: only the client holding the lock may
   unlock it. A dead locker, IPC or a keybind may at most start a new locker.
+- **`config.toml` is the user's**: no program writes it. What programs change goes
+  to `overrides.toml` through `sora_config::Overrides`; everything that reads the
+  config goes through `sora_config::read` (`Theme.qml` layers the two itself).
 - **IPC is line-oriented**: one request per connection, one response
   line. Keep `sora-cli` a thin pass-through; no logic in the client.
 

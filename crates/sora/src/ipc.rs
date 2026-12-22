@@ -38,10 +38,30 @@ fn write_stream(stream: &SharedStream, bytes: &[u8]) -> io::Result<()> {
 /// A long-lived `subscribe` connection receiving state-change events.
 struct Subscriber {
     stream: SharedStream,
-    last_workspace: String,
-    last_tags: String,
-    last_active: String,
-    last_keyboard: String,
+    last: [String; EVENTS],
+}
+
+const EVENTS: usize = 5;
+
+/// One line for each thing that subscribers are told about.
+fn event_lines(state: &Sora) -> [String; EVENTS] {
+    [
+        workspace_line(state),
+        tags_line(state),
+        active_window_line(state),
+        state.keyboard_line.clone(),
+        theme_line(state),
+    ]
+}
+
+/// `[appearance] theme_mode` and what it means now.
+fn theme_line(state: &Sora) -> String {
+    let mode = state.config.theme_mode;
+    format!(
+        "theme mode={} scheme={}",
+        mode.map_or("none", |mode| mode.name()),
+        mode.map_or("dark", |mode| mode.now().name())
+    )
 }
 
 fn workspace_line(state: &Sora) -> String {
@@ -226,23 +246,27 @@ impl IpcConn {
         }
         if request == "subscribe" {
             tracing::debug!("ipc subscribe");
-            let ws = workspace_line(&app.state);
-            let tg = tags_line(&app.state);
-            let aw = active_window_line(&app.state);
             app.state.update_keyboard_line();
-            let kb = app.state.keyboard_line.clone();
-            let init = format!("{ws}\n{tg}\n{aw}\n{kb}\n");
+            let lines = event_lines(&app.state);
+            let init = lines.join("\n") + "\n";
             if write_stream(&self.stream, init.as_bytes()).is_err() {
                 return PostAction::Remove;
             }
             if let Some(ipc) = &app.ipc {
-                ipc.add_subscriber(self.stream.clone(), ws, tg, aw, kb);
+                ipc.add_subscriber(self.stream.clone(), lines);
             }
             self.subscribed.set(true);
             return PostAction::Continue;
         }
         tracing::debug!(%request, "ipc request");
-        let response = process(&mut app.state, &request);
+        let response = if request == "reload" {
+            match app.reload_config() {
+                Ok(()) => "ok".to_string(),
+                Err(err) => format!("error: {}", err.replace(char::is_control, " ")),
+            }
+        } else {
+            process(&mut app.state, &request)
+        };
         let _ = write_stream(&self.stream, format!("{response}\n").as_bytes());
         let _ = self.stream.0.shutdown(std::net::Shutdown::Write);
         PostAction::Remove
@@ -250,21 +274,10 @@ impl IpcConn {
 }
 
 impl IpcServer {
-    fn add_subscriber(
-        &self,
-        stream: SharedStream,
-        ws: String,
-        tags: String,
-        aw: String,
-        keyboard: String,
-    ) {
-        self.subscribers.borrow_mut().push(Subscriber {
-            stream,
-            last_workspace: ws,
-            last_tags: tags,
-            last_active: aw,
-            last_keyboard: keyboard,
-        });
+    fn add_subscriber(&self, stream: SharedStream, last: [String; EVENTS]) {
+        self.subscribers
+            .borrow_mut()
+            .push(Subscriber { stream, last });
     }
 
     fn remove_subscriber(&self, stream: &SharedStream) {
@@ -273,36 +286,21 @@ impl IpcServer {
             .retain(|sub| !Rc::ptr_eq(&sub.stream.0, &stream.0));
     }
 
-    /// Pushes changed workspace/active-window lines to all subscribers.
+    /// Pushes changed lines to all subscribers.
     pub fn broadcast(&self, state: &Sora) {
         let mut subscribers = self.subscribers.borrow_mut();
         if subscribers.is_empty() {
             return;
         }
-        let ws = workspace_line(state);
-        let tg = tags_line(state);
-        let aw = active_window_line(state);
+        let lines = event_lines(state);
         subscribers.retain_mut(|subscriber| {
             let mut out = String::new();
-            if subscriber.last_workspace != ws {
-                out.push_str(&ws);
-                out.push('\n');
-                subscriber.last_workspace = ws.clone();
-            }
-            if subscriber.last_tags != tg {
-                out.push_str(&tg);
-                out.push('\n');
-                subscriber.last_tags = tg.clone();
-            }
-            if subscriber.last_active != aw {
-                out.push_str(&aw);
-                out.push('\n');
-                subscriber.last_active = aw.clone();
-            }
-            if subscriber.last_keyboard != state.keyboard_line {
-                out.push_str(&state.keyboard_line);
-                out.push('\n');
-                subscriber.last_keyboard = state.keyboard_line.clone();
+            for (last, line) in subscriber.last.iter_mut().zip(&lines) {
+                if last != line {
+                    out.push_str(line);
+                    out.push('\n');
+                    last.clone_from(line);
+                }
             }
             if out.is_empty() || write_stream(&subscriber.stream, out.as_bytes()).is_ok() {
                 return true;
@@ -355,6 +353,7 @@ fn process(state: &mut Sora, request: &str) -> String {
             },
         },
         "tags" => tags_line(state),
+        "theme" => theme_line(state),
         "keyboard" => match parts.next() {
             None => {
                 state.update_keyboard_line();
@@ -521,10 +520,7 @@ mod tests {
         let ipc = IpcServer {
             subscribers: RefCell::new(vec![Subscriber {
                 stream: SharedStream(Rc::new(server_end)),
-                last_workspace: workspace_line(state),
-                last_tags: tags_line(state),
-                last_active: active_window_line(state),
-                last_keyboard: state.keyboard_line.clone(),
+                last: event_lines(state),
             }]),
         };
         // No change -> no event written.

@@ -84,8 +84,14 @@ impl Settings {
             .map(|base| base.join("sora/config.toml"));
         let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
         let theme = path.as_ref().map(|path| path.with_file_name("theme.toml"));
-        let text = path.map(read).unwrap_or_default();
-        let mut settings = Self::parse(&text, home.as_deref());
+        let mut settings = match path.as_deref().map(sora_config::read) {
+            Some(Ok(layers)) => Self::from(&layers.merged, home.as_deref()),
+            Some(Err(err)) => {
+                eprintln!("sora-lock: config ignored: {err}");
+                Self::default()
+            }
+            None => Self::default(),
+        };
         settings.apply_theme(&theme.map(read).unwrap_or_default());
         settings
     }
@@ -116,15 +122,8 @@ impl Settings {
         }
     }
 
-    pub fn parse(text: &str, home: Option<&Path>) -> Self {
+    fn from(doc: &toml_edit::DocumentMut, home: Option<&Path>) -> Self {
         let mut settings = Self::default();
-        let doc = match text.parse::<toml_edit::DocumentMut>() {
-            Ok(doc) => doc,
-            Err(err) => {
-                eprintln!("sora-lock: config ignored: {err}");
-                return settings;
-            }
-        };
         if let Some(layout) = doc
             .get("input")
             .and_then(|input| input.get("keyboard"))
@@ -209,6 +208,12 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Settings {
+        fn parse(text: &str, home: Option<&Path>) -> Self {
+            Self::from(&text.parse().unwrap_or_default(), home)
+        }
+    }
 
     fn parse(text: &str) -> Settings {
         Settings::parse(text, Some(Path::new("/home/me")))

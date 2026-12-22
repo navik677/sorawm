@@ -15,6 +15,8 @@ use smithay::{
     utils::{Physical, Size},
 };
 
+use sora_config::Scheme;
+
 use crate::{config, input, ipc, render::render_frame, state::Sora};
 
 /// Presentation backend selected at startup.
@@ -83,6 +85,8 @@ pub struct App {
     pub prev: Instant,
     pub render_debug: bool,
     pub consumed_keys: HashSet<u32>,
+    /// What the colours were last made for: the scheme and `Config::look`.
+    pub themed: Option<(Option<Scheme>, String)>,
     pub animating: bool,
 }
 
@@ -143,14 +147,15 @@ impl App {
 
         if self.config_dirty {
             self.config_dirty = false;
-            self.reload_config();
+            let _ = self.reload_config();
         } else if self.watch_fallback {
             let mtime = config::mtime_of(&self.config_path);
             if mtime != self.config_mtime {
                 self.config_mtime = mtime;
-                self.reload_config();
+                let _ = self.reload_config();
             }
         }
+        self.follow_theme_mode();
 
         self.follow_parent_refresh();
         self.state.step_animations(dt);
@@ -209,14 +214,37 @@ impl App {
         }
     }
 
-    fn reload_config(&mut self) {
+    /// Has the colours and the wallpaper made anew when day turns into night, or
+    /// when a setting they depend on has changed.
+    fn follow_theme_mode(&mut self) {
+        let config = &self.state.config;
+        let scheme = config.theme_mode.map(|mode| mode.now());
+        if let Some((old, look)) = &self.themed
+            && (*old, look) == (scheme, &config.look)
+        {
+            return;
+        }
+        let first = self.themed.is_none();
+        self.themed = Some((scheme, config.look.clone()));
+        // Without a mode the autostart alone decides whether there is a wallpaper.
+        if !first || scheme.is_some() {
+            crate::input::spawn_command(
+                "exec sora-wallpaper restore",
+                &self.state.wayland_display,
+                self.state.x_display,
+            );
+        }
+    }
+
+    /// Fails when the file cannot be used; the old settings stay.
+    pub fn reload_config(&mut self) -> Result<(), String> {
         // A typo or a half-written save must not reset the running session to
         // the defaults (that would also merge workspaces above the default).
         let new_config = match config::load(&self.config_path) {
             Ok(config) => config,
             Err(err) if self.config_path.exists() => {
                 tracing::warn!(error = %err, "config: reload failed, keeping current settings");
-                return;
+                return Err(err);
             }
             Err(_) => config::default_config(),
         };
@@ -305,6 +333,7 @@ impl App {
         self.state.layout_dirty = true;
         self.state.full_damage = true;
         tracing::info!(gap, workspaces, "config reloaded");
+        Ok(())
     }
 }
 
