@@ -16,6 +16,8 @@ Singleton {
     property color accent: "#fabd2f"
     property color accentDim: "#d79921"
     property color alert: "#fb4934"
+    /// "It runs": green whatever the wallpaper is.
+    readonly property color good: "#7fc98a"
 
     component Fade: ColorAnimation { duration: 250 }
     Behavior on background { Fade {} }

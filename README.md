@@ -386,7 +386,15 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 [shell]
 edges = true      # open the sidebars at the screen edges
 city = ""         # weather; asks open-meteo.com only when a city is set
+ai_url = ""       # address that answers while your model server runs, e.g. .../health
+# openrouter_key_file = "~/.config/openrouter.key"   # shows the balance
 ```
+
+The AI card on the left shows whether the model server at `ai_url` runs (checked
+every 15 seconds, with a notification when that changes; `ai_name` overrides the
+model name), and today's tokens of Claude Code and opencode from their local logs,
+without cache reads. The Claude reset time is an estimate: the providers do not
+publish the limits of subscriptions. Needs `python3` and `curl`.
 
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,

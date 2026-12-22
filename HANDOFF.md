@@ -993,6 +993,10 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
 - `Theme.qml` reads `[appearance]` and `[shell]` from `config.toml` by lines.
 - Edge strips are on the Top layer, so fullscreen windows keep their edges.
 - It owns `org.freedesktop.Notifications`: dunst must not run beside it.
+- `Ai.qml` + `ai-usage` (Python, stdlib): local server state after two failed
+  checks, tokens from `~/.claude/projects` and opencode's database, read only.
+  The five-hour reset is estimated. Checked with a fake server; the OpenRouter
+  balance was not checked with a real key.
 - `emoji.txt` is generated from Python's `unicodedata`.
 - Test it with `dbus-run-session` in the headless cage and **without the system
   bus** (`DBUS_SYSTEM_BUS_ADDRESS` to nowhere, stubs for `systemctl` and

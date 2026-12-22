@@ -103,6 +103,12 @@ PanelWindow {
             text: "P" + (System.profile === "Performance" ? 3 : System.profile === "Balanced" ? 2 : 1)
             onClicked: System.nextProfile()
         }
+        Box {
+            visible: Ai.url !== ""
+            text: Ai.status === "up" ? "AI ●" : "AI ○"
+            tint: Ai.tint
+            onClicked: Panels.toggle("dashboard")
+        }
         Box { text: "CPU " + System.cpu + "%"; onClicked: Panels.toggle("dashboard") }
         Box { text: "MEM " + System.memoryUsed.toFixed(1) + "G"; onClicked: Panels.toggle("dashboard") }
         Box {

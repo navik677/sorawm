@@ -57,7 +57,8 @@ if [ "$uninstall" = 1 ]; then
         "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
         "$share/sora/quickshell/sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Theme.qml" \
         "$share/sora/quickshell/sora-wallpaper/shell.qml" "$share/sora/quickshell/sora-wallpaper/Theme.qml" \
-        "$share/sora/quickshell/sora-shell/"*.qml "$share/sora/quickshell/sora-shell/emoji.txt"
+        "$share/sora/quickshell/sora-shell/"*.qml "$share/sora/quickshell/sora-shell/emoji.txt" \
+        "$share/sora/quickshell/sora-shell/ai-usage"
     echo "sora removed. Your configuration in ~/.config/sora was kept."
     exit 0
 fi
@@ -97,7 +98,7 @@ for name in shell Theme; do
     put 644 "$repo/examples/quickshell-sora-wallpaper/$name.qml" "$share/sora/quickshell/sora-wallpaper/$name.qml"
 done
 put 755 "$repo/shell/sora-shell" "$bin/sora-shell"
-for file in "$repo"/shell/*.qml "$repo/shell/emoji.txt"; do
+for file in "$repo"/shell/*.qml "$repo/shell/emoji.txt" "$repo/shell/ai-usage"; do
     put 644 "$file" "$share/sora/quickshell/sora-shell/${file##*/}"
 done
 

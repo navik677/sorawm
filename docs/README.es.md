@@ -391,7 +391,15 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 [shell]
 edges = true      # abrir los paneles en los bordes de la pantalla
 city = ""         # tiempo; consulta open-meteo.com solo si hay una ciudad
+ai_url = ""       # dirección que responde mientras funciona el servidor de modelos, p. ej. .../health
+# openrouter_key_file = "~/.config/openrouter.key"   # muestra el saldo
 ```
+
+La tarjeta AI de la izquierda muestra si funciona el servidor de modelos de `ai_url`
+(cada 15 segundos, con aviso cuando cambia; `ai_name` sustituye el nombre) y los tokens
+de hoy de Claude Code y opencode según sus registros locales, sin lecturas de caché. La
+hora de reinicio de Claude es una estimación: los límites de las suscripciones no se
+publican. Requiere `python3` y `curl`.
 
 `sora-shell` también es el demonio de notificaciones: no inicies dunst ni mako a la vez.
 Para atajos: `sora-shell toggle PANEL` con `launcher`, `clipboard`, `emoji`,

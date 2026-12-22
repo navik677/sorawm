@@ -15,7 +15,7 @@ Drawer {
     readonly property var english: Qt.locale("en_US")
     /// Months away from the current one.
     property int offset: 0
-    onOpenChanged: if (open) offset = 0
+    onOpenChanged: if (open) { offset = 0; Ai.now = new Date(); Ai.refresh(); }
 
     readonly property MprisPlayer player: Mpris.players.values.find(player => player.isPlaying) ?? Mpris.players.values[0] ?? null
     function time(seconds) { return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0"); }
@@ -133,6 +133,37 @@ Drawer {
                 Meter { visible: System.disk >= 0; name: "DISK"; value: System.disk / 100; warn: System.disk > 90 }
                 Meter { visible: System.temperature >= 0; name: "TEMP"; value: System.temperature / 100; text: System.temperature + "°"; warn: System.temperature > 85 }
                 Meter { visible: System.charge >= 0; name: System.charging ? "CHR" : "BAT"; value: System.charge / 100; warn: System.charge <= 15 && !System.charging }
+            }
+
+            Card {
+                visible: Ai.url !== "" || !!Ai.claude || !!Ai.opencode || Ai.keyFile !== ""
+                title: "AI"
+                component Row: RowLayout {
+                    property alias name: left.text
+                    property alias text: right.text
+                    property alias tint: left.color
+                    Layout.fillWidth: true
+                    Label { id: left; color: Theme.accent; Layout.maximumWidth: 215 }
+                    Label { id: right; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
+                }
+                Row {
+                    visible: Ai.url !== ""
+                    name: (Ai.status === "up" ? "● " : "○ ") + Ai.name
+                    tint: Ai.tint
+                    text: Ai.status === "up" ? "online" : Ai.status === "down" ? "offline" : "…"
+                }
+                Row { visible: !!Ai.claude; name: "Claude"; text: Ai.claude ? Ai.short(Ai.claude.tokens) + " tok, " + Ai.claude.sessions + " ses" : "" }
+                Row { visible: Ai.reset > 0; name: "  reset"; tint: Theme.muted; text: visible ? Ai.untilReset() : "" }
+                Row {
+                    visible: !!Ai.opencode
+                    name: "opencode"
+                    text: Ai.opencode ? Ai.short(Ai.opencode.tokens) + " tok" + (Ai.opencode.cost > 0 ? ", $" + Ai.opencode.cost.toFixed(2) : "") : ""
+                }
+                Row {
+                    visible: Ai.keyFile !== ""
+                    name: "OpenRouter"
+                    text: Ai.openrouterError || (!Ai.openrouter ? "…" : (Ai.openrouter.left === null ? "no limit" : "$" + Ai.openrouter.left.toFixed(2) + " left") + ", $" + Ai.openrouter.today.toFixed(2) + " today")
+                }
             }
 
             Card {

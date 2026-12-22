@@ -8,7 +8,8 @@
   clipboard, emoji, commands), notifications, on-screen display, session menu and
   two hidden sidebars that open at the screen edges: calendar, media, load and
   weather on the left; Wi-Fi, Bluetooth, sliders and past notifications on the
-  right. Look and colours follow your windows and wallpaper. Needs Quickshell.
+  right. An AI card shows a local model server, today's tokens of Claude Code and
+  opencode, and the OpenRouter balance. Look and colours follow your windows and wallpaper. Needs Quickshell.
 - **Dragging tiles**: `drag_modifier` + left button lifts a tile and tiles it
   again where it is dropped; with the right button its nearest borders move
   (`spiral`). Clicks with the modifier held no longer reach a tiled window.

@@ -376,7 +376,14 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 [shell]
 edges = true      # 画面の端でサイドバーを開く
 city = ""         # 天気。都市を設定したときだけ open-meteo.com に問い合わせる
+ai_url = ""       # モデルサーバーの稼働中に応答するアドレス（例: .../health）
+# openrouter_key_file = "~/.config/openrouter.key"   # 残高を表示
 ```
+
+左の AI カードは、`ai_url` のモデルサーバーが動いているか（15 秒ごとに確認し、変化を通知。
+`ai_name` でモデル名を上書き）と、Claude Code と opencode の今日のトークン数をローカルの
+ログから表示します（キャッシュ読み取りは除く）。Claude のリセット時刻は推定です。
+サブスクリプションの上限は公開されていません。`python3` と `curl` が必要です。
 
 `sora-shell` は通知デーモンでもあるため、dunst や mako と同時に起動しないでください。
 キー割り当て用: `sora-shell toggle パネル`（`launcher`、`clipboard`、`emoji`、
