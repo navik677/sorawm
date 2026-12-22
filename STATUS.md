@@ -94,3 +94,15 @@ follow-ups were fixed on **2026-12-22** (see commits below).
   focus/workspace/utility logic and `ipc.rs` still lack direct unit tests.
 - [x] **Minor**: `serial` uses `wrapping_add(1)`; `SORA_RENDER_DEBUG` is
   resolved once per run. Commit `fe0e0a5`.
+
+## Follow-up fixes and features (2026-12-22)
+
+- [x] Pointer focus coordinates are surface-local for popups/subsurfaces;
+  layer hit-test order matches render order (`d3030b4`).
+- [x] Layer-shell keyboard interactivity (Exclusive/OnDemand focus, click
+  isolation above windows, restore focus on layer destroy) (`56b1ae1`).
+- [x] IPC `subscribe` event stream for workspace/active-window changes
+  (`0b4227d`).
+- [x] Popup grab tracking (outside-click/Escape dismissal) and
+  `reposition_request` handling (`afa59ea`). Full seat-grab semantics are
+  still simplified (no custom pointer/keyboard grab forwarding).

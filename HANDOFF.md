@@ -401,6 +401,27 @@ file map. The roadmap (milestones M0–M6) lives in
     struct, deduped surface lookup, `serial::wrapping_add`,
     `SORA_RENDER_DEBUG` hoisted, `zwlr_toplevel` unit tests (22 total).
 
+- Compositor follow-up (2026-12-22) — fixes and shell-facing features:
+  - `d3030b4` pointer focus now returns coordinates local to the hit
+    surface (popups/subsurfaces were receiving window-local coordinates);
+    layer hit-testing follows Overlay > Top > Bottom > Background and
+    reverse map order inside each layer.
+  - `56b1ae1` layer-shell keyboard interactivity: Exclusive layers grab
+    keyboard focus on commit, OnDemand/Exclusive layers take focus on
+    click (`focus_layer_at`), layer destruction restores window focus,
+    and clicks on layer surfaces no longer focus/drag a window underneath.
+  - `0b4227d` IPC `subscribe` command: long-lived event stream (initial
+    `workspace active=N count=M` + `activewindow <info>`, then a line on
+    each change) so shells can drop polling.
+  - `afa59ea` popup grabs/reposition: `xdg_popup.grab` chains are tracked
+    and dismissed by outside clicks (swallowed) or Escape; parent-popup
+    clicks dismiss only the child chain; `reposition_request` updates the
+    popup state/geometry and sends `repositioned`; `PopupManager::cleanup`
+    runs each loop. Full smithay seat-grab forwarding is still simplified.
+  - READMEs (EN/UK/JA/ES) updated: removed resolved caveats (demo bar
+    off-by-one, maximized overlap, layer keyboard, no event stream) and
+    documented `subscribe` plus the new popup behaviour.
+
 ## Next
 
 - Remaining audit debt (`STATUS.md`): migrate the idle loop from 2 ms
