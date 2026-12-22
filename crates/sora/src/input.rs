@@ -239,6 +239,13 @@ pub fn pointer_motion(
     time: u32,
 ) {
     state.mark_activity();
+    // The last pixel starts one before the size: a pointer pushed against the
+    // right or bottom edge must still be on the surface there.
+    let limit = |span: i32| (span - 1).max(0) as f64;
+    let logical = Point::from((
+        logical.x.clamp(0.0, limit(state.output_size.w)),
+        logical.y.clamp(0.0, limit(state.output_size.h)),
+    ));
     tracing::debug!(?logical, "pointer motion");
     state.pointer_pos = logical;
     state.full_damage = true;
@@ -275,10 +282,7 @@ pub fn pointer_motion_relative(
     accel: f64,
     time: u32,
 ) {
-    let next = Point::from((
-        (state.pointer_pos.x + delta.x * accel).clamp(0.0, state.output_size.w.max(1) as f64),
-        (state.pointer_pos.y + delta.y * accel).clamp(0.0, state.output_size.h.max(1) as f64),
-    ));
+    let next = state.pointer_pos + delta.upscale(accel);
     pointer_motion(state, pointer, next, time);
 }
 
@@ -786,6 +790,19 @@ mod tests {
                 key(&mut server, &mut consumed, code, false);
             }
             assert_eq!(server.state.held_mods, 0);
+        }
+    }
+
+    #[test]
+    fn pointer_pushed_into_a_corner_stays_on_the_bar_there() {
+        let mut server = TestServer::new();
+        server.layer_buffered(800, false);
+        let pointer = server.state.seat.get_pointer().unwrap();
+        for push in [5000.0, -5000.0] {
+            let delta = Point::from((push, push));
+            pointer_motion_relative(&mut server.state, &pointer, delta, 1.0, 1);
+            let pos = server.state.pointer_pos;
+            assert!(server.state.layer_surface_at(pos).is_some(), "{pos:?}");
         }
     }
 
