@@ -5,7 +5,7 @@ use smithay::{
     backend::input::TouchSlot,
     input::touch::{DownEvent, MotionEvent, UpEvent},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Clock, Logical, Monotonic, Point},
+    utils::{Clock, Logical, Monotonic, Point, Size},
     wayland::seat::WaylandFocus,
 };
 
@@ -18,22 +18,44 @@ impl Sora {
     /// The seat has a touch screen while one is plugged in; clients change
     /// their interface when they see one.
     pub fn touch_screens_changed(&mut self, added: bool) {
-        let before = self.touch_screens;
         self.touch_screens = if added {
-            before + 1
+            self.touch_screens + 1
         } else {
-            before.saturating_sub(1)
+            self.touch_screens.saturating_sub(1)
         };
-        match (before, self.touch_screens) {
-            (0, 1) => {
+        self.update_touch();
+    }
+
+    /// Follows the plugged in screens and `[input.touch] enabled`.
+    pub fn update_touch(&mut self) {
+        let wanted = self.touch_screens > 0 && self.config.input.touch.enabled;
+        match (self.seat.get_touch().is_some(), wanted) {
+            (false, true) => {
                 self.seat.add_touch();
             }
-            (1, 0) => {
+            (true, false) => {
                 self.touch_cancel();
                 self.seat.remove_touch();
             }
             _ => {}
         }
+    }
+
+    /// Where on the screen a finger is. `position` gives the place on a panel of
+    /// the size it gets, as the panel sees itself: it does not know when it was
+    /// turned.
+    pub fn touch_position(
+        &self,
+        position: impl Fn(Size<i32, Logical>) -> Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        let transform = self
+            .config
+            .input
+            .touch
+            .transform
+            .unwrap_or_else(|| self.output.current_transform());
+        let panel = transform.invert().transform_size(self.output_size);
+        transform.transform_point_in(position(panel), &panel.to_f64())
     }
 
     fn touch_focus(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
@@ -256,6 +278,38 @@ mod tests {
         assert!(server.state.seat.get_touch().is_none());
         server.pump_events();
         assert!(server.take_touch_events().contains(&TouchEvent::Cancel));
+    }
+
+    #[test]
+    fn a_turned_panel_still_hits_the_right_place() {
+        use smithay::utils::Transform;
+        let mut server = TestServer::new();
+        server.state.output_size = Size::from((1200, 800));
+        // A finger at a quarter of the panel's width and a tenth of its height.
+        let mut place = |transform| {
+            server.state.config.input.touch.transform = transform;
+            let place = server
+                .state
+                .touch_position(|size| Point::from((size.w as f64 * 0.25, size.h as f64 * 0.1)));
+            (place.x.round() as i32, place.y.round() as i32)
+        };
+        assert_eq!(place(None), (300, 80));
+        assert_eq!(place(Some(Transform::_180)), (900, 720));
+        assert_eq!(place(Some(Transform::_90)), (1080, 200));
+        assert_eq!(place(Some(Transform::_270)), (120, 600));
+        assert_eq!(place(Some(Transform::Flipped)), (900, 80));
+    }
+
+    #[test]
+    fn the_touch_screen_can_be_switched_off() {
+        let mut server = two_windows();
+        server.state.config.input.touch.enabled = false;
+        server.state.update_touch();
+        assert!(server.state.seat.get_touch().is_none());
+        assert_eq!(tap(&mut server, 40.0, 25.0), []);
+        server.state.config.input.touch.enabled = true;
+        server.state.update_touch();
+        assert!(server.state.seat.get_touch().is_some());
     }
 
     #[test]

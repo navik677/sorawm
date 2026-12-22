@@ -21,6 +21,7 @@
 
 use std::path::Path;
 
+use smithay::utils::Transform;
 use sora_config::ThemeMode;
 
 use crate::effects::AnimationsConfig;
@@ -298,11 +299,17 @@ pub struct InputConfig {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TouchConfig {
     pub enabled: bool,
+    /// How the touch panel is turned against the picture, for panels that do not
+    /// tell libinput. `None`: as the output is.
+    pub transform: Option<Transform>,
 }
 
 impl Default for TouchConfig {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            transform: None,
+        }
     }
 }
 
@@ -696,12 +703,16 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 config.input.touchpad.accel = accel;
             }
         }
-        if let Some(enabled) = input
-            .get("touch")
-            .and_then(|touch| touch.get("enabled"))
-            .and_then(|v| v.as_bool())
-        {
-            config.input.touch.enabled = enabled;
+        if let Some(touch) = input.get("touch") {
+            if let Some(enabled) = touch.get("enabled").and_then(|v| v.as_bool()) {
+                config.input.touch.enabled = enabled;
+            }
+            if let Some(name) = touch.get("transform").and_then(|v| v.as_str()) {
+                config.input.touch.transform = transform(name);
+                if config.input.touch.transform.is_none() {
+                    tracing::warn!(name, "config: unknown touch transform");
+                }
+            }
         }
         if let Some(mouse) = input.get("mouse").and_then(|m| m.as_table()) {
             if let Some(natural) = mouse.get("natural_scroll").and_then(|v| v.as_bool()) {
@@ -887,6 +898,21 @@ fn parse_bind(table: &toml_edit::Table) -> Option<Bind> {
     })
 }
 
+/// Names as in wl_output and wlr-randr.
+fn transform(name: &str) -> Option<Transform> {
+    Some(match name {
+        "normal" => Transform::Normal,
+        "90" => Transform::_90,
+        "180" => Transform::_180,
+        "270" => Transform::_270,
+        "flipped" => Transform::Flipped,
+        "flipped-90" => Transform::Flipped90,
+        "flipped-180" => Transform::Flipped180,
+        "flipped-270" => Transform::Flipped270,
+        _ => return None,
+    })
+}
+
 fn as_f64(value: &toml_edit::Item) -> Option<f64> {
     value
         .as_float()
@@ -1038,6 +1064,23 @@ mod tests {
                     && b.mods == [Modifier::Alt]
                     && matches!(&b.action, Action::Spawn(cmd) if cmd.contains("kitty")))
         );
+    }
+
+    #[test]
+    fn touch_settings_and_overrides_are_read() {
+        let dir = std::env::temp_dir().join(format!("sora-config-touch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[input.touch]\ntransform = \"270\"\n").unwrap();
+        let over = "[input.touch]\nenabled = false\n[[bind]]\nkeys = \"alt\"\nkey = \"q\"\naction = \"none\"";
+        std::fs::write(dir.join("overrides.toml"), over).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(config.input.touch.transform, Some(Transform::_270));
+        assert!(!config.input.touch.enabled);
+        // The shipped binds stay, without the one that was taken away.
+        assert_eq!(config.binds.len(), default_binds().len() - 1);
+        assert!(!config.binds.iter().any(|bind| bind.action == Action::Close));
     }
 
     #[test]

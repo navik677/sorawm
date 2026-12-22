@@ -19,8 +19,9 @@
   of day. `[palette.light]` and `[palette.dark]` fix colours. `sora-shell toggle theme`.
 - **overrides.toml** and `sora-config`: programs change settings there and never write
   `config.toml`. `sora-cli reload` reads the configuration at once and reports mistakes.
-- **Touch screens**: several fingers, taps focus windows and close menus, the lock
-  screen works, and hidden panels of `sora-shell` open with a tap on the edge.
+- **Touch screens**: several fingers, taps focus windows and close menus, and the lock
+  screen works. Swipes from the edges open the hidden panels of `sora-shell`, a tap
+  outside closes them. `[input.touch]` has `enabled` and `transform`.
 - **Videos as wallpaper**: `sora-wallpaper` and `[wallpaper] default` take mp4, webm,
   mkv, mov and gif. Decoded by the graphics card where the driver has the codec, paused
   behind fullscreen windows.

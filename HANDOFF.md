@@ -1058,6 +1058,10 @@ Four steps asked for by the owner; `config.toml` must never be written.
    does nothing for what is already on the screen. `gsettings` is only touched when
    `theme_mode` is set: dconf is shared with the owner's other sessions.
    The stand uses `GSETTINGS_BACKEND=keyfile`.
+2. **Touch** (done): `Sora::touch_position` maps through `[input.touch] transform` or the
+   transform of the output (always normal: output rotation is not implemented). Swipes
+   live in `Edge.qml`: the strip keeps the finger that came down on it. Checked with
+   touches injected through a throwaway IPC command, never on real hardware.
 
 ## File map
 

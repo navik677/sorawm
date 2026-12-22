@@ -393,6 +393,18 @@ accent = "#8ec07c"
 切り替えは `sora-shell toggle theme`、右サイドバー、または
 `sora-config set appearance.theme_mode auto` で行います。
 
+### タッチスクリーン
+
+```toml
+[input.touch]
+enabled = true
+transform = "normal"       # 90, 180, 270, flipped, flipped-90, ...
+```
+
+`transform` は、パネルが画面に対して回転していてタッチ位置がずれる場合だけ指定します
+（sora は画面自体を回転しません）。`sora-shell` では左右の端からのスワイプでその側の
+サイドバーが、上端中央 3 分の 1 から下へのスワイプで上パネルが開き、外側のタップで閉じます。
+
 ### プログラムからの設定変更: overrides.toml
 
 `config.toml` を書き換えるプログラムはありません。`sora-config set キー 値` と `sora-shell` の

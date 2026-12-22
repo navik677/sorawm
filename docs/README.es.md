@@ -408,6 +408,19 @@ concretos: `background`, `surface`, `outline`, `muted`, `foreground`, `accent`,
 Se cambia con `sora-shell toggle theme`, en la barra lateral derecha o con
 `sora-config set appearance.theme_mode auto`.
 
+### Pantallas táctiles
+
+```toml
+[input.touch]
+enabled = true
+transform = "normal"       # 90, 180, 270, flipped, flipped-90, ...
+```
+
+Omita `transform` salvo que los toques caigan en otro sitio porque el panel está girado
+respecto a la imagen (sora no gira la imagen). En `sora-shell`, deslizar desde el borde
+izquierdo o derecho abre esa barra lateral, deslizar hacia abajo desde el tercio central
+del borde superior abre el panel superior, y un toque fuera cierra lo que esté abierto.
+
 ### Cambiar ajustes desde programas: overrides.toml
 
 `config.toml` es suyo: ningún programa lo escribe. `sora-config set CLAVE VALOR` y los

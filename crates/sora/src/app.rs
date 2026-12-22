@@ -330,6 +330,7 @@ impl App {
             }
         }
 
+        self.state.update_touch();
         self.state.layout_dirty = true;
         self.state.full_damage = true;
         tracing::info!(gap, workspaces, "config reloaded");

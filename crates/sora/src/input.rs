@@ -705,14 +705,6 @@ fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::inpu
     }
 }
 
-/// The touch screen covers the output, as there is only one.
-fn touch_position(
-    state: &Sora,
-    event: &impl AbsolutePositionEvent<LibinputInputBackend>,
-) -> Point<f64, smithay::utils::Logical> {
-    event.position_transformed(state.output_size)
-}
-
 /// Handles one libinput event from the native DRM backend.
 pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBackend>) {
     match event {
@@ -792,11 +784,15 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
             );
         }
         InputEvent::TouchDown { event } => {
-            let pos = touch_position(&app.state, &event);
+            let pos = app
+                .state
+                .touch_position(|size| event.position_transformed(size));
             app.state.touch_down(event.slot(), pos, event.time_msec());
         }
         InputEvent::TouchMotion { event } => {
-            let pos = touch_position(&app.state, &event);
+            let pos = app
+                .state
+                .touch_position(|size| event.position_transformed(size));
             app.state.touch_motion(event.slot(), pos, event.time_msec());
         }
         InputEvent::TouchUp { event } => app.state.touch_up(event.slot(), event.time_msec()),

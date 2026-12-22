@@ -404,6 +404,19 @@ A wallpaper you pick while `light` or `dark` is set counts for that half only.
 Switch with `sora-shell toggle theme`, in the right sidebar, or with
 `sora-config set appearance.theme_mode auto`.
 
+### Touch screens
+
+```toml
+[input.touch]
+enabled = true
+transform = "normal"       # 90, 180, 270, flipped, flipped-90, ...
+```
+
+Leave `transform` out unless touches land in the wrong place because the panel is
+turned against the picture (sora does not turn the picture itself). In `sora-shell`
+a swipe from the left or right edge opens that sidebar, a swipe down from the middle
+third of the top edge opens the top panel, and a tap outside closes what is open.
+
 ### Changing settings from programs: overrides.toml
 
 `config.toml` is yours: no program writes it. `sora-config set KEY VALUE` and
