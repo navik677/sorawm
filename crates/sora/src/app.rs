@@ -17,8 +17,6 @@ use smithay::{
 
 use crate::{config, input, ipc, render::render_frame, state::Sora};
 
-pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
-
 /// Presentation backend selected at startup.
 pub enum RenderBackend {
     Winit(Box<WinitGraphicsBackend<GlesRenderer>>),
@@ -71,11 +69,33 @@ pub struct App {
 }
 
 impl App {
+    /// Time left until the next animation frame is due, at the output's
+    /// refresh rate.
+    pub fn next_frame_in(&self) -> Duration {
+        (self.prev + self.frame_interval()).saturating_duration_since(Instant::now())
+    }
+
+    fn frame_interval(&self) -> Duration {
+        let refresh = self
+            .state
+            .output
+            .current_mode()
+            .map_or(60_000, |mode| mode.refresh)
+            .clamp(24_000, 1_000_000);
+        Duration::from_secs_f64(1000.0 / refresh as f64)
+    }
+
     /// Runs one compositor tick after events were dispatched: handles pending
     /// housekeeping, config reloads, animations, layout and rendering.
     pub fn tick(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let now = Instant::now();
-        let dt = (now - self.prev).as_secs_f64().min(0.05);
+        // After an idle period the time since the last tick says nothing about
+        // the animation that starts now: it would skip its beginning.
+        let dt = if self.animating {
+            (now - self.prev).as_secs_f64().min(0.05)
+        } else {
+            self.frame_interval().as_secs_f64()
+        };
         self.prev = now;
 
         self.state.prune_dead();
@@ -111,31 +131,15 @@ impl App {
             }
         }
 
-        // Advance animations; keep rendering while any spring moves.
-        let mut animating = false;
-        for entry in self.state.windows.iter_mut() {
-            if entry.alpha.step(dt) {
-                entry.dirty = true;
-                self.state.full_damage = true;
-                animating = true;
-            }
-        }
-        if let Some(anim) = &mut self.state.ws_anim {
-            if anim.spring.step(dt) {
-                self.state.full_damage = true;
-                animating = true;
-            } else {
-                self.state.ws_anim = None;
-                self.state.full_damage = true;
-            }
-        }
-        self.animating = animating;
+        self.state.step_animations(dt);
 
         if self.state.evict_utility_windows() {
             self.state.layout_dirty = true;
         }
 
         self.state.update_workarea();
+        // The layout pass may have started new motions.
+        self.animating = self.state.animating();
 
         match &mut self.backend {
             RenderBackend::Winit(backend) => {

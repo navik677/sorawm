@@ -359,6 +359,11 @@ pub struct WindowEntry {
     pub id: WindowId,
     /// Map fade-in alpha spring (M4 effects).
     pub alpha: crate::anim::Spring,
+    /// Motion towards `rect`; read it through `motion()`.
+    pub motion: Option<crate::anim::RectMotion>,
+    /// What the window looked like in the last frame. Its surfaces are gone
+    /// by the time it closes.
+    pub snapshot: Option<crate::render::WindowSnapshot>,
     /// Current xdg toplevel title (tracked via `title_changed`).
     pub title: String,
     /// Current xdg toplevel app id (tracked via `app_id_changed`).
@@ -565,6 +570,8 @@ pub struct Sora {
     pub popup_grab: Option<PopupGrab<Self>>,
     /// Active Hyprland-style workspace-switch carousel, if any.
     pub ws_anim: Option<WsAnim>,
+    /// Closed windows that are still fading out.
+    pub closing: Vec<crate::anim::ClosingWindow>,
     /// Set when the whole frame must be repainted (startup, structural changes).
     pub full_damage: bool,
     /// Monotonic serial counter for input events.
@@ -624,14 +631,15 @@ impl Sora {
         let before = self.windows.len();
         let mut dead: Vec<ForeignToplevelHandle> = Vec::new();
         let mut dead_zwlr: Vec<crate::zwlr_toplevel::ZwlrHandle> = Vec::new();
-        self.windows.retain_mut(|entry| {
-            let alive = entry.window.alive();
-            if !alive {
-                dead.push(entry.foreign.clone());
-                dead_zwlr.push(entry.zwlr.clone());
-            }
-            alive
-        });
+        for entry in self
+            .windows
+            .extract_if(.., |entry| !entry.window.alive())
+            .collect::<Vec<_>>()
+        {
+            dead.push(entry.foreign.clone());
+            dead_zwlr.push(entry.zwlr.clone());
+            self.animate_close(entry);
+        }
         for handle in dead {
             self.foreign_toplevel.remove_toplevel(&handle);
         }
@@ -1145,12 +1153,10 @@ impl Sora {
         self.active_workspace = index;
         // Hyprland-style carousel: the incoming workspace slides in from
         // the direction of travel while the outgoing one slides out.
-        let mut spring = crate::anim::Spring::new(0.0);
-        spring.set_target(1.0);
         self.ws_anim = Some(WsAnim {
             prev: old,
             dir: if index > old { 1.0 } else { -1.0 },
-            spring,
+            spring: crate::anim::Spring::workspace(),
         });
         self.layout_dirty = true;
         self.full_damage = true;
@@ -1691,18 +1697,15 @@ impl Sora {
         }
     }
 
-    /// Asks the focused window's client to close it, fading it out.
+    /// Asks the focused window's client to close it.
     ///
-    /// The entry is removed once the toplevel actually dies (`prune_dead`);
-    /// the fade is cosmetic and does not force-unmap anything.
+    /// The client may refuse or ask to save first, so the window stays as it
+    /// is; it fades out once the toplevel actually dies (`prune_dead`).
     pub fn close_focused(&mut self) {
         let Some(id) = self.focused_window() else {
             return;
         };
-        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) {
-            entry.alpha.set_target(0.0);
-            entry.dirty = true;
-            self.full_damage = true;
+        if let Some(entry) = self.windows.iter().find(|entry| entry.id == id) {
             if let Some(toplevel) = entry.window.toplevel() {
                 toplevel.send_close();
             } else if let Some(x11) = entry.window.x11_surface() {
@@ -1886,6 +1889,8 @@ impl Sora {
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
         self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
+        // A pointer drag already moves in small steps.
+        let animate = self.drag.is_none();
         let apply_rect = |entry: &mut WindowEntry, mut rect: Rectangle<i32, Logical>| {
             // A 0 in a configure means "choose your own size".
             rect.size.w = rect.size.w.max(1);
@@ -1893,6 +1898,9 @@ impl Sora {
             let old_rect = entry.rect;
             entry.loc = rect.loc;
             entry.rect = rect;
+            if animate {
+                entry.animate_from(old_rect);
+            }
             tracing::debug!(
                 id = entry.id,
                 cur = ?entry.window.geometry().size,
@@ -2089,11 +2097,9 @@ impl XdgShellHandler for Sora {
         self.windows.push(WindowEntry {
             id,
             window: Window::new_wayland_window(surface),
-            alpha: {
-                let mut spring = crate::anim::Spring::new(0.0);
-                spring.set_target(1.0);
-                spring
-            },
+            alpha: crate::anim::Spring::open(),
+            motion: None,
+            snapshot: None,
             title,
             app_id,
             foreign,

@@ -84,8 +84,9 @@ El nombre *sora* (空) significa «cielo» en japonés.
 
 ### Renderizado
 - Pipeline de renderizado GLES propio con seguimiento de daños (damage)
-- Animaciones basadas en muelles: fundido de aparición y deslizamiento al
-  cambiar de espacio de trabajo
+- Animaciones basadas en muelles a la frecuencia de la pantalla: apertura,
+  cierre y movimiento suave de ventanas, deslizamiento al cambiar de espacio
+  de trabajo
 - Esquinas redondeadas, bordes SDF activo/inactivo, sombras flotantes y
   desenfoque Dual Kawase detrás de ventanas/capas translúcidas
 - Apariencia configurable en `[appearance]` (recarga en caliente)

@@ -135,12 +135,12 @@ impl Sora {
         let zwlr = self
             .zwlr_toplevel
             .new_handle::<Sora>(id, title.clone(), app_id.clone());
-        let mut alpha = crate::anim::Spring::new(0.0);
-        alpha.set_target(1.0);
         self.windows.push(WindowEntry {
             id,
             window,
-            alpha,
+            alpha: crate::anim::Spring::open(),
+            motion: None,
+            snapshot: None,
             title,
             app_id,
             foreign,
@@ -198,6 +198,7 @@ impl Sora {
         self.foreign_toplevel.remove_toplevel(&entry.foreign);
         entry.zwlr.send_closed();
         self.zwlr_toplevel.remove(&entry.zwlr);
+        self.animate_close(entry);
         self.solid_cache.retain(|(wid, _), _| *wid != id);
         for layout in &mut self.layouts {
             layout.remove(id);

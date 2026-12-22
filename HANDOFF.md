@@ -863,6 +863,26 @@ wlcs gate (no binary on this machine).
   used to be enabled too, which cancelled it on DRM (not verified on hardware).
 - `zwlr_screencopy` is v3 (`buffer_done`); `wf-recorder` refuses older ones.
 
+## Animations (2026-12-22)
+
+- `anim.rs` owns all of them (`Sora::step_animations`, `Sora::animating`).
+  Springs are critically damped and solved exactly, so the curve is the same at
+  any frame rate. The first step after idle is one frame long; it used to be
+  the clamped 50 ms and skipped almost half of the animation.
+- Only the picture moves. `entry.rect`/`loc`, input and configures take the
+  final geometry at once; `entry.motion()` gives the visual rect. Growing tiles
+  are clipped, not stretched; shrinking ones take their new size at once and
+  only slide. Pointer drags never animate.
+- The fade-in waits for the first buffer, so slow clients are animated too.
+- Closing: the client's surfaces are gone by then, so every frame leaves a
+  `WindowSnapshot` (texture handles, no copies) in the entry. `animate_close`
+  moves it to `Sora::closing`. Closed tiles are drawn below their neighbours,
+  floating ones on top; none while locked.
+- A close *request* no longer fades the window: a client asking to save its
+  document would have stayed invisible.
+- Checked with grim frames under headless cage (open, `kill -9`, last window);
+  not yet on DRM.
+
 ## File map
 
 - `crates/sora/src/actions.rs` — directional/resize/special workspace actions

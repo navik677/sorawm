@@ -74,7 +74,8 @@ The name *sora* (空) means "sky" in Japanese.
 
 ### Rendering
 - Custom GLES render pipeline with damage tracking
-- Spring-based animations: map fade-in, workspace-switch slide
+- Spring-based animations at the output refresh rate: windows open, close and
+  glide to new tiles smoothly, workspaces slide
 - Rounded corners, SDF active/inactive borders, floating shadows and
   Dual Kawase blur behind translucent windows/layer surfaces
 - Configurable appearance via `[appearance]` (hot-reloaded)

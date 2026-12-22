@@ -302,6 +302,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         drag: None,
         popup_grab: None,
         ws_anim: None,
+        closing: Vec::new(),
         full_damage: true,
         serial: 0,
     };
@@ -416,7 +417,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // Only wake on a timer while animations are running; otherwise block
         // in epoll until a real event arrives.
         let timeout = if app.animating {
-            Some(app::FRAME_INTERVAL)
+            Some(app.next_frame_in())
         } else {
             app.state
                 .key_repeat

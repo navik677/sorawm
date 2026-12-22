@@ -9,7 +9,7 @@ below.
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 77/77 passed (layout, config, anim, state, ipc, xwayland,
+- `cargo test` — 83/83 passed (layout, config, anim, state, ipc, xwayland,
   session lock, and render pixel tests on a surfaceless EGL context; the
   latter skip themselves where EGL is unavailable)
 - `cargo build --release` — pass
@@ -41,8 +41,8 @@ below.
   - `notify` inotify watcher bridged through a calloop channel (mtime
     fallback only if the watcher is unavailable)
   - 1 Hz calloop `Timer` for housekeeping (utility eviction, popup cleanup,
-    locker cleanup); animation frames use a 16 ms dispatch timeout only while
-    springs run, otherwise epoll blocks indefinitely
+    locker cleanup); animation frames use a dispatch timeout of one output
+    refresh only while springs run, otherwise epoll blocks indefinitely
 - [x] Modules split: `app.rs` (state/tick/reload/autostart), `input.rs`,
   `render.rs`, `ipc.rs`, `state.rs`, `config.rs`.
 

@@ -541,6 +541,7 @@ impl TestServer {
             drag: None,
             popup_grab: None,
             ws_anim: None,
+            closing: Vec::new(),
             full_damage: true,
             serial: 0,
         };

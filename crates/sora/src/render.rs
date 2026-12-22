@@ -15,7 +15,10 @@ use smithay::{
                 AsRenderElements, Element, Id, Kind, RenderElement,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 solid::SolidColorRenderElement,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                surface::{
+                    WaylandSurfaceRenderElement, WaylandSurfaceTexture,
+                    render_elements_from_surface_tree,
+                },
             },
             gles::{
                 GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture,
@@ -45,6 +48,123 @@ render_elements! {
     Surface = WaylandSurfaceRenderElement<GlesRenderer>,
     Solid = SolidColorRenderElement,
     Memory = MemoryRenderBufferRenderElement<GlesRenderer>,
+    Snapshot = SnapshotElement,
+}
+
+/// A surface texture that outlives its surface.
+#[derive(Clone)]
+pub struct SnapshotElement {
+    id: Id,
+    texture: GlesTexture,
+    src: Rectangle<f64, BufferCoords>,
+    geometry: Rectangle<i32, Physical>,
+    transform: Transform,
+    alpha: f32,
+}
+
+impl SnapshotElement {
+    fn new(element: &SoraRenderElement, scale: Scale<f64>) -> Option<Self> {
+        let SoraRenderElement::Surface(surface) = element else {
+            return None;
+        };
+        let WaylandSurfaceTexture::Texture(texture) = surface.texture() else {
+            return None;
+        };
+        Some(Self {
+            id: Id::new(),
+            texture: texture.clone(),
+            src: surface.src(),
+            geometry: surface.geometry(scale),
+            transform: surface.transform(),
+            alpha: surface.alpha(),
+        })
+    }
+}
+
+impl Element for SnapshotElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        CommitCounter::default()
+    }
+
+    fn src(&self) -> Rectangle<f64, BufferCoords> {
+        self.src
+    }
+
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.geometry
+    }
+
+    fn transform(&self) -> Transform {
+        self.transform
+    }
+
+    fn alpha(&self) -> f32 {
+        self.alpha
+    }
+}
+
+impl RenderElement<GlesRenderer> for SnapshotElement {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, BufferCoords>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+    ) -> Result<(), GlesError> {
+        frame.render_texture_from_to(
+            &self.texture,
+            src,
+            dst,
+            damage,
+            opaque_regions,
+            self.transform,
+            self.alpha,
+            None,
+            &[],
+        )
+    }
+}
+
+/// The picture of a window in the last frame, without the workspace slide.
+pub struct WindowSnapshot {
+    rect: Rectangle<i32, Physical>,
+    /// Front-to-back, at full opacity of the fade-in.
+    elements: Vec<SnapshotElement>,
+    floating: bool,
+    border_color: Color32F,
+    clip: bool,
+}
+
+impl WindowSnapshot {
+    /// The closing window at `progress` (1 = untouched, 0 = gone).
+    fn group(&self, progress: f64, slide: i32) -> WindowGroup {
+        let offset = Point::from((slide, 0));
+        let mut rect = self.rect;
+        rect.loc += offset;
+        WindowGroup {
+            rect,
+            elements: self
+                .elements
+                .iter()
+                .cloned()
+                .map(|mut element| {
+                    element.geometry.loc += offset;
+                    element.alpha *= progress as f32;
+                    SoraRenderElement::Snapshot(element)
+                })
+                .collect(),
+            floating: self.floating,
+            border_color: self.border_color,
+            fade: progress as f32,
+            zoom: crate::anim::zoom(progress),
+            clip: self.clip,
+        }
+    }
 }
 
 /// A window (or override-redirect surface) and its surface-tree elements.
@@ -54,6 +174,37 @@ pub struct WindowGroup {
     pub elements: Vec<SoraRenderElement>,
     pub floating: bool,
     pub border_color: Color32F,
+    /// Opacity of the frame, shadow and blur; `elements` already have it.
+    pub fade: f32,
+    /// Scale around the centre of `rect`.
+    pub zoom: f64,
+    /// Cut the content off at `rect` (the window is still growing).
+    pub clip: bool,
+}
+
+impl WindowGroup {
+    fn center(&self) -> Point<f64, Physical> {
+        let rect = self.rect.to_f64();
+        rect.loc + rect.size.downscale(2.0).to_point()
+    }
+}
+
+/// Scales `rect` around `center`. Edges are rounded, not sizes, so adjacent
+/// surfaces stay adjacent.
+fn zoom_rect(
+    rect: Rectangle<i32, Physical>,
+    center: Point<f64, Physical>,
+    zoom: f64,
+) -> Rectangle<i32, Physical> {
+    if zoom == 1.0 {
+        return rect;
+    }
+    let map = |value: i32, center: f64| (center + (value as f64 - center) * zoom).round() as i32;
+    let far = rect.loc + rect.size;
+    Rectangle::from_extremities(
+        (map(rect.loc.x, center.x), map(rect.loc.y, center.y)),
+        (map(far.x, center.x), map(far.y, center.y)),
+    )
 }
 
 /// Renderer-side resources cached between frames.
@@ -488,8 +639,7 @@ pub fn build_scene(
         if anim_prev.is_none() {
             return 0;
         }
-        // Added to logical window positions, so use the logical width.
-        let w = size.w as f64 / scale.x;
+        let w = size.w as f64;
         if ws == active {
             ((1.0 - anim_p) * anim_dir * w).round() as i32
         } else {
@@ -503,18 +653,27 @@ pub fn build_scene(
     // the content up and left an uncovered strip inside the SDF frame.
     let placement = |entry: &crate::state::WindowEntry| {
         let geometry = entry.window.geometry();
-        let geom_size = geometry.size.to_physical_precise_round(scale);
+        let mut geom_size: Size<i32, Physical> = geometry.size.to_physical_precise_round(scale);
         if geom_size.w <= 0 || geom_size.h <= 0 {
             return None;
         }
-        let tile_logical = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y));
-        let tile_loc = tile_logical.to_physical_precise_round(scale);
-        let surface_logical = Point::from((
-            tile_logical.x - geometry.loc.x,
-            tile_logical.y - geometry.loc.y,
-        ));
-        let surface_loc = surface_logical.to_physical_precise_round(scale);
-        Some((tile_loc, surface_loc, geom_size))
+        let mut tile_logical = entry.loc.to_f64();
+        let mut clip = false;
+        if let Some(motion) = entry.motion() {
+            // A growing window is uncovered step by step: the client has
+            // already drawn the final size, and stretching would blur it.
+            let rect = motion.rect();
+            tile_logical = rect.loc;
+            let visible: Size<i32, Physical> = rect.size.to_physical_precise_round(scale);
+            clip = visible.w < geom_size.w || visible.h < geom_size.h;
+            geom_size.w = geom_size.w.min(visible.w);
+            geom_size.h = geom_size.h.min(visible.h);
+        }
+        let slide = Point::<i32, Physical>::from((slide_x(entry.workspace), 0));
+        let tile_loc: Point<i32, Physical> = tile_logical.to_physical_precise_round(scale);
+        let surface_loc: Point<i32, Physical> =
+            (tile_logical - geometry.loc.to_f64()).to_physical_precise_round(scale);
+        Some((tile_loc + slide, surface_loc + slide, geom_size, clip))
     };
     let mut damage: Option<Rectangle<i32, Physical>> =
         state.full_damage.then(|| Rectangle::from_size(size));
@@ -526,7 +685,7 @@ pub fn build_scene(
         if !entry.dirty {
             continue;
         }
-        let Some((tile_loc, _surface_loc, geom_size)) = placement(entry) else {
+        let Some((tile_loc, _surface_loc, geom_size, _clip)) = placement(entry) else {
             continue;
         };
         let rect = Rectangle::new(tile_loc, geom_size);
@@ -671,10 +830,22 @@ pub fn build_scene(
     // (they are behind cursor/lock).
     overlay.extend(top_elements);
 
+    // Closed tiles fade out below the neighbours that take their place.
+    let closing = |floating: bool| {
+        state
+            .closing
+            .iter()
+            .filter(move |c| !locked && in_scene(c.workspace) && c.snapshot.floating == floating)
+            .map(|c| c.snapshot.group(c.progress.value, slide_x(c.workspace)))
+            .collect::<Vec<_>>()
+    };
+    windows.extend(closing(false));
+    let closing_floating = closing(true);
+
     // Windows (state.windows is back-to-front z-order).
     for entry in state
         .windows
-        .iter()
+        .iter_mut()
         .filter(|e| !locked && in_scene(e.workspace) && !e.minimized && !e.utility)
     {
         if render_debug && let Some(surface) = entry.window.wl_surface() {
@@ -689,10 +860,13 @@ pub fn build_scene(
             });
             tracing::debug!(geometry = ?entry.window.geometry(), ?info, "render window state");
         }
-        let Some((tile_loc, surface_loc, geom_size)) = placement(entry) else {
+        let Some((tile_loc, surface_loc, geom_size, clip)) = placement(entry) else {
+            // Unmapped: nothing that a closing animation could show.
+            entry.snapshot = None;
             continue;
         };
-        let alpha = (entry.alpha.value * entry.opacity as f64 * appearance.opacity as f64) as f32;
+        let fade = entry.alpha.value;
+        let alpha = (fade * entry.opacity as f64 * appearance.opacity as f64) as f32;
         let surface_elements: Vec<SoraRenderElement> =
             AsRenderElements::render_elements(&entry.window, renderer, surface_loc, scale, alpha);
         let border_color = if focused == Some(entry.id) {
@@ -700,13 +874,36 @@ pub fn build_scene(
         } else {
             color(appearance.inactive_border_color)
         };
+        let rect = Rectangle::new(tile_loc, geom_size);
+        if fade > 0.0 {
+            let slide = Point::from((slide_x(entry.workspace), 0));
+            entry.snapshot = Some(WindowSnapshot {
+                rect: Rectangle::new(rect.loc - slide, rect.size),
+                elements: surface_elements
+                    .iter()
+                    .filter_map(|element| SnapshotElement::new(element, scale))
+                    .map(|mut element| {
+                        element.geometry.loc -= slide;
+                        element.alpha /= fade as f32;
+                        element
+                    })
+                    .collect(),
+                floating: entry.floating,
+                border_color,
+                clip,
+            });
+        }
         windows.push(WindowGroup {
-            rect: Rectangle::new(tile_loc, geom_size),
+            rect,
             elements: surface_elements,
             floating: entry.floating,
             border_color,
+            fade: fade as f32,
+            zoom: crate::anim::zoom(fade),
+            clip,
         });
     }
+    windows.extend(closing_floating);
 
     // Background layers, front-to-back.
     layer_below
@@ -730,13 +927,42 @@ fn draw_elements(
     elements: &[SoraRenderElement],
     scale: Scale<f64>,
 ) -> Result<(), GlesError> {
+    draw_mapped(frame, elements, scale, |geometry| geometry, None)
+}
+
+/// Draws a window's surfaces, zoomed and clipped as its group demands.
+fn draw_group(
+    frame: &mut GlesFrame<'_, '_>,
+    group: &WindowGroup,
+    scale: Scale<f64>,
+) -> Result<(), GlesError> {
+    let zoom = |rect| zoom_rect(rect, group.center(), group.zoom);
+    let clip = group.clip.then(|| zoom(group.rect));
+    draw_mapped(frame, &group.elements, scale, zoom, clip)
+}
+
+fn draw_mapped(
+    frame: &mut GlesFrame<'_, '_>,
+    elements: &[SoraRenderElement],
+    scale: Scale<f64>,
+    map: impl Fn(Rectangle<i32, Physical>) -> Rectangle<i32, Physical>,
+    clip: Option<Rectangle<i32, Physical>>,
+) -> Result<(), GlesError> {
     for element in elements.iter().rev() {
-        let geometry = element.geometry(scale);
+        let geometry = map(element.geometry(scale));
         if geometry.size.w <= 0 || geometry.size.h <= 0 {
             continue;
         }
         let src = element.src();
-        let damage = [Rectangle::from_size(geometry.size)];
+        // Only the damaged part of an element is drawn, which clips it.
+        let mut damage = [Rectangle::from_size(geometry.size)];
+        if let Some(clip) = clip {
+            let Some(mut visible) = geometry.intersection(clip) else {
+                continue;
+            };
+            visible.loc -= geometry.loc;
+            damage = [visible];
+        }
         RenderElement::<GlesRenderer>::draw(element, frame, src, geometry, &damage, &[])?;
     }
     Ok(())
@@ -1042,7 +1268,7 @@ pub fn draw_plain(
     frame.clear(scene.clear_color, &[full])?;
     draw_elements(frame, &scene.background, scale)?;
     for group in &scene.windows {
-        draw_elements(frame, &group.elements, scale)?;
+        draw_group(frame, group, scale)?;
     }
     draw_elements(frame, &scene.overlay, scale)?;
     Ok(())
@@ -1084,7 +1310,7 @@ pub fn draw_prepared(
     let border_width = prepared.scene.border_width;
 
     for group in &prepared.scene.windows {
-        let rect = group.rect;
+        let rect = zoom_rect(group.rect, group.center(), group.zoom);
         if rect.size.w <= 0 || rect.size.h <= 0 {
             continue;
         }
@@ -1110,7 +1336,7 @@ pub fn draw_prepared(
                 expanded,
                 dest_size,
                 Some(&[Rectangle::from_size(expanded.size)]),
-                1.0,
+                group.fade,
                 &[
                     Uniform::new("pad", UniformValue::_1f(pad)),
                     Uniform::new("radius", UniformValue::_1f(radius)),
@@ -1129,13 +1355,13 @@ pub fn draw_prepared(
                 &damage,
                 &[],
                 Transform::Normal,
-                1.0,
+                group.fade,
                 Some(&programs.backdrop_mask),
                 &mask_uniforms(blurred, rect, radius),
             )?;
         }
 
-        draw_elements(frame, &group.elements, scale)?;
+        draw_group(frame, group, scale)?;
 
         // Restore the sharp background in the rounded corner cut-outs.
         if radius > 0.0
@@ -1149,7 +1375,7 @@ pub fn draw_prepared(
                 &damage,
                 &[],
                 Transform::Normal,
-                1.0,
+                group.fade,
                 Some(&programs.corner_mask),
                 &mask_uniforms(background, rect, radius),
             )?;
@@ -1167,7 +1393,7 @@ pub fn draw_prepared(
                 rect,
                 dest_size,
                 Some(&damage),
-                1.0,
+                group.fade,
                 &[
                     Uniform::new("radius", UniformValue::_1f(radius)),
                     Uniform::new("border_width", UniformValue::_1f(border_width)),
@@ -1297,6 +1523,15 @@ mod tests {
 
     /// Composites one red 100x80 window at (60, 40) over a blue background.
     fn composite(renderer: &mut GlesRenderer, floating: bool, radius: f32) -> Vec<u8> {
+        composite_with(renderer, floating, radius, |_| {})
+    }
+
+    fn composite_with(
+        renderer: &mut GlesRenderer,
+        floating: bool,
+        radius: f32,
+        change: impl FnOnce(&mut WindowGroup),
+    ) -> Vec<u8> {
         let size = Size::<i32, Physical>::from(SIZE);
         let scale = Scale::from(1.0);
         let rect = Rectangle::new((60, 40).into(), (100, 80).into());
@@ -1307,19 +1542,23 @@ mod tests {
             RED,
             Kind::Unspecified,
         );
-        let scene = Scene {
+        let mut scene = Scene {
             background: Vec::new(),
             windows: vec![WindowGroup {
                 rect,
                 elements: vec![SoraRenderElement::Solid(window)],
                 floating,
                 border_color: RED,
+                fade: 1.0,
+                zoom: 1.0,
+                clip: false,
             }],
             overlay: Vec::new(),
             clear_color: BLUE,
             border_width: 0.0,
             border_radius: radius,
         };
+        change(&mut scene.windows[0]);
         let programs = compile_programs(renderer).expect("shaders compile");
         let mut cache = BackdropCache::new(renderer, size).unwrap();
         cache.update_base(renderer, &scene, scale).unwrap();
@@ -1368,6 +1607,74 @@ mod tests {
         for (x, y) in [(110, 80), (110, 42), (110, 117), (62, 80), (157, 80)] {
             assert_eq!(pixel(&pixels, x, y), [255, 0, 0], "inside {x},{y}");
         }
+    }
+
+    #[test]
+    fn zoomed_and_clipped_windows_stay_inside_their_frame() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let zoomed = composite_with(&mut renderer, false, 0.0, |group| group.zoom = 0.5);
+        // 100x80 at (60, 40) becomes 50x40 at (85, 60).
+        assert_eq!(pixel(&zoomed, 86, 61), [255, 0, 0]);
+        assert_eq!(pixel(&zoomed, 133, 98), [255, 0, 0]);
+        for (x, y) in [(83, 80), (137, 80), (110, 58), (110, 102)] {
+            assert_eq!(pixel(&zoomed, x, y), [0, 0, 255], "outside {x},{y}");
+        }
+        let clipped = composite_with(&mut renderer, false, 0.0, |group| {
+            group.rect.size.w = 40;
+            group.clip = true;
+        });
+        assert_eq!(pixel(&clipped, 98, 80), [255, 0, 0]);
+        assert_eq!(pixel(&clipped, 102, 80), [0, 0, 255]);
+    }
+
+    #[test]
+    fn closed_window_fades_out_from_its_last_picture() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let mut server = crate::test_support::TestServer::new();
+        server.toplevel_buffered("a", "app", 200, 200);
+        for _ in 0..120 {
+            server.state.step_animations(1.0 / 60.0);
+        }
+        let mut build = |state: &mut Sora| {
+            state.full_damage = true;
+            build_scene(
+                state,
+                &mut renderer,
+                Size::from((1000, 800)),
+                Scale::from(1.0),
+                false,
+                false,
+            )
+            .unwrap()
+            .windows
+        };
+        let open = build(&mut server.state);
+        assert_eq!((open.len(), open[0].fade), (1, 1.0));
+
+        server.destroy_last_toplevel();
+        server.state.prune_dead();
+        assert!(server.state.windows.is_empty());
+        server.state.step_animations(0.05);
+        let closing = build(&mut server.state);
+        assert_eq!(closing.len(), 1);
+        assert_eq!(closing[0].rect, open[0].rect);
+        assert_eq!(closing[0].elements.len(), 1);
+        assert!(closing[0].fade > 0.0 && closing[0].fade < 1.0);
+        assert!(closing[0].zoom < 1.0);
+        // The lock screen must not show it.
+        server.state.locked = true;
+        assert!(build(&mut server.state).is_empty());
+        server.state.locked = false;
+
+        for _ in 0..60 {
+            server.state.step_animations(1.0 / 60.0);
+        }
+        assert!(!server.state.animating());
+        assert!(build(&mut server.state).is_empty());
     }
 
     #[test]
@@ -1466,7 +1773,7 @@ mod tests {
         state.ws_anim = Some(crate::state::WsAnim {
             prev: 1,
             dir: 1.0,
-            spring: crate::anim::Spring::new(0.0),
+            spring: crate::anim::Spring::workspace(),
         });
         let size = Size::from((3000, 1600));
         let scene =
