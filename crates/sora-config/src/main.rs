@@ -1,8 +1,12 @@
 //! sora-config: changes settings without touching config.toml.
 
-use std::{env, path::Path, process::ExitCode};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, Stdio},
+};
 
-use sora_config::{CONFIG, Overrides, binds, directory, get, json, merge, quote, read};
+use sora_config::{CONFIG, Overrides, binds, directory, get, json, merge, presets, quote, read};
 use toml_edit::{DocumentMut, Item, Table, Value};
 
 const USAGE: &str = "usage: sora-config COMMAND
@@ -11,6 +15,10 @@ const USAGE: &str = "usage: sora-config COMMAND
   unset KEY...         back to what config.toml says
   bind OLD NEW         move a key combination, like super+q super+shift+q
   bind-reset           forget all moved combinations
+  preset list          the presets; * is in use
+  preset apply NAME    look like this preset
+  preset save NAME     make a preset of how it looks now
+  preset reset         look as config.toml says
   dump                 everything as JSON, for sora-settings
 A screen is monitor.NAME.KEY, like monitor.eDP-1.scale.";
 
@@ -68,9 +76,52 @@ fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
             over.doc.remove("bind");
             Ok(())
         }),
+        ["preset", "list"] => presets::list(dir, false),
+        ["preset", "list", "--json"] => presets::list(dir, true),
+        ["preset", "apply", name] => {
+            presets::apply(dir, name)?;
+            // sora does this when something has changed. Here it also counts when
+            // only the wallpaper was picked by hand since.
+            if env::var_os("WAYLAND_DISPLAY").is_some() {
+                let _ = Command::new(sibling("sora-wallpaper"))
+                    .arg("restore")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+            }
+            Ok(String::new())
+        }
+        ["preset", "save", name] => {
+            presets::save(dir, name, wallpaper).map(|dir| dir.display().to_string())
+        }
+        ["preset", "reset"] => presets::reset(dir).map(|()| String::new()),
         ["dump"] => dump(&config),
         _ => Err(USAGE.to_string()),
     }
+}
+
+/// Our programs are installed together.
+fn sibling(name: &str) -> PathBuf {
+    env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name(name))
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// The picture in use for light or dark.
+fn wallpaper(scheme: sora_config::Scheme) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let output = Command::new(sibling("sora-wallpaper"))
+        .args(["current", scheme.name()])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let mut path = output.stdout;
+    path.pop();
+    (output.status.success() && !path.is_empty())
+        .then(|| PathBuf::from(std::ffi::OsString::from_vec(path)))
 }
 
 fn change(

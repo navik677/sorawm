@@ -161,6 +161,7 @@ crates/
   test-client/          sondas de protocolo: --lock, --toplevels, --inhibit
 packaging/              instalador, sesión de inicio, preferencias de portales
 shell/                  sora-shell: barra, lanzador, paneles ocultos, avisos
+presets/                clyde, gruvbox, ascii-cyber
 examples/
   quickshell-sora-demo/ barra inferior Gruvbox/ámbar y OSD (Quickshell)
   quickshell-sora-wallpaper/ el selector de fondos (`sora-wallpaper pick`)
@@ -420,6 +421,29 @@ Omita `transform` salvo que los toques caigan en otro sitio porque el panel est�
 respecto a la imagen (sora no gira la imagen). En `sora-shell`, deslizar desde el borde
 izquierdo o derecho abre esa barra lateral, deslizar hacia abajo desde el tercio central
 del borde superior abre el panel superior, y un toque fuera cierra lo que esté abierto.
+
+### Preajustes
+
+```sh
+sora-cli preset list
+sora-cli preset apply gruvbox     # clyde, gruvbox, ascii-cyber
+sora-cli preset save my-rice      # el aspecto actual como preajuste nuevo
+sora-cli preset reset             # como dice config.toml
+```
+
+Un preajuste es una carpeta en `~/.config/sora/presets/` con un `preset.toml`:
+`[appearance]` (bordes, radio, opacidad, desenfoque, separaciones), `[shell]` `font` y
+`opacity`, `[palette.dark]`, `[palette.light]` y `[wallpaper]` `dark` y `light` con
+archivos de la carpeta. Sin fondo se queda el suyo. `presets/gruvbox` del repositorio es
+un ejemplo. Un preajuste solo cambia el aspecto: todo lo demás, sobre todo las órdenes,
+se ignora. Puede traer `kitty.conf`, `btop.theme` y `fastfetch.jsonc` (o
+`kitty-light.conf`, ...); sin ellos sora crea los archivos a partir de los colores:
+
+| Archivo | Uso |
+|---|---|
+| `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`, cambia al momento |
+| `~/.config/sora/theme/btop.theme` | `color_theme` en `btop.conf`, con la ruta completa; se lee al iniciar btop |
+| `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
 ### Cambiar ajustes desde programas: overrides.toml
 

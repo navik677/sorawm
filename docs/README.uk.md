@@ -155,6 +155,7 @@ crates/
   test-client/          протокольні зонди: --lock, --toplevels, --inhibit
 packaging/              інсталятор, сесія для менеджера входу, портали
 shell/                  sora-shell: бар, запускач, приховані панелі, сповіщення
+presets/                clyde, gruvbox, ascii-cyber
 examples/
   quickshell-sora-demo/ тепла нижня панель Gruvbox/amber та OSD (Quickshell)
   quickshell-sora-wallpaper/ вибір шпалер (`sora-wallpaper pick`)
@@ -407,6 +408,29 @@ transform = "normal"       # 90, 180, 270, flipped, flipped-90, ...
 відносно зображення (саме зображення sora не повертає). У `sora-shell` свайп від лівого
 або правого краю відкриває відповідний сайдбар, свайп вниз від середньої третини
 верхнього краю — верхню панель, а тап повз панель її закриває.
+
+### Пресети
+
+```sh
+sora-cli preset list
+sora-cli preset apply gruvbox     # clyde, gruvbox, ascii-cyber
+sora-cli preset save my-rice      # поточний вигляд як новий пресет
+sora-cli preset reset             # як у config.toml
+```
+
+Пресет — це тека в `~/.config/sora/presets/` з файлом `preset.toml`: `[appearance]`
+(рамки, радіус, прозорість, розмиття, відступи), `[shell]` `font` і `opacity`,
+`[palette.dark]`, `[palette.light]` та `[wallpaper]` `dark` і `light` з файлами з цієї
+теки. Без шпалер лишаються ваші. Приклад — `presets/gruvbox` у репозиторії. Пресет може
+змінити лише вигляд: усе інше в ньому, передусім команди, ігнорується. Він може мати
+`kitty.conf`, `btop.theme` і `fastfetch.jsonc` (або `kitty-light.conf` тощо); без них
+sora сама робить файли з кольорів:
+
+| Файл | Як під'єднати |
+|---|---|
+| `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`, змінюється одразу |
+| `~/.config/sora/theme/btop.theme` | `color_theme` у `btop.conf` з повним шляхом; читається під час запуску btop |
+| `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
 ### Зміна налаштувань програмами: overrides.toml
 

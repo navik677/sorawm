@@ -60,6 +60,9 @@ if [ "$uninstall" = 1 ]; then
         "$share/sora/quickshell/sora-wallpaper-video/shell.qml" \
         "$share/sora/quickshell/sora-shell/"*.qml "$share/sora/quickshell/sora-shell/emoji.txt" \
         "$share/sora/quickshell/sora-shell/ai-usage"
+    for file in "$repo"/presets/*/*; do
+        "${as_root[@]}" rm -f "$share/sora/presets/${file#"$repo"/presets/}"
+    done
     echo "sora removed. Your configuration in ~/.config/sora was kept."
     exit 0
 fi
@@ -103,6 +106,9 @@ put 644 "$repo/examples/quickshell-sora-wallpaper-video/shell.qml" "$share/sora/
 put 755 "$repo/shell/sora-shell" "$bin/sora-shell"
 for file in "$repo"/shell/*.qml "$repo/shell/emoji.txt" "$repo/shell/ai-usage"; do
     put 644 "$file" "$share/sora/quickshell/sora-shell/${file##*/}"
+done
+for file in "$repo"/presets/*/*; do
+    put 644 "$file" "$share/sora/presets/${file#"$repo"/presets/}"
 done
 
 [ -n "$destdir" ] && exit 0

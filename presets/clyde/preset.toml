@@ -1,0 +1,69 @@
+# Sharp green terminal. Keeps your own wallpaper.
+[preset]
+description = "Dark green terminal, square corners, strong blur"
+
+[appearance]
+border_width = 2
+border_radius = 0
+opacity = 1.0
+blur_enabled = true
+blur_radius = 40
+blur_passes = 4
+gaps_in = 8
+gaps_out = 12
+
+[shell]
+font = "JetBrainsMono Nerd Font"
+opacity = 0.94
+
+[palette.dark]
+background = "#050b0a"
+surface = "#1d2f29"
+outline = "#3a5a4d"
+muted = "#7f9a8c"
+foreground = "#b7c4bb"
+accent = "#4fae8c"
+accent_dim = "#3a7a63"
+alert = "#cf6a5f"
+color0 = "#0f1a17"
+color1 = "#b5524a"
+color2 = "#4c9a5a"
+color3 = "#b08a45"
+color4 = "#4f8f95"
+color5 = "#7f8f7a"
+color6 = "#4fae8c"
+color7 = "#b7c4bb"
+color8 = "#4d6e62"
+color9 = "#cf6a5f"
+color10 = "#6cc78c"
+color11 = "#d3a95a"
+color12 = "#6fb0b5"
+color13 = "#9fb098"
+color14 = "#62d2a4"
+color15 = "#dfeae2"
+
+[palette.light]
+background = "#eef4f0"
+surface = "#d8e4dc"
+outline = "#a9c0b3"
+muted = "#50695d"
+foreground = "#16241e"
+accent = "#1d6b50"
+accent_dim = "#4c8f76"
+alert = "#a83a30"
+color0 = "#d8e4dc"
+color1 = "#a83a30"
+color2 = "#2a6e38"
+color3 = "#7d5a12"
+color4 = "#24666c"
+color5 = "#5b6b56"
+color6 = "#1d6b50"
+color7 = "#3d5248"
+color8 = "#6b8578"
+color9 = "#8f2c23"
+color10 = "#1f5a2b"
+color11 = "#67490c"
+color12 = "#195359"
+color13 = "#495745"
+color14 = "#145640"
+color15 = "#16241e"

@@ -148,6 +148,7 @@ crates/
   test-client/          プロトコルプローブ: --lock, --toplevels, --inhibit
 packaging/              インストーラー、ログインセッション、ポータル設定
 shell/                  sora-shell: バー、ランチャー、隠しパネル、通知
+presets/                clyde, gruvbox, ascii-cyber
 examples/
   quickshell-sora-demo/ Gruvbox/amber のボトムバーと OSD（Quickshell）
   quickshell-sora-wallpaper/ 壁紙の選択画面（`sora-wallpaper pick`）
@@ -404,6 +405,29 @@ transform = "normal"       # 90, 180, 270, flipped, flipped-90, ...
 `transform` は、パネルが画面に対して回転していてタッチ位置がずれる場合だけ指定します
 （sora は画面自体を回転しません）。`sora-shell` では左右の端からのスワイプでその側の
 サイドバーが、上端中央 3 分の 1 から下へのスワイプで上パネルが開き、外側のタップで閉じます。
+
+### プリセット
+
+```sh
+sora-cli preset list
+sora-cli preset apply gruvbox     # clyde, gruvbox, ascii-cyber
+sora-cli preset save my-rice      # 現在の見た目を新しいプリセットに
+sora-cli preset reset             # config.toml の見た目に戻す
+```
+
+プリセットは `~/.config/sora/presets/` 内のフォルダーで、`preset.toml` を含みます:
+`[appearance]`（枠、角の半径、不透明度、ぼかし、間隔）、`[shell]` の `font` と `opacity`、
+`[palette.dark]`、`[palette.light]`、フォルダー内の画像を指す `[wallpaper]` の `dark` と
+`light`。壁紙がなければ今の壁紙のままです。例はリポジトリの `presets/gruvbox` です。
+プリセットが変えられるのは見た目だけで、コマンドなど他の内容は無視されます。
+`kitty.conf`、`btop.theme`、`fastfetch.jsonc`（または `kitty-light.conf` など）も置けます。
+なければ sora が配色から作ります:
+
+| ファイル | 使い方 |
+|---|---|
+| `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`、すぐに反映 |
+| `~/.config/sora/theme/btop.theme` | `btop.conf` の `color_theme` に絶対パスで指定、btop の起動時に読み込み |
+| `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
 ### プログラムからの設定変更: overrides.toml
 

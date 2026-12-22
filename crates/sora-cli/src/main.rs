@@ -8,6 +8,7 @@
 //! sora-cli workspaces
 //! sora-cli tags
 //! sora-cli layout master
+//! sora-cli preset apply gruvbox
 //! sora-cli layout next
 //! sora-cli keyboard next
 //! sora-cli subscribe
@@ -15,9 +16,9 @@
 
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixStream,
+    os::unix::{net::UnixStream, process::CommandExt},
     path::PathBuf,
-    process::ExitCode,
+    process::{Command, ExitCode},
 };
 
 fn socket_path() -> PathBuf {
@@ -31,6 +32,17 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         eprintln!("usage: sora-cli <command> [args...]");
+        return ExitCode::FAILURE;
+    }
+    if args[0] == "preset" {
+        // Files, not the compositor: it only sees that they have changed.
+        let program = std::env::current_exe()
+            .ok()
+            .map(|exe| exe.with_file_name("sora-config"))
+            .filter(|path| path.exists())
+            .unwrap_or_else(|| PathBuf::from("sora-config"));
+        let err = Command::new(program).args(&args).exec();
+        eprintln!("error: cannot start sora-config: {err}");
         return ExitCode::FAILURE;
     }
     let request = args.join(" ");

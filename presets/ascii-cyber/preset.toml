@@ -1,0 +1,73 @@
+# Neon on black, thin lines, text everywhere.
+[preset]
+description = "Neon cyan and pink on black, thin square lines"
+
+[appearance]
+border_width = 1
+border_radius = 0
+opacity = 0.9
+blur_enabled = true
+blur_radius = 10
+blur_passes = 2
+gaps_in = 4
+gaps_out = 6
+
+[shell]
+font = "JetBrainsMono Nerd Font"
+opacity = 0.86
+
+[wallpaper]
+light = "light.png"
+dark = "dark.png"
+
+[palette.dark]
+background = "#05060d"
+surface = "#141a2e"
+outline = "#2b3a63"
+muted = "#8291b8"
+foreground = "#d5e4ff"
+accent = "#18e0ff"
+accent_dim = "#ff3fa4"
+alert = "#ff4d6d"
+color0 = "#141a2e"
+color1 = "#ff4d6d"
+color2 = "#2ee6a0"
+color3 = "#ffd166"
+color4 = "#5c9dff"
+color5 = "#ff5fb4"
+color6 = "#18e0ff"
+color7 = "#b8c7e8"
+color8 = "#64739c"
+color9 = "#ff7a93"
+color10 = "#6bf5c1"
+color11 = "#ffe08f"
+color12 = "#8dbbff"
+color13 = "#ff8fcb"
+color14 = "#7aeeff"
+color15 = "#f2f7ff"
+
+[palette.light]
+background = "#eef2fb"
+surface = "#d9e1f3"
+outline = "#a9b8da"
+muted = "#4e5d85"
+foreground = "#0d1430"
+accent = "#006478"
+accent_dim = "#c2187a"
+alert = "#b3123a"
+color0 = "#d9e1f3"
+color1 = "#b3123a"
+color2 = "#00664a"
+color3 = "#7a5200"
+color4 = "#1c4fb8"
+color5 = "#a81468"
+color6 = "#006478"
+color7 = "#3a4870"
+color8 = "#64739c"
+color9 = "#960c2e"
+color10 = "#00553d"
+color11 = "#654400"
+color12 = "#163f96"
+color13 = "#8c0d55"
+color14 = "#005261"
+color15 = "#0d1430"

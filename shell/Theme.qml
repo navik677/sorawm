@@ -30,11 +30,11 @@ Singleton {
     Behavior on accentDim { Fade {} }
     Behavior on alert { Fade {} }
 
-    readonly property color panel: Qt.alpha(background, 0.94)
+    readonly property color panel: Qt.alpha(background, Math.max(0.3, Math.min(1, number("shell", "opacity", 0.94))))
     /// Qt takes one family, not a list with commas.
     readonly property string font: {
         const installed = Qt.fontFamilies();
-        return ["JetBrainsMono Nerd Font", "JetBrains Mono"].find(name => installed.includes(name)) ?? "monospace";
+        return [settings["shell.font"], "JetBrainsMono Nerd Font", "JetBrains Mono"].find(name => installed.includes(name)) ?? "monospace";
     }
 
     readonly property int radius: Math.max(0, Math.min(16, number("appearance", "border_radius", 10)))

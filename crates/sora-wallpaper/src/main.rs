@@ -30,7 +30,8 @@ const USAGE: &str = "usage: sora-wallpaper COMMAND
   random     use another picture from the folder
   restore    bring wallpaper and colours in line with the settings and the
              time of day (for [autostart])
-  current    print the picture in use
+  current    print the picture in use; `current light` or `current dark`:
+             the one for that
   preview    for the picker: show the colours of the pictures named on stdin,
              put the old ones back on an empty line and at the end
   list       print all pictures: current (0/1), path, thumbnail";
@@ -52,11 +53,15 @@ fn main() -> ExitCode {
             (Some("set"), Some(file), 2) => setup.set(Path::new(file)),
             (Some("random"), None, _) => setup.random(),
             (Some("restore"), None, _) => setup.restore(),
-            (Some("current"), None, _) => {
-                println!(
-                    "{}",
-                    setup.current().ok_or("no wallpaper chosen yet")?.display()
-                );
+            (Some("current"), which, _) => {
+                let scheme = match which.map(|which| which.to_str()) {
+                    None => setup.options.scheme(),
+                    Some(Some("light")) => Scheme::Light,
+                    Some(Some("dark")) => Scheme::Dark,
+                    Some(_) => return Err(USAGE.to_string()),
+                };
+                let picture = setup.current(scheme).ok_or("no wallpaper chosen yet")?;
+                println!("{}", picture.display());
                 Ok(())
             }
             (Some("preview"), None, _) => setup.preview(),
@@ -92,6 +97,7 @@ struct Options {
     mode: Option<ThemeMode>,
     light: Side,
     dark: Side,
+    pieces: theme::Pieces,
     border_width: i64,
     border_radius: i64,
 }
@@ -153,6 +159,7 @@ impl Options {
             mode: ThemeMode::of(doc),
             light: side(Scheme::Light),
             dark: side(Scheme::Dark),
+            pieces: Default::default(),
             directory: path("directory").unwrap_or_else(|| home.join("Pictures/Wallpapers")),
             default: path("default"),
             theme: get("theme").and_then(|v| v.as_bool()).unwrap_or(true),
@@ -189,8 +196,16 @@ impl Setup {
                 Default::default()
             }
         };
+        let mut options = Options::read(&doc, &home);
+        let scheme = options.scheme();
+        let piece = |program| sora_config::presets::piece(&config, &doc, program, scheme);
+        options.pieces = theme::Pieces {
+            kitty: piece("kitty"),
+            btop: piece("btop"),
+            fastfetch: piece("fastfetch"),
+        };
         let setup = Self {
-            options: Options::read(&doc, &home),
+            options,
             config,
             state: base("XDG_STATE_HOME", ".local/state"),
             cache: base("XDG_CACHE_HOME", ".cache").join("wallpapers"),
@@ -202,15 +217,14 @@ impl Setup {
     }
 
     /// The picture that `restore` shows, as a real path.
-    fn current(&self) -> Option<PathBuf> {
-        self.wanted()
+    fn current(&self, scheme: Scheme) -> Option<PathBuf> {
+        self.wanted(scheme)
             .iter()
             .find_map(|path| fs::canonicalize(path).ok())
     }
 
     /// Pictures to show, the best one first.
-    fn wanted(&self) -> Vec<PathBuf> {
-        let scheme = self.options.scheme();
+    fn wanted(&self, scheme: Scheme) -> Vec<PathBuf> {
         let own = self.options.side(scheme).picture.clone();
         let chosen_instead = own
             .as_deref()
@@ -254,7 +268,7 @@ impl Setup {
     }
 
     fn random(&self) -> Result<()> {
-        let current = self.current();
+        let current = self.current(self.options.scheme());
         let mut pictures = library::pictures(&self.options.directory);
         pictures.retain(|path| fs::canonicalize(path).ok() != current);
         // Skips broken files instead of failing on them.
@@ -272,7 +286,7 @@ impl Setup {
 
     fn restore(&self) -> Result<()> {
         let mut last = "no wallpaper chosen yet".to_string();
-        for picture in self.wanted() {
+        for picture in self.wanted(self.options.scheme()) {
             match self.show(&picture) {
                 Ok(()) => return Ok(()),
                 Err(err) => last = err,
@@ -282,7 +296,7 @@ impl Setup {
     }
 
     fn list(&self) -> Result<()> {
-        let current = self.current();
+        let current = self.current(self.options.scheme());
         let pictures = library::pictures(&self.options.directory);
         let mut out = std::io::stdout();
         library::thumbnails(&self.cache, &pictures, |path, thumbnail| {
@@ -309,7 +323,7 @@ impl Setup {
         unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
         let lock = || lock(&self.state.join("theme.lock"));
         let mut preview = theme::Preview::new(&self.config);
-        let current = self.current();
+        let current = self.current(self.options.scheme());
         let mut out = std::io::stdout();
         for line in std::io::stdin().lock().lines().map_while(|line| line.ok()) {
             if self.options.theme {
@@ -320,7 +334,11 @@ impl Setup {
                     self.palette(picture).and_then(|palette| {
                         let _lock = lock()?;
                         // The lock screen keeps the wallpaper that is in use.
-                        let files = theme::files(&palette, current.as_deref().unwrap_or(picture));
+                        let files = theme::files(
+                            &palette,
+                            current.as_deref().unwrap_or(picture),
+                            &self.options.pieces,
+                        );
                         preview.show(files).map_err(|err| err.to_string())
                     })
                 };
@@ -362,8 +380,11 @@ impl Setup {
         let _lock = lock(&self.state.join("theme.lock"))?;
         let mut changed = false;
         if self.options.theme {
-            changed = theme::write(&self.config, &theme::files(palette, still))
-                .map_err(|err| format!("{}: {err}", self.config.display()))?;
+            changed = theme::write(
+                &self.config,
+                &theme::files(palette, still, &self.options.pieces),
+            )
+            .map_err(|err| format!("{}: {err}", self.config.display()))?;
         }
         if changed {
             for kitty in session_processes("kitty", None) {
@@ -599,6 +620,7 @@ mod tests {
             mode: None,
             light: Side::default(),
             dark: Side::default(),
+            pieces: Default::default(),
             border_width: 2,
             border_radius: 10,
         };
@@ -638,7 +660,7 @@ mod tests {
                 Path::new("/home/me"),
             ),
         };
-        let first = |setup: &Setup| setup.wanted()[0].clone();
+        let first = |setup: &Setup| setup.wanted(setup.options.scheme())[0].clone();
         assert_eq!(
             first(&setup("light", "~/l.png")),
             Path::new("/home/me/l.png")

@@ -159,6 +159,7 @@ crates/
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
 shell/                  sora-shell: bar, launcher, hidden panels, notifications
+presets/                clyde, gruvbox, ascii-cyber
 examples/
   quickshell-sora-demo/ warm Gruvbox/amber bottom bar and OSD (Quickshell)
   quickshell-sora-wallpaper/ the wallpaper picker (`sora-wallpaper pick`)
@@ -416,6 +417,30 @@ Leave `transform` out unless touches land in the wrong place because the panel i
 turned against the picture (sora does not turn the picture itself). In `sora-shell`
 a swipe from the left or right edge opens that sidebar, a swipe down from the middle
 third of the top edge opens the top panel, and a tap outside closes what is open.
+
+### Presets
+
+```sh
+sora-cli preset list
+sora-cli preset apply gruvbox     # clyde, gruvbox, ascii-cyber
+sora-cli preset save my-rice      # how it looks now, as a new preset
+sora-cli preset reset             # as config.toml says
+```
+
+A preset is a folder in `~/.config/sora/presets/` with a `preset.toml`: `[appearance]`
+(borders, radius, opacity, blur, gaps), `[shell]` `font` and `opacity`,
+`[palette.dark]`, `[palette.light]`, and `[wallpaper]` `dark` and `light` with files in
+the folder. Without a wallpaper yours stays. `presets/gruvbox` in the repository is an
+example. A preset can only change the look: everything else in it, commands above all,
+is ignored. It may bring `kitty.conf`, `btop.theme` and `fastfetch.jsonc` (or
+`kitty-light.conf`, ...); without them sora makes files for these programs from the
+colours:
+
+| File | Use |
+|---|---|
+| `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`, follows at once |
+| `~/.config/sora/theme/btop.theme` | `color_theme` in `btop.conf`, with the full path; read when btop starts |
+| `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
 ### Changing settings from programs: overrides.toml
 

@@ -357,4 +357,34 @@ mod tests {
             assert!(ansi[4].2 > ansi[4].0, "blue {:?}", ansi[4]);
         }
     }
+
+    #[test]
+    fn shipped_presets_are_complete_and_readable() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
+        let mut count = 0;
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let text = std::fs::read_to_string(entry.path().join("preset.toml")).unwrap();
+            let doc: toml_edit::DocumentMut = text.parse().unwrap();
+            for scheme in ["light", "dark"] {
+                let place = format!("{} {scheme}", entry.path().display());
+                if let Some(picture) = sora_config::get(&doc, &format!("wallpaper.{scheme}")) {
+                    let picture = entry.path().join(picture.as_str().unwrap());
+                    assert!(picture.is_file(), "{place}");
+                }
+                let mut p = plain(0, 0, 0);
+                let table = doc["palette"][scheme].as_table().unwrap();
+                assert_eq!(table.len(), 24, "{place}");
+                for (name, item) in table {
+                    let colour = Rgb::parse(item.as_str().unwrap()).unwrap();
+                    assert!(p.set(name, colour), "{place}: {name}");
+                }
+                assert!(contrast(p.foreground, p.background) >= 7.0, "{place}");
+                for colour in [p.accent, p.muted, p.alert] {
+                    assert!(contrast(colour, p.background) >= 4.5, "{place}: {colour:?}");
+                }
+                count += 1;
+            }
+        }
+        assert_eq!(count, 6);
+    }
 }

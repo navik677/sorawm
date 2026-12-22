@@ -502,7 +502,7 @@ pub fn default_config() -> Config {
 
 /// The settings that sora-wallpaper turns into a theme.
 fn look_of(doc: &toml_edit::DocumentMut) -> String {
-    ["wallpaper", "palette"]
+    ["wallpaper", "palette", "preset"]
         .iter()
         .filter_map(|section| doc.get(section))
         .map(sora_config::json)

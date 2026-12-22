@@ -17,6 +17,9 @@
 - **Light and dark**: `[appearance] theme_mode = "light" | "dark" | "auto"` changes colours,
   wallpaper (`[wallpaper] light`, `dark`), GTK, Qt and browsers together, `auto` by the time
   of day. `[palette.light]` and `[palette.dark]` fix colours. `sora-shell toggle theme`.
+- **Presets**: `sora-cli preset list | apply NAME | save NAME | reset` change colours, wallpaper,
+  corners, blur, gaps and font together. `clyde`, `gruvbox` and `ascii-cyber` are included, each
+  light and dark. New generated files for btop and fastfetch.
 - **overrides.toml** and `sora-config`: programs change settings there and never write
   `config.toml`. `sora-cli reload` reads the configuration at once and reports mistakes.
 - **Touch screens**: several fingers, taps focus windows and close menus, and the lock

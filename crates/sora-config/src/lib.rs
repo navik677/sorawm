@@ -6,6 +6,7 @@
 
 pub mod binds;
 pub mod mode;
+pub mod presets;
 
 use std::{
     env, fs, io,

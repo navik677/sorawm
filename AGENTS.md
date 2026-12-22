@@ -81,6 +81,7 @@ crates/
 packaging/              installer, login session, portal preferences
 shell/                  sora-shell: bar, launcher, hidden panels, notifications, OSD
                         (Quickshell; separate program, needs only sora-cli)
+presets/                clyde, gruvbox, ascii-cyber (pictures drawn for sora)
 examples/
   quickshell-sora-demo/ demo bar shell (Quickshell) — lives outside the
                         compositor by design; shells are never compiled in
@@ -124,6 +125,10 @@ windows, layer surfaces, focus borders, then the lock screen on top.
   config goes through `sora_config::read` (`Theme.qml` layers the two itself).
 - **IPC is line-oriented**: one request per connection, one response
   line. Keep `sora-cli` a thin pass-through; no logic in the client.
+  `sora-cli preset ...` is the one exception: it starts `sora-config`, which works
+  on files and needs no running compositor.
+- **Presets are untrusted**: only the keys in `presets::LOOK` are taken over, and
+  pieces for other programs are filtered. Never let one run a command.
 
 ## Never disturb the user's session
 
