@@ -17,6 +17,24 @@ fully closed as of **2026-12-22**. Current version: **0.3.0** (alpha).
   `wayland-client` thread through a `UnixStream` pair to a headless
   `Display<Sora>` (toplevels + `zwlr_layer_shell_v1` surfaces).
 
+## Parity work (branch `shell-parity`, from 2026-12-23)
+
+Goal: nothing missing for someone coming from illogical-impulse, Caelestia or
+Noctalia. **To resume: take the next row of `docs/PARITY.md`** (priority, then
+size). One commit per feature; no push, no merge.
+
+### Decisions
+
+- Idle, night light and the overview live in the compositor: they must work
+  without the shell, and only sora can do them without copying every frame.
+- Everything else is a part of `sora-shell`.
+
+### Packages to install by hand (none was installed)
+
+| Package | For |
+|---|---|
+| `tesseract` + `tesseract-langpack-*` | text recognition in screenshots |
+
 ## Audit fixes (2026-12-20 findings, resolved 2026-12-22)
 
 - [x] Demo bar workspace off-by-one; focus cycling z-order oscillation;

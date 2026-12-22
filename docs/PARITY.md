@@ -1,0 +1,136 @@
+# Parity with other complete desktops
+
+What someone coming from [illogical-impulse](https://github.com/end-4/dots-hyprland) (**ii**),
+[Caelestia](https://github.com/caelestia-dots/shell) (**cae**) or
+[Noctalia](https://github.com/noctalia-dev/noctalia-shell) (**noc**) finds here. Written from the
+source trees as of 2026-12-22 and from sora's own code, not from its docs. Only behaviour was
+compared: ii and cae are GPL, so no code, QML or pictures come from them.
+
+- **State**: `done`, `partial` (what is missing stands behind it), `missing`, `no` (decided against, with the reason).
+- **Size**: S below 100 lines, M a few hundred, L a subsystem, XL several.
+- **Priority**: 1 daily use, 2 noticed within a week, 3 extra.
+
+A row changes its state in the commit that builds it. Order of work: priority, then size.
+
+## Shell
+
+| Feature | ii | cae | noc | sora | Size | Prio |
+|---|---|---|---|---|---|---|
+| Bar: four sides, styles, modules by choice | yes | left only | yes | done | | |
+| Bar: workspaces, title, clock, media, tray, load, network, battery | yes | yes | yes | done | | |
+| Bar: privacy (microphone, camera or screen in use) | yes | no | yes | missing | M | 2 |
+| Bar: user-defined module (command) | no | no | yes | missing | S | 3 |
+| Bar: hide and show by key | yes | yes | yes | missing | S | 2 |
+| Taskbar / dock with pinned programs | yes | no | yes | missing | M | 2 |
+| Launcher: programs by use, calculator, clipboard, emoji, commands | yes | yes | yes | done | | |
+| Launcher: open windows | no | no | yes | missing | S | 2 |
+| Launcher: web search, actions of the desktop entry, shell actions | yes | partly | yes | partial: none of the three | S | 2 |
+| Overview of all workspaces with live windows, drag between them | yes | no | yes (window switcher) | missing (alt+tab only) | L | 1 |
+| Dashboard: load, traffic, processes | yes | yes | yes | done | | |
+| Dashboard: GPU | no | yes | yes | missing | S | 3 |
+| Control center: Wi-Fi, Bluetooth, sliders, quiet, record, theme | yes | yes | yes | done | | |
+| Control center: night light, keep awake, power profile, microphone, screenshot, colour picker, airplane, game mode | yes | yes | yes | missing (profile in the bar only) | M | 1 |
+| Notifications: popups, actions, list, quiet, critical | yes | yes | yes | done | | |
+| Notifications: grouped by program, time, history over a restart | yes | yes | yes | missing | M | 1 |
+| Notifications: inline reply | no | no | yes | missing | S | 3 |
+| OSD: volume, brightness, layout, Caps Lock | yes | yes | yes | done | | |
+| Media: cover, seek, controls | yes | yes | yes | done | | |
+| Media: choose between players | yes | yes | yes | missing | S | 2 |
+| Lyrics, synchronised | yes | yes | no | done | | |
+| Audio visualiser | yes | yes | yes | missing | S | 3 |
+| Song recognition | yes | no | no | missing; needs `songrec` | S | 3 |
+| Session menu: lock, suspend, log out, reboot, power off | yes | yes | yes | partial: no hibernate | S | 2 |
+| Clipboard history, text | yes | yes | yes | done | | |
+| Clipboard history: pictures, delete, wipe | yes | yes | yes | missing | S | 2 |
+| Calendar | yes | yes | yes | done | | |
+| Calendar: events (ics) | no | no | yes | missing | M | 3 |
+| To-do list, timer, notes | yes | no | plugin | missing | M | 3 |
+| Weather | yes | yes | yes | done | | |
+| Tray with menus | yes | yes | yes | done | | |
+| AI chat | yes | no | plugin | missing (limits and status only) | M | 2 |
+| Translator | yes | no | plugin | missing | S | 3 |
+| Cheat sheet of the keys | yes | no | no | partial: a page of the settings | S | 2 |
+| On-screen keyboard | yes | no | no | missing; needs virtual-keyboard-v1 | L | 3 |
+| Desktop widgets (clock, weather, media) | yes | yes | yes | missing | M | 3 |
+| Screen corners, hot corners | yes | yes | yes | done as edges | | |
+| Anime browser, periodic table, crosshair, FPS limiter | yes | no | no | no: not a part of a desktop | | |
+| Plugins | no | no | yes | no: IPC, `sora-cli subscribe` and the custom module are the interface | | |
+| Settings window | yes | yes | yes | done | | |
+| First run: welcome, choice of a look, keys | yes | no | yes | missing; a new user gets the demo bar and mako | M | 1 |
+
+## Screen
+
+| Feature | ii | cae | noc | sora | Size | Prio |
+|---|---|---|---|---|---|---|
+| Screenshot of a region, window or the screen, on a frozen picture | yes | yes | yes | missing (`grim` by hand) | M | 1 |
+| Annotation | swappy | yes | yes | missing | M | 2 |
+| OCR | yes | no | no | missing; needs `tesseract` | S | 2 |
+| Picture search, QR codes | yes | no | no | missing; search uploads the picture, so QR only | S | 3 |
+| Colour picker | yes | yes | yes | missing | S | 1 |
+| Recording: whole screen | yes | yes | plugin | done | | |
+| Recording: region, sound | yes | yes | plugin | missing | S | 2 |
+| Night light, by hand and by time | yes | no | yes | missing: no gamma control either | M | 1 |
+| Zoom | yes | no | no | missing | M | 3 |
+| Brightness of external displays (ddcutil) | yes | yes | yes | missing | S | 3 |
+
+## Look
+
+| Feature | ii | cae | noc | sora | Size | Prio |
+|---|---|---|---|---|---|---|
+| Wallpaper: picker, video, restore | yes | yes | yes | done | | |
+| Wallpaper: random, change by time | yes | yes | yes | missing | S | 2 |
+| Colours from the wallpaper: borders, shell, lock, kitty, fuzzel, btop, dunst | yes | yes | yes | done | | |
+| Colours for GTK 3/4 | yes | yes | yes | missing (light/dark only) | S | 1 |
+| Colours for Qt 5/6 (KDE, qt6ct) | yes | yes | yes | missing | S | 1 |
+| Colours for foot, alacritty, ghostty and running terminals | yes | yes | yes | missing | S | 1 |
+| Light, dark, automatic | yes | yes | yes | done | | |
+| Presets of a whole look | no | schemes | schemes | done | | |
+
+## Session
+
+| Feature | ii | cae | noc | sora | Size | Prio |
+|---|---|---|---|---|---|---|
+| Lock screen: PAM, clock, layout | yes | yes | yes | done | | |
+| Lock screen: fingerprint | yes | yes | yes | partial: through PAM, untested | S | 2 |
+| Lock screen: media, notifications, weather | no | yes | yes | no for messages: they may be private; rest missing | M | 3 |
+| Idle: lock, screen off, suspend | hypridle | yes | yes | missing; the protocol alone | M | 1 |
+| Lock before sleep, whoever asks for it | hypridle | yes | yes | missing (session menu only) | S | 1 |
+| Keep awake | yes | yes | yes | missing (protocol only) | S | 1 |
+| Battery warnings, suspend when empty | yes | yes | yes | missing | S | 1 |
+| Power profiles | yes | yes | yes | done | | |
+| polkit agent | yes | no | yes | missing: nothing asks for the password | M | 1 |
+| Keyring | gnome-keyring | dots | yes | no: gnome-keyring over PAM does it | | |
+
+## Network and sound
+
+| Feature | ii | cae | noc | sora | Size | Prio |
+|---|---|---|---|---|---|---|
+| Wi-Fi: list, password, connect | yes | yes | yes | done | | |
+| Wi-Fi: forget, wrong password told, hidden networks | partly | yes | yes | missing | S | 2 |
+| VPN | no | yes | yes | missing | S | 2 |
+| Bluetooth: list, pair, connect, battery | yes | yes | yes | done | | |
+| Bluetooth: forget | yes | yes | yes | missing | S | 2 |
+| Sound: volume and microphone | yes | yes | yes | done | | |
+| Sound: volume of each program, choice of device | yes | yes | yes | missing | M | 1 |
+
+## Compositor
+
+| Feature | ii (Hyprland) | cae (Hyprland) | noc (any) | sora | Size | Prio |
+|---|---|---|---|---|---|---|
+| Tiling, floating, scratchpad, rules, animations, blur | yes | yes | n/a | done | | |
+| Several monitors, hotplug | yes | yes | yes | missing: one output | XL | 1 |
+| Touchpad: swipe between workspaces, pinch for programs | yes | yes | n/a | missing: no gestures at all | M | 1 |
+| Gamma control protocol (wlsunset, gammastep) | yes | yes | n/a | missing | M | 2 |
+| Global media keys without a config | yes | yes | n/a | missing: a new config must bind them | S | 1 |
+| Pin a floating window | yes | yes | n/a | missing | S | 2 |
+| Screen sharing (portal) | yes | yes | n/a | partial: through xdg-desktop-portal-wlr | S | 2 |
+| ext-image-copy-capture | yes | yes | n/a | missing: zwlr-screencopy only | M | 3 |
+| ext-workspace | yes | yes | used | missing | M | 3 |
+
+## Install
+
+| Feature | ii | cae | noc | sora | Size | Prio |
+|---|---|---|---|---|---|---|
+| One command, uninstall | yes | dots | packages | done | | |
+| Tells what is missing | yes | no | no | done; the list grows with every feature | | |
+| Packages (AUR, COPR, Nix) | no | yes | yes | missing: needs accounts of the owner | M | 3 |
