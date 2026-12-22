@@ -13,7 +13,7 @@ use smithay::{
     backend::{
         allocator::{Buffer as _, dmabuf::Dmabuf, format::FormatSet},
         drm::DrmNode,
-        input::KeyState,
+        input::{KeyState, TouchSlot},
         renderer::{
             element::{memory::MemoryRenderBuffer, solid::SolidColorBuffer},
             utils::on_commit_buffer_handler,
@@ -552,6 +552,12 @@ pub struct Sora {
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
+    /// Not drawn after a touch, until the mouse moves again.
+    pub pointer_hidden: bool,
+    /// Fingers on the screen, where they were last.
+    pub touch_points: HashMap<TouchSlot, Point<f64, Logical>>,
+    /// Number of touch screens plugged in.
+    pub touch_screens: usize,
     /// What the pointer was last pointed at, see `refresh_pointer_focus`.
     pub last_pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
     /// Tiling zone applied on the last layout pass; layer-surface commits
@@ -869,15 +875,22 @@ impl Sora {
     /// Returns true when a layer surface consumed the point, so the click
     /// must not focus a window underneath.
     pub fn focus_layer_at(&mut self, pos: Point<f64, Logical>, serial: Serial) -> bool {
-        let Some((surface, _)) = self.layer_surface_at(pos) else {
+        match self.layer_surface_at(pos) {
+            Some((surface, _)) => self.focus_layer_surface(&surface, serial),
+            None => false,
+        }
+    }
+
+    /// Whether `surface` belongs to a layer surface, which gets the keyboard
+    /// if it wants it.
+    pub fn focus_layer_surface(&mut self, surface: &WlSurface, serial: Serial) -> bool {
+        let layer = layer_map_for_output(&self.output)
+            .layer_for_surface(surface, WindowSurfaceType::ALL)
+            .cloned();
+        let Some(layer) = layer else {
             return false;
         };
-        let layer = layer_map_for_output(&self.output)
-            .layer_for_surface(&surface, WindowSurfaceType::ALL)
-            .cloned();
-        if let Some(layer) = layer
-            && layer.can_receive_keyboard_focus()
-        {
+        if layer.can_receive_keyboard_focus() {
             let keyboard = self.keyboard.clone();
             keyboard.set_focus(
                 self,
@@ -3617,7 +3630,7 @@ mod tests {
         use std::sync::atomic::Ordering;
         let mut server = TestServer::new();
         server.toplevel_buffered("A", "app-a", 200, 200);
-        server.call(crate::test_support::Command::Popup);
+        server.call(crate::test_support::Command::Popup { grab: false });
         assert_eq!(server.frames_done.load(Ordering::SeqCst), 0);
         crate::render::finish_frame(&mut server.state, std::time::Instant::now());
         server.pump_events();

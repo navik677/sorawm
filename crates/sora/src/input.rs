@@ -11,7 +11,7 @@ use smithay::{
         input::{
             AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event as _, InputEvent, KeyState,
             KeyboardKeyEvent, MouseButton, PointerAxisEvent, PointerButtonEvent,
-            PointerMotionEvent,
+            PointerMotionEvent, TouchEvent as _,
         },
         libinput::LibinputInputBackend,
         winit::WinitEvent,
@@ -21,6 +21,7 @@ use smithay::{
         pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
     },
     output::Mode,
+    reexports::input::DeviceCapability,
     utils::{Physical, Point, Scale, Size},
 };
 
@@ -248,6 +249,7 @@ pub fn pointer_motion(
     ));
     tracing::debug!(?logical, "pointer motion");
     state.pointer_pos = logical;
+    state.pointer_hidden = false;
     state.full_damage = true;
     if let Some(grab) = state.drag.clone() {
         state.apply_drag(&grab, logical);
@@ -595,6 +597,27 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
                 time,
             );
         }
+        WinitEvent::Input(InputEvent::TouchDown { event }) => {
+            // The parent does not say beforehand whether it has a touch screen.
+            if app.state.touch_screens == 0 {
+                app.state.touch_screens_changed(true);
+            }
+            let scale = Scale::from(crate::render::output_scale(&app.state));
+            let pos = Point::<f64, Physical>::from((event.x(), event.y())).to_logical(scale);
+            app.state.touch_down(event.slot(), pos, event.time_msec());
+            app.state.touch_frame();
+        }
+        WinitEvent::Input(InputEvent::TouchMotion { event }) => {
+            let scale = Scale::from(crate::render::output_scale(&app.state));
+            let pos = Point::<f64, Physical>::from((event.x(), event.y())).to_logical(scale);
+            app.state.touch_motion(event.slot(), pos, event.time_msec());
+            app.state.touch_frame();
+        }
+        WinitEvent::Input(InputEvent::TouchUp { event }) => {
+            app.state.touch_up(event.slot(), event.time_msec());
+            app.state.touch_frame();
+        }
+        WinitEvent::Input(InputEvent::TouchCancel { .. }) => app.state.touch_cancel(),
         WinitEvent::Input(InputEvent::Keyboard { event }) => {
             let keycode = event.key_code();
             let key_state = event.state();
@@ -625,7 +648,7 @@ fn libinput_mouse_button(code: u32) -> Option<MouseButton> {
 /// device. Libinput defaults taps to disabled, so tap-to-click must be
 /// enabled explicitly.
 fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::input::Device) {
-    use smithay::reexports::input::{DeviceCapability, ScrollMethod};
+    use smithay::reexports::input::ScrollMethod;
 
     let touchpad = device.config_tap_finger_count() > 0;
     tracing::info!(
@@ -633,6 +656,7 @@ fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::inpu
         touchpad,
         pointer = device.has_capability(DeviceCapability::Pointer),
         keyboard = device.has_capability(DeviceCapability::Keyboard),
+        touch = device.has_capability(DeviceCapability::Touch),
         "input device added"
     );
     if touchpad {
@@ -652,14 +676,28 @@ fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::inpu
     }
 }
 
+/// The touch screen covers the output, as there is only one.
+fn touch_position(
+    state: &Sora,
+    event: &impl AbsolutePositionEvent<LibinputInputBackend>,
+) -> Point<f64, smithay::utils::Logical> {
+    event.position_transformed(state.output_size)
+}
+
 /// Handles one libinput event from the native DRM backend.
 pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBackend>) {
     match event {
         InputEvent::DeviceAdded { mut device } => {
             configure_libinput_device(&app.state, &mut device);
+            if device.has_capability(DeviceCapability::Touch) {
+                app.state.touch_screens_changed(true);
+            }
         }
         InputEvent::DeviceRemoved { device } => {
             tracing::info!(name = %device.name(), "input device removed");
+            if device.has_capability(DeviceCapability::Touch) {
+                app.state.touch_screens_changed(false);
+            }
         }
         InputEvent::Keyboard { event } => {
             let keycode = event.key_code();
@@ -724,6 +762,17 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
                 },
             );
         }
+        InputEvent::TouchDown { event } => {
+            let pos = touch_position(&app.state, &event);
+            app.state.touch_down(event.slot(), pos, event.time_msec());
+        }
+        InputEvent::TouchMotion { event } => {
+            let pos = touch_position(&app.state, &event);
+            app.state.touch_motion(event.slot(), pos, event.time_msec());
+        }
+        InputEvent::TouchUp { event } => app.state.touch_up(event.slot(), event.time_msec()),
+        InputEvent::TouchFrame { .. } => app.state.touch_frame(),
+        InputEvent::TouchCancel { .. } => app.state.touch_cancel(),
         _ => {}
     }
 }

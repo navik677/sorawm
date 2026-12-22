@@ -78,6 +78,7 @@ impl Sora {
     fn release_input(&mut self) {
         self.end_drag();
         self.dismiss_popup_grab();
+        self.touch_cancel();
         let serial = self.next_serial();
         let keyboard = self.keyboard.clone();
         if keyboard.is_grabbed() {

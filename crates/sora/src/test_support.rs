@@ -16,7 +16,7 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
     protocol::{
         wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm,
-        wl_shm_pool, wl_surface,
+        wl_shm_pool, wl_surface, wl_touch,
     },
 };
 use wayland_protocols::xdg::shell::client::{
@@ -72,6 +72,16 @@ pub(crate) enum PointerEvent {
     Frame,
 }
 
+/// Touch events observed by the test client.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TouchEvent {
+    Down { id: i32, x: f64, y: f64 },
+    Motion { id: i32, x: f64, y: f64 },
+    Up { id: i32 },
+    Frame,
+    Cancel,
+}
+
 #[derive(Default)]
 struct ClientData {
     compositor: Option<wl_compositor::WlCompositor>,
@@ -88,6 +98,8 @@ struct ClientData {
     pools: Vec<wl_shm_pool::WlShmPool>,
     buffers: Vec<wl_buffer::WlBuffer>,
     pointer_events: Arc<Mutex<Vec<PointerEvent>>>,
+    touch: Option<wl_touch::WlTouch>,
+    touch_events: Arc<Mutex<Vec<TouchEvent>>>,
     popups: Vec<(
         xdg_popup::XdgPopup,
         xdg_surface::XdgSurface,
@@ -238,13 +250,42 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for ClientData {
 
 impl Dispatch<wl_seat::WlSeat, ()> for ClientData {
     fn event(
-        _state: &mut Self,
-        _proxy: &wl_seat::WlSeat,
-        _event: <wl_seat::WlSeat as Proxy>::Event,
+        state: &mut Self,
+        proxy: &wl_seat::WlSeat,
+        event: <wl_seat::WlSeat as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities { capabilities } = event
+            && let Ok(capabilities) = capabilities.into_result()
+        {
+            let touch = capabilities.contains(wl_seat::Capability::Touch);
+            if touch && state.touch.is_none() {
+                state.touch = Some(proxy.get_touch(qh, ()));
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for ClientData {
+    fn event(
+        state: &mut Self,
+        _proxy: &wl_touch::WlTouch,
+        event: wl_touch::Event,
         _data: &(),
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        let event = match event {
+            wl_touch::Event::Down { id, x, y, .. } => TouchEvent::Down { id, x, y },
+            wl_touch::Event::Motion { id, x, y, .. } => TouchEvent::Motion { id, x, y },
+            wl_touch::Event::Up { id, .. } => TouchEvent::Up { id },
+            wl_touch::Event::Frame => TouchEvent::Frame,
+            wl_touch::Event::Cancel => TouchEvent::Cancel,
+            _ => return,
+        };
+        state.touch_events.lock().unwrap().push(event);
     }
 }
 
@@ -399,7 +440,10 @@ pub(crate) enum Command {
         height: i32,
     },
     /// Maps a popup on the last toplevel and requests a frame callback.
-    Popup,
+    Popup {
+        /// As a menu, which takes all input.
+        grab: bool,
+    },
     DestroyLastPopup,
     DestroyLastToplevel,
     DestroyLastLayer,
@@ -428,6 +472,7 @@ pub(crate) struct TestServer {
     replies: mpsc::Receiver<()>,
     client: Option<thread::JoinHandle<()>>,
     pointer_events: Arc<Mutex<Vec<PointerEvent>>>,
+    touch_events: Arc<Mutex<Vec<TouchEvent>>>,
     pub frames_done: Arc<AtomicU64>,
 }
 
@@ -550,6 +595,9 @@ impl TestServer {
             should_exit: false,
             output_size: Size::from((1000, 800)),
             popup_manager: PopupManager::default(),
+            pointer_hidden: false,
+            touch_points: Default::default(),
+            touch_screens: 0,
             pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
             last_pointer_focus: None,
             last_tiling_zone: Some(smithay::utils::Rectangle::from_size(Size::from((
@@ -577,6 +625,8 @@ impl TestServer {
         let (reply_tx, replies) = mpsc::channel::<()>();
         let pointer_events = Arc::new(Mutex::new(Vec::new()));
         let client_events = Arc::clone(&pointer_events);
+        let touch_events = Arc::new(Mutex::new(Vec::new()));
+        let client_touches = Arc::clone(&touch_events);
         let frames_done = Arc::new(AtomicU64::new(0));
         let client_frames = Arc::clone(&frames_done);
         let client = thread::spawn(move || {
@@ -586,6 +636,7 @@ impl TestServer {
             let _registry = conn.display().get_registry(&qh, ());
             let mut data = ClientData {
                 pointer_events: client_events,
+                touch_events: client_touches,
                 frames_done: client_frames,
                 ..ClientData::default()
             };
@@ -669,7 +720,7 @@ impl TestServer {
                             surface.commit();
                         }
                     }
-                    Command::Popup => {
+                    Command::Popup { grab } => {
                         if let (Some(compositor), Some(wm_base), Some(parent)) = (
                             data.compositor.as_ref(),
                             data.wm_base.as_ref(),
@@ -681,6 +732,9 @@ impl TestServer {
                             let surface = compositor.create_surface(&qh, ());
                             let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
                             let popup = xdg_surface.get_popup(Some(parent), &positioner, &qh, ());
+                            if let (true, Some(seat)) = (grab, &data.seat) {
+                                popup.grab(seat, 0);
+                            }
                             surface.frame(&qh, ());
                             surface.commit();
                             data.popups.push((popup, xdg_surface, surface));
@@ -788,6 +842,7 @@ impl TestServer {
             replies,
             client: Some(client),
             pointer_events,
+            touch_events,
             frames_done,
         };
         server.pump();
@@ -836,6 +891,10 @@ impl TestServer {
 
     pub(crate) fn take_pointer_events(&self) -> Vec<PointerEvent> {
         std::mem::take(&mut *self.pointer_events.lock().unwrap())
+    }
+
+    pub(crate) fn take_touch_events(&self) -> Vec<TouchEvent> {
+        std::mem::take(&mut *self.touch_events.lock().unwrap())
     }
 
     pub(crate) fn layer(&mut self, height: i32, exclusive: i32, bottom: bool) {

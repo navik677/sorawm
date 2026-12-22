@@ -21,6 +21,7 @@ mod session_lock;
 mod state;
 #[cfg(test)]
 mod test_support;
+mod touch;
 mod xwayland;
 mod zwlr_toplevel;
 
@@ -300,6 +301,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         should_exit: false,
         output_size,
         popup_manager: PopupManager::default(),
+        pointer_hidden: false,
+        touch_points: Default::default(),
+        touch_screens: 0,
         pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
         last_pointer_focus: None,
         last_tiling_zone: None,

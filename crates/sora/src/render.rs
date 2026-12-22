@@ -716,7 +716,7 @@ pub fn build_scene(
     let mut windows: Vec<(usize, WindowGroup)> = Vec::new();
 
     // Cursor is topmost (front-to-back list: cursor first).
-    if draw_cursor {
+    if draw_cursor && !state.pointer_hidden {
         let status = state.cursor_status.clone();
         match status {
             CursorImageStatus::Hidden => {}

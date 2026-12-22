@@ -1008,6 +1008,10 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   shell. The stand did not show it, because `layer_open` is off by default: test
   the shell with these animations on as well. Restarting or reloading is not needed
   for the rule, it is read when a surface appears.
+- Touch: `touch.rs`. The seat has `wl_touch` only while a touch screen is plugged in.
+  Taps up to 8 px from an edge hit a thin layer surface there. Checked with a Wayland
+  client in the tests and with sora-shell and injected touches; never on real hardware
+  (this machine has no touch screen). No gestures, no on-screen keyboard.
 - Video wallpaper: `examples/quickshell-sora-wallpaper-video`, a process of its own above
   swaybg with the still picture, found again by `SORA_WALLPAPER_VIDEO` in its
   environment. Measured in cage at 1080p30 on Meteor Lake, share of one core: VP9 and AV1
