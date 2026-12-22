@@ -50,12 +50,23 @@ use smithay::{
 use app::App;
 use state::{ClientState, Sora};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
-    run()
+    if let Err(err) = run() {
+        let mut chain = err.to_string();
+        let mut source = err.source();
+        while let Some(cause) = source {
+            chain.push_str(" <- ");
+            chain.push_str(&cause.to_string());
+            source = cause.source();
+        }
+        tracing::error!(error = %chain, "sora exited with an error");
+        eprintln!("sora: fatal: {chain}");
+        std::process::exit(1);
+    }
 }
 
 fn config_path() -> std::path::PathBuf {
@@ -259,6 +270,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     } else if let app::RenderBackend::Drm(drm) = &mut app.backend {
         drm.install_sources(&handle)?;
+        tracing::info!("DRM/libinput/session sources installed");
     }
 
     // Wayland client connections.

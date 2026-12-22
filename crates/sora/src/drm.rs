@@ -128,20 +128,25 @@ fn find_connector(device: &DrmDevice) -> Result<(connector::Info, crtc::Handle, 
 
 /// Initializes libseat, the primary DRM device, GBM/EGL rendering and output.
 pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std::error::Error>> {
+    tracing::info!("initializing DRM/libinput session backend");
     let (mut session, session_notifier) =
         LibSeatSession::new().map_err(|err| format!("libseat session failed: {err}"))?;
     let seat_name = session.seat();
+    tracing::info!(seat = %seat_name, active = session.is_active(), "libseat session opened");
     let path =
         primary_gpu(&seat_name)?.ok_or_else(|| format!("no DRM GPU found on seat {seat_name}"))?;
     tracing::info!(device = %path.display(), seat = %seat_name, "opening DRM device");
 
-    let fd = session.open(
-        &path,
-        OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
-    )?;
+    let fd = session
+        .open(
+            &path,
+            OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
+        )
+        .map_err(|err| format!("libseat open {}: {err}", path.display()))?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-    let (drm_device, device_notifier) = DrmDevice::new(fd.clone(), true)?;
-    let gbm = GbmDevice::new(fd.clone())?;
+    let (drm_device, device_notifier) =
+        DrmDevice::new(fd.clone(), true).map_err(|err| format!("DrmDevice::new: {err}"))?;
+    let gbm = GbmDevice::new(fd.clone()).map_err(|err| format!("GbmDevice::new: {err}"))?;
     let node = DrmNode::from_path(&path)?;
     let render_node = node
         .node_with_type(NodeType::Render)
