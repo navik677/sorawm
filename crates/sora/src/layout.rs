@@ -4,10 +4,6 @@
 //! leaves carry stable window ids. The compositor maps its windows to ids
 //! and assigns geometry via [`Layout::for_each_window`].
 
-// The layout is not wired into the compositor event loop yet (M2 step 2);
-// keep the linter quiet about unused API in the meantime.
-#![allow(dead_code)]
-
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 /// Stable identifier of a tiled window.
@@ -148,6 +144,9 @@ impl Layout {
     /// Moves focus to the next/previous window in tree order (wrapping).
     ///
     /// `delta` is +1 for next, -1 for previous. Returns the new focus.
+    // The compositor's focus cycling also includes floating windows, so this
+    // helper is only exercised by unit tests for now.
+    #[allow(dead_code)]
     pub fn cycle_focus(&mut self, delta: i32) -> Option<WindowId> {
         let order = self.order();
         if order.is_empty() {
@@ -217,11 +216,13 @@ fn remove_at(node: &mut Node, window: WindowId) -> bool {
         Node::Leaf(id) => *id == window,
         Node::Split(s) => {
             if matches!(*s.first, Node::Leaf(id) if id == window) {
-                *node = *s.second.clone();
+                let sibling = std::mem::replace(&mut *s.second, Node::Leaf(0));
+                *node = sibling;
                 return true;
             }
             if matches!(*s.second, Node::Leaf(id) if id == window) {
-                *node = *s.first.clone();
+                let sibling = std::mem::replace(&mut *s.first, Node::Leaf(0));
+                *node = sibling;
                 return true;
             }
             // Deeper match: the child already replaced itself with its sibling.
@@ -283,16 +284,27 @@ fn assign(
         Node::Split(s) => {
             let ratio = s.ratio.clamp(0.1, 0.9);
             let (aw, ah) = (area.size.w, area.size.h);
+            // Split along the axis while keeping at least 1 px for the
+            // second child; areas of 1 px or less cannot be split.
+            let split = |span: i32| -> i32 {
+                if span <= 1 {
+                    span.max(0)
+                } else {
+                    ((span as f32) * ratio)
+                        .round()
+                        .clamp(1.0, span as f32 - 1.0) as i32
+                }
+            };
             let (a, b) = match s.orientation {
                 Orientation::Horizontal => {
-                    let w = ((aw as f32) * ratio).round().clamp(1.0, aw as f32 - 1.0) as i32;
+                    let w = split(aw);
                     (
                         Rectangle::new(area.loc, Size::from((w, ah))),
                         Rectangle::new(area.loc + Point::from((w, 0)), Size::from((aw - w, ah))),
                     )
                 }
                 Orientation::Vertical => {
-                    let h = ((ah as f32) * ratio).round().clamp(1.0, ah as f32 - 1.0) as i32;
+                    let h = split(ah);
                     (
                         Rectangle::new(area.loc, Size::from((aw, h))),
                         Rectangle::new(area.loc + Point::from((0, h)), Size::from((aw, ah - h))),
@@ -446,6 +458,21 @@ mod tests {
         let rs = rects(&l, 100, 50);
         let covered: i32 = rs.iter().map(|(_, r)| r.size.w * r.size.h).sum();
         assert_eq!(covered, 100 * 50);
+    }
+
+    #[test]
+    fn tiny_areas_do_not_panic() {
+        let mut l = Layout::new();
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, Some(1), Orientation::Horizontal);
+        for (w, h) in [(0, 0), (1, 1), (1, 10), (10, 1), (2, 2)] {
+            let rs = rects(&l, w, h);
+            assert_eq!(rs.len(), 2);
+            for (_, r) in rs {
+                assert!(r.size.w >= 0 && r.size.h >= 0);
+                assert!(r.size.w <= w && r.size.h <= h);
+            }
+        }
     }
 
     #[test]
