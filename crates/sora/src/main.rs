@@ -12,6 +12,8 @@ mod ipc;
 mod layout;
 mod render;
 mod state;
+#[cfg(test)]
+mod test_support;
 mod zwlr_toplevel;
 
 use std::{

@@ -92,6 +92,9 @@ pub struct WindowEntry {
     pub opacity: f32,
     /// Map time, used for the utility-eviction grace period.
     pub born: std::time::Instant,
+    /// Window rules are applied on the first commit, once the client has
+    /// sent its title/app_id.
+    pub rules_applied: bool,
     pub dirty: bool,
 }
 
@@ -973,18 +976,18 @@ impl Sora {
     }
 
     /// Moves the focused window of the active workspace to `index`.
-    ///
-    /// Floating windows stay floating (they are not inserted into the target
-    /// layout tree). When the focused window leaves the active workspace,
-    /// focus advances to another visible window there (or is dropped); the
-    /// per-workspace focus memory is kept in sync on both ends.
     pub fn move_focused_to_workspace(&mut self, index: usize) {
+        if let Some(id) = self.focused_window() {
+            self.move_window_to_workspace(id, index);
+        }
+    }
+
+    /// Moves `id` to workspace `index`, preserving floating state and keeping
+    /// focus + `workspace_focus` consistent (also used by window rules).
+    fn move_window_to_workspace(&mut self, id: WindowId, index: usize) {
         if index >= self.layouts.len() {
             return;
         }
-        let Some(id) = self.focused_window() else {
-            return;
-        };
         let Some(pos) = self.windows.iter().position(|entry| entry.id == id) else {
             return;
         };
@@ -1001,6 +1004,20 @@ impl Sora {
         }
         self.windows[pos].workspace = index;
         self.windows[pos].dirty = true;
+        if index != self.active_workspace {
+            let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+            let size = if self.windows[pos].floating {
+                self.windows[pos].rect.size
+            } else {
+                zone.size
+            };
+            if let Some(toplevel) = self.windows[pos].window.toplevel() {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                });
+                toplevel.send_configure();
+            }
+        }
         if self.workspace_focus[index].is_none_or(|focused| {
             !self
                 .windows
@@ -1014,12 +1031,20 @@ impl Sora {
         }
         if from == self.active_workspace {
             let serial = self.next_serial();
-            if let Some(next_id) = self.focus_order(self.active_workspace).into_iter().next() {
-                if let Some(next_pos) = self.windows.iter().position(|entry| entry.id == next_id) {
-                    self.focus_window(next_pos, serial);
+            if self.focused == Some(id) {
+                if let Some(next_id) = self
+                    .focus_order(self.active_workspace)
+                    .into_iter()
+                    .find(|next| *next != id)
+                {
+                    if let Some(next_pos) =
+                        self.windows.iter().position(|entry| entry.id == next_id)
+                    {
+                        self.focus_window(next_pos, serial);
+                    }
+                } else {
+                    self.clear_focus(serial);
                 }
-            } else {
-                self.clear_focus(serial);
             }
             self.layout_dirty = true;
             self.full_damage = true;
@@ -1109,6 +1134,102 @@ impl Sora {
             }
         }
         true
+    }
+
+    /// Applies matching `[[window_rule]]` entries once, on the first commit
+    /// (the client sends title/app_id after creating the toplevel role).
+    fn apply_window_rules(&mut self, id: WindowId) {
+        let Some(index) = self.windows.iter().position(|entry| entry.id == id) else {
+            return;
+        };
+        let app_id = self.windows[index].app_id.clone();
+        let title = self.windows[index].title.clone();
+        let rules: Vec<crate::config::WindowRule> = self
+            .config
+            .matching_rules(&app_id, &title)
+            .cloned()
+            .collect();
+        if rules.is_empty() {
+            return;
+        }
+        let mut target_workspace = self.windows[index].workspace;
+        let mut floating = None;
+        let mut opacity = None;
+        let mut width = None;
+        let mut height = None;
+        for rule in &rules {
+            if let Some(workspace) = rule.workspace {
+                target_workspace = workspace.min(self.layouts.len() - 1);
+            }
+            if let Some(value) = rule.floating {
+                floating = Some(value);
+            }
+            if let Some(value) = rule.opacity {
+                opacity = Some(value);
+            }
+            if let Some(value) = rule.width {
+                width = Some(value);
+            }
+            if let Some(value) = rule.height {
+                height = Some(value);
+            }
+        }
+        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+        if let Some(opacity) = opacity {
+            self.windows[index].opacity = opacity;
+        }
+        let current_workspace = self.windows[index].workspace;
+        let entry_floating = self.windows[index].floating;
+        let wants_floating = floating.unwrap_or(entry_floating);
+        if wants_floating && !entry_floating {
+            self.layouts[current_workspace].remove(id);
+            let entry = &mut self.windows[index];
+            entry.floating = true;
+            let size = Size::from((
+                width.unwrap_or(800).min(zone.size.w.max(1)),
+                height.unwrap_or(600).min(zone.size.h.max(1)),
+            ));
+            let loc = Point::from((
+                zone.loc.x + (zone.size.w - size.w) / 2,
+                zone.loc.y + (zone.size.h - size.h) / 2,
+            ));
+            entry.loc = loc;
+            entry.rect = Rectangle::new(loc, size);
+            if let Some(toplevel) = entry.window.toplevel() {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                });
+                toplevel.send_configure();
+            }
+        } else if !wants_floating && entry_floating {
+            let entry = &mut self.windows[index];
+            entry.floating = false;
+            let focus = self.layouts[current_workspace].focus();
+            self.layouts[current_workspace].insert(id, focus, Orientation::Horizontal);
+        } else if wants_floating && (width.is_some() || height.is_some()) {
+            let entry = &mut self.windows[index];
+            let size = Size::from((
+                width.unwrap_or(entry.rect.size.w).min(zone.size.w.max(1)),
+                height.unwrap_or(entry.rect.size.h).min(zone.size.h.max(1)),
+            ));
+            let loc = Point::from((
+                zone.loc.x + (zone.size.w - size.w) / 2,
+                zone.loc.y + (zone.size.h - size.h) / 2,
+            ));
+            entry.loc = loc;
+            entry.rect = Rectangle::new(loc, size);
+            if let Some(toplevel) = entry.window.toplevel() {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                });
+                toplevel.send_configure();
+            }
+        }
+        if target_workspace != self.windows[index].workspace {
+            self.move_window_to_workspace(id, target_workspace);
+        }
+        self.windows[index].dirty = true;
+        self.full_damage = true;
     }
 
     pub fn apply_layout(&mut self, area: Rectangle<i32, Logical>) {
@@ -1213,53 +1334,7 @@ impl XdgShellHandler for Sora {
             "toplevel mapped"
         );
 
-        // Resolve matching window rules (applied in config order, later
-        // values win for fields that are set).
-        let rules: Vec<crate::config::WindowRule> = self
-            .config
-            .matching_rules(&app_id, &title)
-            .cloned()
-            .collect();
-        let mut workspace = self.active_workspace;
-        let mut floating = false;
-        let mut opacity = 1.0f32;
-        let mut rule_width = None;
-        let mut rule_height = None;
-        for rule in &rules {
-            if let Some(target) = rule.workspace {
-                workspace = target.min(self.layouts.len() - 1);
-            }
-            if let Some(value) = rule.floating {
-                floating = value;
-            }
-            if let Some(value) = rule.opacity {
-                opacity = value;
-            }
-            if let Some(value) = rule.width {
-                rule_width = Some(value);
-            }
-            if let Some(value) = rule.height {
-                rule_height = Some(value);
-            }
-        }
-        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
-        let (loc, rect) = if floating {
-            let size = Size::from((
-                rule_width.unwrap_or(800).min(zone.size.w.max(1)),
-                rule_height.unwrap_or(600).min(zone.size.h.max(1)),
-            ));
-            let loc = Point::from((
-                zone.loc.x + (zone.size.w - size.w) / 2,
-                zone.loc.y + (zone.size.h - size.h) / 2,
-            ));
-            (loc, Rectangle::new(loc, size))
-        } else {
-            (
-                Point::from((0, 0)),
-                Rectangle::from_size(Size::from((0, 0))),
-            )
-        };
-
+        let workspace = self.active_workspace;
         let foreign = self
             .foreign_toplevel
             .new_toplevel::<Sora>(title.clone(), app_id.clone());
@@ -1278,43 +1353,26 @@ impl XdgShellHandler for Sora {
             app_id,
             foreign,
             zwlr,
-            loc,
-            rect,
+            loc: Point::from((0, 0)),
+            rect: Rectangle::from_size(Size::from((0, 0))),
             workspace,
-            floating,
+            floating: false,
             maximized: false,
             fullscreen: false,
             minimized: false,
             utility: false,
-            opacity,
+            opacity: 1.0,
             born: std::time::Instant::now(),
+            rules_applied: false,
             dirty: true,
         });
-        if !floating {
-            let focus = self.layouts[workspace].focus();
-            let orientation = self.insert_orientation(workspace);
-            self.layouts[workspace].insert(id, focus, orientation);
-        }
+        let focus = self.layouts[workspace].focus();
+        let orientation = self.insert_orientation(workspace);
+        self.layouts[workspace].insert(id, focus, orientation);
         self.layout_dirty = true;
         self.full_damage = true;
-        if workspace == self.active_workspace {
-            let serial = self.next_serial();
-            self.focus_window(index, serial);
-        } else {
-            // Hidden workspace: remember focus there and send one configure
-            // so the client can finish mapping; the layout pass on switch
-            // will send the real geometry.
-            self.workspace_focus[workspace] = Some(id);
-            let size = if floating { rect.size } else { zone.size };
-            if let Some(entry) = self.windows.get(index)
-                && let Some(toplevel) = entry.window.toplevel()
-            {
-                toplevel.with_pending_state(|state| {
-                    state.size = Some(size);
-                });
-                toplevel.send_configure();
-            }
-        }
+        let serial = self.next_serial();
+        self.focus_window(index, serial);
     }
 
     fn new_popup(&mut self, popup: PopupSurface, _positioner: PositionerState) {
@@ -1449,6 +1507,25 @@ impl CompositorHandler for Sora {
                 entry.window.on_commit();
                 entry.dirty = true;
             }
+        }
+        // Apply window rules once the client's app_id/title are known (they
+        // arrive after the toplevel role is created, before the first commit).
+        if let Some(id) = self
+            .windows
+            .iter()
+            .find(|entry| {
+                !entry.rules_applied
+                    && entry
+                        .window
+                        .wl_surface()
+                        .is_some_and(|s| s.id() == surface.id())
+            })
+            .map(|entry| entry.id)
+        {
+            if let Some(entry) = self.windows.iter_mut().find(|e| e.id == id) {
+                entry.rules_applied = true;
+            }
+            self.apply_window_rules(id);
         }
 
         // Lock surfaces repaint through full-frame damage, like layer surfaces.
@@ -1727,6 +1804,168 @@ impl ClientData for ClientState {
 
     fn disconnected(&self, client_id: ClientId, reason: DisconnectReason) {
         tracing::info!(?client_id, ?reason, "client disconnected");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::WindowRule;
+    use crate::test_support::TestServer;
+
+    fn area() -> Rectangle<i32, Logical> {
+        Rectangle::from_size(Size::from((1000, 800)))
+    }
+
+    #[test]
+    fn focus_cycle_is_stable_with_three_windows() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        server.toplevel("C", "app-c");
+        let ids: Vec<WindowId> = server.state.windows.iter().map(|e| e.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert_eq!(server.state.focused, Some(ids[2]));
+        let serial = server.state.next_serial();
+        server.state.cycle_focus(-1, serial);
+        assert_eq!(server.state.focused, Some(ids[1]));
+        let serial = server.state.next_serial();
+        server.state.cycle_focus(-1, serial);
+        assert_eq!(server.state.focused, Some(ids[0]));
+        let serial = server.state.next_serial();
+        server.state.cycle_focus(-1, serial);
+        assert_eq!(server.state.focused, Some(ids[2]));
+        let serial = server.state.next_serial();
+        server.state.cycle_focus(1, serial);
+        assert_eq!(server.state.focused, Some(ids[0]));
+    }
+
+    #[test]
+    fn move_to_workspace_preserves_floating_and_focus() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        let ids: Vec<WindowId> = server.state.windows.iter().map(|e| e.id).collect();
+        server.state.apply_layout(area());
+        // Focus is on B; float it, then move it to workspace 1.
+        server.state.toggle_floating(area());
+        assert!(server.state.windows[1].floating);
+        assert_eq!(server.state.focused, Some(ids[1]));
+        server.state.move_focused_to_workspace(1);
+        let moved = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == ids[1])
+            .unwrap();
+        assert_eq!(moved.workspace, 1);
+        assert!(moved.floating);
+        assert!(!server.state.layouts[1].contains(ids[1]));
+        assert_eq!(server.state.focused, Some(ids[0]));
+        assert_eq!(server.state.workspace_focus[0], Some(ids[0]));
+        assert_eq!(server.state.workspace_focus[1], Some(ids[1]));
+
+        let serial = server.state.next_serial();
+        server.state.switch_workspace(1, serial);
+        assert_eq!(server.state.focused, Some(ids[1]));
+        let serial = server.state.next_serial();
+        server.state.switch_workspace(0, serial);
+        assert_eq!(server.state.focused, Some(ids[0]));
+    }
+
+    #[test]
+    fn window_rules_apply_floating_size_opacity_and_workspace() {
+        let mut server = TestServer::new();
+        server.state.config.window_rules = vec![
+            WindowRule {
+                app_id: Some("kitty".to_string()),
+                floating: Some(true),
+                opacity: Some(0.8),
+                width: Some(300),
+                height: Some(200),
+                ..WindowRule::default()
+            },
+            WindowRule {
+                title: Some("special".to_string()),
+                workspace: Some(2),
+                ..WindowRule::default()
+            },
+        ];
+        server.toplevel("normal", "kitty");
+        let first_id = server.state.windows[0].id;
+        let first = &server.state.windows[0];
+        assert!(first.floating);
+        assert_eq!(first.opacity, 0.8);
+        assert_eq!(first.rect.size, Size::from((300, 200)));
+        assert_eq!(first.loc, Point::from((350, 300)));
+        assert!(!server.state.layouts[0].contains(first_id));
+
+        server.toplevel("a special terminal", "foot");
+        let second_id = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.app_id == "foot")
+            .unwrap()
+            .id;
+        let second = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == second_id)
+            .unwrap();
+        assert_eq!(second.workspace, 2);
+        // A window mapped to a hidden workspace must not steal focus.
+        assert_eq!(server.state.focused, Some(first_id));
+        assert_eq!(server.state.workspace_focus[2], Some(second_id));
+    }
+
+    #[test]
+    fn layer_exclusive_zones_shrink_tiling_zone_and_keep_area_loc() {
+        let mut server = TestServer::new();
+        server.layer(30, 30, false); // top bar
+        server.layer(40, 40, true); // bottom bar
+        let zone = {
+            let mut map = layer_map_for_output(&server.state.output);
+            map.arrange();
+            map.non_exclusive_zone()
+        };
+        assert_eq!(zone.loc, Point::from((0, 30)));
+        assert_eq!(zone.size, Size::from((1000, 730)));
+
+        server.toplevel("term", "foot");
+        let id = server.state.windows[0].id;
+        server.state.apply_layout(zone);
+        let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(entry.loc, zone.loc);
+        assert_eq!(entry.rect, zone);
+
+        // Maximized covers the tiling zone (below the bar), not (0, 0).
+        server.state.set_window_states(
+            id,
+            WindowStates {
+                maximized: true,
+                fullscreen: false,
+                minimized: false,
+            },
+        );
+        server.state.apply_layout(zone);
+        let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(entry.rect, zone);
+
+        // Fullscreen covers the whole output.
+        server.state.set_window_states(
+            id,
+            WindowStates {
+                maximized: false,
+                fullscreen: true,
+                minimized: false,
+            },
+        );
+        server.state.apply_layout(zone);
+        let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(entry.rect.loc, Point::from((0, 0)));
+        assert_eq!(entry.rect.size, Size::from((1000, 800)));
     }
 }
 

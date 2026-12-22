@@ -1482,6 +1482,9 @@ dependencies = [
  "toml_edit",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

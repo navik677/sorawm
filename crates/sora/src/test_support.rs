@@ -1,0 +1,394 @@
+//! Shared test harness: a real (headless) Wayland display + Sora state and a
+//! wayland-client driver thread connected through a UnixStream pair.
+
+use std::{
+    os::unix::net::UnixStream,
+    sync::{Arc, mpsc},
+    thread,
+    time::Duration,
+};
+
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle,
+    protocol::{wl_compositor, wl_registry, wl_surface},
+};
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::{self, ZwlrLayerShellV1},
+    zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
+};
+
+use crate::{
+    state::{ClientState, Sora},
+    zwlr_toplevel::ZwlrToplevelState,
+};
+use smithay::{
+    desktop::PopupManager,
+    input::SeatState,
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    reexports::wayland_server::{Client, Display},
+    utils::Size,
+    wayland::{
+        compositor::CompositorState,
+        foreign_toplevel_list::ForeignToplevelListState,
+        selection::data_device::DataDeviceState,
+        session_lock::SessionLockManagerState,
+        shell::{wlr_layer::WlrLayerShellState, xdg::XdgShellState},
+        shm::ShmState,
+    },
+};
+
+#[derive(Default)]
+struct ClientData {
+    compositor: Option<wl_compositor::WlCompositor>,
+    wm_base: Option<xdg_wm_base::XdgWmBase>,
+    layer_shell: Option<ZwlrLayerShellV1>,
+    surfaces: Vec<wl_surface::WlSurface>,
+    xdg_surfaces: Vec<xdg_surface::XdgSurface>,
+    toplevels: Vec<xdg_toplevel::XdgToplevel>,
+    layers: Vec<ZwlrLayerSurfaceV1>,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for ClientData {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
+            match interface.as_str() {
+                "wl_compositor" => {
+                    state.compositor = Some(registry.bind::<wl_compositor::WlCompositor, _, _>(
+                        name,
+                        version.min(6),
+                        qh,
+                        (),
+                    ));
+                }
+                "xdg_wm_base" => {
+                    state.wm_base = Some(registry.bind::<xdg_wm_base::XdgWmBase, _, _>(
+                        name,
+                        version.min(2),
+                        qh,
+                        (),
+                    ));
+                }
+                "zwlr_layer_shell_v1" => {
+                    state.layer_shell =
+                        Some(registry.bind::<ZwlrLayerShellV1, _, _>(name, version.min(4), qh, ()));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_compositor::WlCompositor, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_compositor::WlCompositor,
+        _event: <wl_compositor::WlCompositor as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_surface::WlSurface,
+        _event: wl_surface::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        proxy: &xdg_wm_base::XdgWmBase,
+        event: xdg_wm_base::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            proxy.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        proxy: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial, .. } = event {
+            proxy.ack_configure(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &xdg_toplevel::XdgToplevel,
+        _event: xdg_toplevel::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZwlrLayerSurfaceV1, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        proxy: &ZwlrLayerSurfaceV1,
+        event: zwlr_layer_surface_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let zwlr_layer_surface_v1::Event::Configure { serial, .. } = event {
+            proxy.ack_configure(serial);
+        }
+    }
+}
+
+impl Dispatch<ZwlrLayerShellV1, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwlrLayerShellV1,
+        _event: zwlr_layer_shell_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+pub(crate) enum Command {
+    Toplevel {
+        title: String,
+        app_id: String,
+    },
+    Layer {
+        height: i32,
+        exclusive: i32,
+        bottom: bool,
+    },
+    Quit,
+}
+
+/// Headless compositor state plus a connected test client.
+pub(crate) struct TestServer {
+    pub display: Display<Sora>,
+    pub state: Sora,
+    commands: mpsc::Sender<Command>,
+    replies: mpsc::Receiver<()>,
+    client: Option<thread::JoinHandle<()>>,
+}
+
+impl TestServer {
+    pub(crate) fn new() -> Self {
+        let display: Display<Sora> = Display::new().unwrap();
+        let dh = display.handle();
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(&dh, "test");
+        let keyboard = seat.add_keyboard(Default::default(), 200, 200).unwrap();
+        let output = Output::new(
+            "TEST-0".to_string(),
+            PhysicalProperties {
+                size: (300, 200).into(),
+                subpixel: Subpixel::Unknown,
+                make: "test".to_string(),
+                model: "test".to_string(),
+            },
+        );
+        let mode = Mode {
+            size: (1000, 800).into(),
+            refresh: 60_000,
+        };
+        output.change_current_state(Some(mode), None, Some(Scale::Integer(1)), None);
+        output.set_preferred(mode);
+        let _global = output.create_global::<Sora>(&dh);
+
+        let state = Sora {
+            compositor_state: CompositorState::new::<Sora>(&dh),
+            xdg_shell_state: XdgShellState::new::<Sora>(&dh),
+            layer_shell: WlrLayerShellState::new::<Sora>(&dh),
+            foreign_toplevel: ForeignToplevelListState::new::<Sora>(&dh),
+            zwlr_toplevel: ZwlrToplevelState::new::<Sora>(&dh),
+            idle_inhibitors: Vec::new(),
+            session_lock: SessionLockManagerState::new::<Sora, _>(&dh, |_client: &Client| true),
+            lock_surfaces: Vec::new(),
+            locked: false,
+            lock_surfaces_seen: false,
+            output,
+            shm_state: ShmState::new::<Sora>(&dh, vec![]),
+            seat_state,
+            data_device_state: DataDeviceState::new::<Sora>(&dh),
+            seat,
+            keyboard,
+            windows: Vec::new(),
+            layouts: vec![
+                crate::layout::Layout::new(),
+                crate::layout::Layout::new(),
+                crate::layout::Layout::new(),
+            ],
+            active_workspace: 0,
+            focused: None,
+            workspace_focus: vec![None, None, None],
+            next_window_id: 0,
+            layout_dirty: true,
+            held_mods: 0,
+            config: crate::config::default_config(),
+            wayland_display: String::new(),
+            should_exit: false,
+            output_size: Size::from((1000, 800)),
+            popup_manager: PopupManager::default(),
+            pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
+            last_tiling_zone: Some(smithay::utils::Rectangle::from_size(Size::from((
+                1000, 800,
+            )))),
+            drag: None,
+            popup_grab: None,
+            ws_anim: None,
+            full_damage: true,
+            serial: 0,
+        };
+
+        let (server_stream, client_stream) = UnixStream::pair().unwrap();
+        server_stream.set_nonblocking(true).unwrap();
+        display
+            .handle()
+            .insert_client(server_stream, Arc::new(ClientState::default()))
+            .unwrap();
+        let (commands, command_rx) = mpsc::channel::<Command>();
+        let (reply_tx, replies) = mpsc::channel::<()>();
+        let client = thread::spawn(move || {
+            let conn = Connection::from_socket(client_stream).unwrap();
+            let mut event_queue = conn.new_event_queue::<ClientData>();
+            let qh = event_queue.handle();
+            let _registry = conn.display().get_registry(&qh, ());
+            let mut data = ClientData::default();
+            event_queue.roundtrip(&mut data).unwrap();
+            while let Ok(command) = command_rx.recv() {
+                match command {
+                    Command::Toplevel { title, app_id } => {
+                        if let (Some(compositor), Some(wm_base)) =
+                            (data.compositor.as_ref(), data.wm_base.as_ref())
+                        {
+                            let surface = compositor.create_surface(&qh, ());
+                            let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
+                            let toplevel = xdg_surface.get_toplevel(&qh, ());
+                            toplevel.set_title(title);
+                            toplevel.set_app_id(app_id);
+                            surface.commit();
+                            data.surfaces.push(surface);
+                            data.xdg_surfaces.push(xdg_surface);
+                            data.toplevels.push(toplevel);
+                        }
+                    }
+                    Command::Layer {
+                        height,
+                        exclusive,
+                        bottom,
+                    } => {
+                        if let Some(layer_shell) = data.layer_shell.as_ref() {
+                            let surface = data.compositor.as_ref().unwrap().create_surface(&qh, ());
+                            let layer_surface = layer_shell.get_layer_surface(
+                                &surface,
+                                None,
+                                zwlr_layer_shell_v1::Layer::Top,
+                                "test".to_string(),
+                                &qh,
+                                (),
+                            );
+                            let mut anchor = Anchor::Left | Anchor::Right;
+                            anchor |= if bottom { Anchor::Bottom } else { Anchor::Top };
+                            layer_surface.set_anchor(anchor);
+                            layer_surface.set_size(0, height.max(0) as u32);
+                            layer_surface.set_exclusive_zone(exclusive);
+                            surface.commit();
+                            data.surfaces.push(surface);
+                            data.layers.push(layer_surface);
+                        }
+                    }
+                    Command::Quit => break,
+                }
+                event_queue.roundtrip(&mut data).unwrap();
+                let _ = reply_tx.send(());
+            }
+        });
+
+        let mut server = Self {
+            display,
+            state,
+            commands,
+            replies,
+            client: Some(client),
+        };
+        server.pump();
+        server
+    }
+
+    pub(crate) fn pump(&mut self) {
+        let _ = self.display.dispatch_clients(&mut self.state);
+        let _ = self.display.flush_clients();
+    }
+
+    pub(crate) fn call(&mut self, command: Command) {
+        self.commands.send(command).unwrap();
+        for _ in 0..2000 {
+            self.pump();
+            match self.replies.try_recv() {
+                Ok(()) => return,
+                Err(mpsc::TryRecvError::Empty) => thread::sleep(Duration::from_millis(1)),
+                Err(mpsc::TryRecvError::Disconnected) => return,
+            }
+        }
+        panic!("test client command timed out");
+    }
+
+    pub(crate) fn toplevel(&mut self, title: &str, app_id: &str) {
+        self.call(Command::Toplevel {
+            title: title.to_string(),
+            app_id: app_id.to_string(),
+        });
+    }
+
+    pub(crate) fn layer(&mut self, height: i32, exclusive: i32, bottom: bool) {
+        self.call(Command::Layer {
+            height,
+            exclusive,
+            bottom,
+        });
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Quit);
+        if let Some(client) = self.client.take() {
+            let _ = client.join();
+        }
+    }
+}

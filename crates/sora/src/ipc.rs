@@ -323,3 +323,86 @@ fn process(state: &mut Sora, request: &str) -> String {
         other => format!("error: unknown command {other}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TestServer;
+    use std::time::Duration;
+
+    trait ReadExt {
+        fn read_available(&mut self) -> String;
+    }
+
+    impl ReadExt for UnixStream {
+        fn read_available(&mut self) -> String {
+            let mut out = Vec::new();
+            let mut buf = [0u8; 512];
+            loop {
+                match self.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => out.extend_from_slice(&buf[..n]),
+                    Err(_) => break,
+                }
+            }
+            String::from_utf8_lossy(&out).into_owned()
+        }
+    }
+
+    #[test]
+    fn process_handles_commands() {
+        let mut server = TestServer::new();
+        server.toplevel("term-a", "foot");
+        let zone = smithay::utils::Rectangle::from_size(smithay::utils::Size::from((1000, 800)));
+        server.state.apply_layout(zone);
+        let state = &mut server.state;
+        assert_eq!(process(state, "workspaces"), "active=0 count=3");
+        assert_eq!(
+            process(state, "version"),
+            format!("sora {}", env!("CARGO_PKG_VERSION"))
+        );
+        assert!(process(state, "bogus").starts_with("error"));
+        assert!(process(state, "workspace nope").starts_with("error"));
+        assert_eq!(process(state, "activewindow"), "term-a 1000x800");
+        assert_eq!(process(state, "workspace 1"), "ok");
+        assert_eq!(state.active_workspace, 1);
+        assert_eq!(process(state, "activewindow"), "none");
+        assert_eq!(process(state, "workspace 0"), "ok");
+        assert_eq!(process(state, "movetoworkspace 2"), "ok");
+        assert_eq!(process(state, "exit"), "ok");
+        assert!(state.should_exit);
+    }
+
+    #[test]
+    fn subscribe_lines_and_broadcast() {
+        let mut server = TestServer::new();
+        server.toplevel("term", "foot");
+        let zone = smithay::utils::Rectangle::from_size(smithay::utils::Size::from((1000, 800)));
+        server.state.apply_layout(zone);
+        let state = &mut server.state;
+        assert_eq!(workspace_line(state), "workspace active=0 count=3");
+        assert_eq!(active_window_line(state), "activewindow term 1000x800");
+
+        let (server_end, mut client_end) = UnixStream::pair().unwrap();
+        client_end
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        let ipc = IpcServer {
+            subscribers: RefCell::new(vec![Subscriber {
+                stream: SharedStream(Rc::new(server_end)),
+                last_workspace: workspace_line(state),
+                last_active: active_window_line(state),
+            }]),
+        };
+        // No change -> no event written.
+        ipc.broadcast(state);
+        assert_eq!(client_end.read_available(), "");
+        // Switching workspace changes both lines.
+        let serial = state.next_serial();
+        state.switch_workspace(1, serial);
+        ipc.broadcast(state);
+        let text = client_end.read_available();
+        assert!(text.contains("workspace active=1 count=3"), "{text}");
+        assert!(text.contains("activewindow none"), "{text}");
+    }
+}
