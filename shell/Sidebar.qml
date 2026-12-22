@@ -107,6 +107,12 @@ Drawer {
                 onToggled: Notifications.silent = !Notifications.silent
             }
             Switch {
+                name: "AWAKE"
+                detail: on ? "No sleep, no lock" : "Sleeps when idle"
+                on: Sora.awake
+                onToggled: Sora.call("awake", "toggle")
+            }
+            Switch {
                 visible: Recorder.available
                 name: "RECORD"
                 detail: on ? "Click to stop" : "Whole screen"

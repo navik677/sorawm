@@ -604,6 +604,7 @@ impl TestServer {
             fractional_scale_state,
             viewporter_state,
             screencopy: crate::screencopy::ScreencopyState::new(&dh),
+            idle: Default::default(),
             idle_notify: crate::idle_notify::IdleNotifyState::new(&dh),
             shortcuts_inhibit:
                 smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<

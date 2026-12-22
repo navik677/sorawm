@@ -505,6 +505,7 @@ pub struct Sora {
     /// wlr-screencopy-v1 pending capture queue.
     pub screencopy: crate::screencopy::ScreencopyState,
     /// ext-idle-notify-v1 notifications.
+    pub idle: crate::idle::Idle,
     pub idle_notify: crate::idle_notify::IdleNotifyState,
     /// wp-cursor-shape-v1 global (kept alive for dispatch).
     #[allow(dead_code)]
@@ -626,12 +627,14 @@ impl Sora {
     /// Records user input for idle-notify clients (resumes idle state).
     pub fn mark_activity(&mut self) {
         self.idle_notify.activity();
+        self.idle_activity();
     }
 
     /// Advances idle notification timers; called from the compositor tick.
     pub fn tick_idle_notify(&mut self) {
         let inhibited = !self.idle_inhibitors.is_empty();
         self.idle_notify.tick(inhibited);
+        self.tick_idle(inhibited);
     }
 
     /// Updates clipboard/primary-selection focus to the current keyboard

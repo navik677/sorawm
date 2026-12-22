@@ -11,6 +11,7 @@ mod config;
 mod drag;
 mod drm;
 mod effects;
+mod idle;
 mod idle_notify;
 mod input;
 mod ipc;
@@ -268,6 +269,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         fractional_scale_state,
         viewporter_state,
         screencopy: crate::screencopy::ScreencopyState::new(&dh),
+        idle: Default::default(),
         idle_notify: crate::idle_notify::IdleNotifyState::new(&dh),
         shortcuts_inhibit:
             smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Sora>(
@@ -426,6 +428,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     xwayland::start(&mut app, &handle);
     app::run_autostart(&app.state);
+    if !app.state.nested {
+        // Not installed next to a bare `sora --drm`: then sleep does not lock.
+        input::spawn_command(
+            "command -v sora-sleep-lock >/dev/null && exec sora-sleep-lock || true",
+            &app.state.wayland_display,
+            app.state.x_display,
+        );
+    }
 
     // Initial frame/layout before blocking for the first event.
     app.tick()?;

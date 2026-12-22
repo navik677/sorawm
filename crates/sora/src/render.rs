@@ -1673,6 +1673,18 @@ pub fn render_frame(
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let scale = Scale::from(output_scale(state));
     let size = backend.window_size();
+    if state.screen_off() {
+        // Nothing to switch off in a window: it shows a black picture.
+        if std::mem::take(&mut state.full_damage) {
+            let (renderer, mut framebuffer) = backend.bind()?;
+            let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
+            frame.clear(Color32F::BLACK, &[Rectangle::from_size(size)])?;
+            let _ = frame.finish()?;
+            drop(framebuffer);
+            backend.submit(Some(&[Rectangle::from_size(size)]))?;
+        }
+        return Ok(false);
+    }
     {
         let (renderer, mut framebuffer) = backend.bind()?;
         let Some(prepared) = prepare_scene(state, renderer, size, scale, render_debug, false)

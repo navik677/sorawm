@@ -128,6 +128,15 @@ exec-once = [
   "command -v mako >/dev/null || exit 0; exec mako",
 ]
 
+# While nobody uses the computer; seconds, 0 = never. A video that plays and
+# `sora-cli awake on` hold it back.
+[idle]
+lock = 600
+screen_off = 660
+screen_off_locked = 60    # instead, once it is locked
+suspend = 0
+suspend_on_ac = false     # also while plugged in
+
 [[bind]]
 keys = "alt"
 key = "q"

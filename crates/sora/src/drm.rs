@@ -88,6 +88,8 @@ pub struct DrmBackend {
     pub sources: Option<DrmSources>,
     pub frame_pending: bool,
     pub active: bool,
+    /// The display was turned off; the next frame turns it on.
+    dark: bool,
 }
 
 /// Result of DRM initialization: backend + the output protocol object.
@@ -337,6 +339,7 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
             }),
             frame_pending: false,
             active: session.is_active(),
+            dark: false,
             session,
         },
         output,
@@ -518,6 +521,16 @@ pub fn render_frame(
     if !drm.active || drm.frame_pending {
         return Ok(false);
     }
+    if state.screen_off() {
+        if !drm.dark {
+            drm.output
+                .with_compositor(|compositor| compositor.clear())
+                .map_err(|err| format!("display not turned off: {err:?}"))?;
+            drm.dark = true;
+        }
+        return Ok(false);
+    }
+    drm.dark = false;
     let size = state
         .output
         .current_mode()

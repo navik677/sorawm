@@ -146,6 +146,7 @@ crates/
     session_lock.rs     ext-session-lock ownership, locker restart
     xwayland.rs         Xwayland and X11 windows
     screencopy.rs       zwlr-screencopy (grim, wf-recorder)
+    idle.rs             [idle]: lock, screen off, suspend
     idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    zwlr-foreign-toplevel server
     ipc.rs              unix-socket control interface
@@ -334,6 +335,25 @@ shortcut always works there, even if it is not in your binds), or run
 `sora-cli lock` from another TTY or SSH. Nothing but a locker can unlock the
 session.
 
+### Sleep and lock when idle
+
+```toml
+[idle]                    # seconds without input, 0 = never (the default)
+lock = 600
+screen_off = 660
+screen_off_locked = 60    # instead of screen_off, once it is locked
+suspend = 1800
+suspend_on_ac = false     # also while plugged in
+```
+
+sora does this itself, no `swayidle` or `hypridle` is needed. A video that plays
+holds it back, and so does `sora-cli awake on` (AWAKE in the right panel, a sign
+in the bar while it lasts). Everything is also under SLEEP & NIGHT in the settings.
+
+In a native session `sora-sleep-lock` locks the screen **before** the computer
+goes to sleep, whoever asked for it: the lid, the power key or `systemctl
+suspend`. `loginctl lock-session` works too. It needs `gdbus` (glib2).
+
 ### Wallpaper and colour theme
 
 ```sh
@@ -472,7 +492,7 @@ clock = "HH:mm"
 date = "ddd dd MMM"
 left = "workspaces title"
 middle = "date clock"
-right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
+right = "tray recorder awake keyboard profile ai cpu memory battery brightness volume network messages power"
 # also: launcher media weather theme settings
 
 [shell]
@@ -870,6 +890,8 @@ verbatim:
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Theme mode and what it is now |
 | `sora-cli reload` | `ok` / `error: …` | Read the configuration now and report mistakes |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |
+| `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | Hold back everything in `[idle]` |
+| `sora-cli screen [on\|off\|toggle]` | `screen on\|off` | The display; any input turns it on |
 | `sora-cli exit` | `ok` | Quit sora |
 | `sora-cli version` | `sora X.Y.Z` | Version |
 | `subscribe` | event stream | Long-lived stream of state changes |

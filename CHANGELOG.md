@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Idle**: `[idle]` locks, turns the screen off and suspends after a time without input; videos and
+  `sora-cli awake on` hold it back. `sora-cli screen off`. The session is locked before every sleep.
+
 ## 0.3.0 (alpha), 2026-12-23
 
 ### Added

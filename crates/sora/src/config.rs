@@ -396,6 +396,7 @@ pub struct Config {
     /// Stands in for `super` in every bind while sora runs nested, where the
     /// parent compositor keeps Super for itself.
     pub nested_modifier: Option<Modifier>,
+    pub idle: crate::idle::IdleConfig,
     /// Shell command of the ext-session-lock client (`[lock] command`).
     pub lock_command: String,
     pub binds: Vec<Bind>,
@@ -488,6 +489,7 @@ pub fn default_config() -> Config {
         layer_rules: Vec::new(),
         autostart: Vec::new(),
         nested_modifier: None,
+        idle: Default::default(),
         lock_command: default_locker(
             std::env::current_exe()
                 .ok()
@@ -790,6 +792,10 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 config.autostart.push(command.to_string());
             }
         }
+    }
+
+    if let Some(idle) = doc.get("idle").and_then(|i| i.as_table_like()) {
+        config.idle = crate::idle::IdleConfig::parse(idle);
     }
 
     if let Some(command) = doc

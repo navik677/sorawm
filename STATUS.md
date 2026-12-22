@@ -28,6 +28,12 @@ size). One commit per feature; no push, no merge.
 - Idle, night light and the overview live in the compositor: they must work
   without the shell, and only sora can do them without copying every frame.
 - Everything else is a part of `sora-shell`.
+- `README.md` is updated with each feature, the three translations in one step
+  at the end (texts still change).
+- `[idle]` is off without a config: an update must not start to lock or suspend
+  a running setup. New users get it from `examples/config.gruvbox.toml`.
+- The screen is turned off through KMS only in a native session; nested it turns
+  black. **Not tested on real hardware.**
 
 ### Packages to install by hand (none was installed)
 

@@ -50,7 +50,7 @@ portals=$destdir/usr/share/xdg-desktop-portal
 units=$destdir$prefix/lib/systemd/user
 
 if [ "$uninstall" = 1 ]; then
-    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-config" "$bin/sora-shell" "$bin/sora-session" \
+    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-config" "$bin/sora-shell" "$bin/sora-session" "$bin/sora-sleep-lock" \
         "$destdir/etc/pam.d/sora-lock" \
         "$share/applications/sora.desktop" "$share/applications/sora-settings.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
@@ -91,6 +91,7 @@ put 755 "$target/sora-config" "$bin/sora-config"
 # PAM only reads the system directories. A changed file is the admin's.
 [ -e "$destdir/etc/pam.d/sora-lock" ] || put 644 "$repo/packaging/sora-lock.pam" "$destdir/etc/pam.d/sora-lock"
 put 755 "$repo/packaging/sora-session.sh" "$bin/sora-session"
+put 755 "$repo/packaging/sora-sleep-lock.sh" "$bin/sora-sleep-lock"
 put 644 "$stage/sora.desktop" "$share/applications/sora.desktop"
 put 644 "$stage/sora-settings.desktop" "$share/applications/sora-settings.desktop"
 put 644 "$stage/sora-session.desktop" "$sessions/sora.desktop"
@@ -131,6 +132,7 @@ have ffmpeg || missing "ffmpeg, and Qt 6 Multimedia for Quickshell: videos as wa
 have grim || missing "grim: screenshots"
 have cliphist || missing "cliphist, wl-clipboard: clipboard history in sora-shell"
 have wf-recorder || missing "wf-recorder: screen recording in sora-shell"
+have gdbus || missing "gdbus (glib2): locking before sleep"
 have wpctl || missing "wpctl (wireplumber): volume keys"
 have brightnessctl || missing "brightnessctl: brightness keys"
 echo "  (end of list)"

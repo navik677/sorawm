@@ -41,7 +41,7 @@ struct Subscriber {
     last: [String; EVENTS],
 }
 
-const EVENTS: usize = 5;
+const EVENTS: usize = 6;
 
 /// One line for each thing that subscribers are told about.
 fn event_lines(state: &Sora) -> [String; EVENTS] {
@@ -51,6 +51,7 @@ fn event_lines(state: &Sora) -> [String; EVENTS] {
         active_window_line(state),
         state.keyboard_line.clone(),
         theme_line(state),
+        awake_line(state),
     ]
 }
 
@@ -62,6 +63,21 @@ fn theme_line(state: &Sora) -> String {
         mode.map_or("none", |mode| mode.name()),
         mode.map_or("dark", |mode| mode.now().name())
     )
+}
+
+/// Whether `awake on` holds back `[idle]`.
+fn awake_line(state: &Sora) -> String {
+    format!("awake {}", if state.idle.awake { "on" } else { "off" })
+}
+
+/// `on`, `off` or `toggle`, seen from what it is now.
+fn switch(word: &str, now: bool) -> Option<bool> {
+    match word {
+        "on" => Some(true),
+        "off" => Some(false),
+        "toggle" => Some(!now),
+        _ => None,
+    }
 }
 
 fn workspace_line(state: &Sora) -> String {
@@ -397,6 +413,25 @@ fn process(state: &mut Sora, request: &str) -> String {
             "locked"
         }
         .to_string(),
+        "awake" => match parts.next() {
+            None => awake_line(state),
+            Some(word) => match switch(word, state.idle.awake) {
+                Some(on) => {
+                    state.set_awake(on);
+                    awake_line(state)
+                }
+                None => "error: awake needs on|off|toggle".to_string(),
+            },
+        },
+        "screen" => {
+            if let Some(word) = parts.next() {
+                match switch(word, !state.screen_off()) {
+                    Some(on) => state.set_screen_off(!on),
+                    None => return "error: screen needs on|off|toggle".to_string(),
+                }
+            }
+            format!("screen {}", if state.screen_off() { "off" } else { "on" })
+        }
         "exit" => {
             state.should_exit = true;
             "ok".to_string()
@@ -415,6 +450,20 @@ fn process(state: &mut Sora, request: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn awake_and_screen_answer_with_what_is_now() {
+        let mut server = TestServer::new();
+        let state = &mut server.state;
+        assert_eq!(process(state, "awake"), "awake off");
+        assert_eq!(process(state, "awake toggle"), "awake on");
+        assert!(event_lines(state).contains(&"awake on".to_string()));
+        assert_eq!(process(state, "screen off"), "screen off");
+        assert_eq!(process(state, "screen off"), "screen off");
+        assert_eq!(process(state, "screen toggle"), "screen on");
+        assert!(process(state, "awake maybe").starts_with("error"));
+    }
+
     use crate::test_support::TestServer;
     use std::time::Duration;
 

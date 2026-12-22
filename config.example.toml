@@ -209,6 +209,15 @@ default = "~/Pictures/wallpaper.png"   # until something is chosen
 # Runs after every change; $WALLPAPER is the picture.
 # on_change = "notify-send \"$WALLPAPER\""
 
+# While nobody uses the computer; seconds, 0 = never. A video that plays and
+# `sora-cli awake on` hold it back.
+[idle]
+lock = 600
+screen_off = 660
+screen_off_locked = 60    # instead, once it is locked
+suspend = 1800
+suspend_on_ac = false     # also while plugged in
+
 # Lock screen, started by the `lock` action, ctrl+alt+l or `sora-cli lock`. If it
 # crashes the session stays locked; the same shortcut starts it again.
 [lock]

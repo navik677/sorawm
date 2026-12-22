@@ -93,9 +93,9 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Lock screen: PAM, clock, layout | yes | yes | yes | done | | |
 | Lock screen: fingerprint | yes | yes | yes | partial: through PAM, untested | S | 2 |
 | Lock screen: media, notifications, weather | no | yes | yes | no for messages: they may be private; rest missing | M | 3 |
-| Idle: lock, screen off, suspend | hypridle | yes | yes | missing; the protocol alone | M | 1 |
-| Lock before sleep, whoever asks for it | hypridle | yes | yes | missing (session menu only) | S | 1 |
-| Keep awake | yes | yes | yes | missing (protocol only) | S | 1 |
+| Idle: lock, screen off, suspend | hypridle | yes | yes | done: `[idle]` | | |
+| Lock before sleep, whoever asks for it | hypridle | yes | yes | done: `sora-sleep-lock` | | |
+| Keep awake | yes | yes | yes | done | | |
 | Battery warnings, suspend when empty | yes | yes | yes | missing | S | 1 |
 | Power profiles | yes | yes | yes | done | | |
 | polkit agent | yes | no | yes | missing: nothing asks for the password | M | 1 |

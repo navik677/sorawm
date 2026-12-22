@@ -39,7 +39,7 @@ Singleton {
     /// What the bar can show, with names for the settings.
     readonly property var modules: ({
         launcher: "Launcher", workspaces: "Workspaces", title: "Window title", media: "Music", date: "Date", clock: "Clock",
-        weather: "Weather", tray: "Tray", recorder: "Recording", keyboard: "Keyboard", profile: "Power profile", ai: "AI",
+        weather: "Weather", tray: "Tray", recorder: "Recording", awake: "Stay awake", keyboard: "Keyboard", profile: "Power profile", ai: "AI",
         cpu: "Processor", memory: "Memory", battery: "Battery", brightness: "Brightness", volume: "Volume",
         network: "Network", messages: "Messages", theme: "Light / dark", settings: "Settings", power: "Power"
     })
@@ -47,7 +47,7 @@ Singleton {
     readonly property var usual: ({
         left: "workspaces title",
         middle: "date clock",
-        right: "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
+        right: "tray recorder awake keyboard profile ai cpu memory battery brightness volume network messages power"
     })
     /// Group -> names. A name counts once, where it comes first.
     readonly property var order: {
