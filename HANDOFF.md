@@ -831,6 +831,13 @@ Owner decision: a crashed locker keeps the session locked, per spec.
 - `sora-session` is the only session entry point. It exports `SORA_SESSION=1`;
   the default autostart touches the user's D-Bus/systemd environment only when
   that is set, so a nested sora never does.
+- `sora-session` ends a stale graphical session before starting sora and after it
+  exits (`end_stale_session`): a killed compositor (Hyprland, sora) leaves
+  `graphical-session.target` active, so `fumon` survived into sora and showed
+  the old session's failed units. It stops the target, resets failed units that
+  are `PartOf` it and unsets the display variables, but does nothing while
+  the recorded `WAYLAND_DISPLAY` lock file is held (another live compositor).
+  Verified in a separate `systemd --user` instance, not by a real re-login.
 - `.desktop` files contain `@BINDIR@`, filled in by `install.sh`.
 - Test note: `wtype` uploads its own keymap with arbitrary keycodes, so sora's
   keycode-based binds ignore it. Use a virtual keyboard with an evdev keymap.

@@ -78,6 +78,46 @@ export PATH="$(dirname -- "$bin"):$PATH"
     setup_user
 } 2>&1 | tee "$log_file"
 
+# True unless the graphical session known to the user's systemd instance is
+# provably over. Compositors hold a lock on their socket's lock file for as long
+# as they live.
+session_owner_alive() {
+    local env display
+    env=$(systemctl --user show-environment 2>/dev/null) || return 0
+    display=$(sed -n 's/^WAYLAND_DISPLAY=//p' <<<"$env")
+    if [ -z "$display" ]; then
+        # DISPLAY alone: possibly an X11 session, which has no such lock.
+        grep -q '^DISPLAY=' <<<"$env"
+        return
+    fi
+    [[ $display = /* ]] || display=${XDG_RUNTIME_DIR:-}/$display
+    [ -e "$display.lock" ] || return 1
+    command -v flock >/dev/null 2>&1 || return 0
+    ! flock -n "$display.lock" true
+}
+
+# End the graphical session a dead compositor left in the user's systemd
+# instance. Its services either lost their display and count as failed, or live
+# on (a failure monitor would report the old session's failures in the new one).
+end_stale_session() {
+    local unit
+    command -v systemctl >/dev/null 2>&1 || return 0
+    session_owner_alive && return 0
+    timeout 10 systemctl --user stop graphical-session.target background-graphical.slice 2>/dev/null
+    # Only units of the graphical session; other failures stay visible.
+    systemctl --user list-units --state=failed --plain --no-legend --no-pager 2>/dev/null |
+        while read -r unit _; do
+            case " $(systemctl --user show -p PartOf --value -- "$unit") " in
+            *" graphical-session.target "*) systemctl --user reset-failed -- "$unit" ;;
+            esac
+        done
+    systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null
+    return 0
+}
+
+# The previous compositor may have been killed before it could clean up.
+end_stale_session
+
 run=("$bin" --drm "$@")
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ ! -S "${XDG_RUNTIME_DIR:-}/bus" ] &&
     command -v dbus-run-session >/dev/null 2>&1; then
@@ -90,7 +130,7 @@ status=$?
 # Undo what the default [autostart] handed to the user's systemd instance.
 if command -v systemctl >/dev/null 2>&1; then
     systemctl --user stop sora-session.target 2>/dev/null
-    systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null
 fi
+end_stale_session
 echo "sora-session: sora exited with status $status (full log: $log_file)" | tee -a "$log_file"
 exit "$status"
