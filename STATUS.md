@@ -214,8 +214,15 @@ below.
   WARN/ERROR lines with dmabuf imports succeeding. DRM/KMS output path was
   updated to the new `SceneElement` render element and compiles, but still
   requires real-hardware verification.
+- [x] Audit of `c0b2a55..202a2a3` (2026-12-22): masks/shadow/blur edges,
+  lock-screen focus, popup frame callbacks, tiny-window resize panic, X11
+  geometry and crash cleanup, config reload. Details in `HANDOFF.md`.
 
 ## Remaining / future work
+
+- [ ] Decide whether a dead lock client should keep the session locked
+  (ext-session-lock spec) instead of auto-unlocking.
+- [ ] Per-element rounded clipping so floating corners show the window below.
 
 - [ ] True multi-monitor and DRM/libinput backend (winit nested backend
   cannot apply hardware touchpad tap-to-click or real per-device accel;

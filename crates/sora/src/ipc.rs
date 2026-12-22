@@ -72,16 +72,17 @@ fn active_window_text(state: &Sora) -> String {
         return "none".to_string();
     };
     match state.windows.iter().find(|entry| entry.id == id) {
-        Some(entry) if !entry.title.is_empty() => {
-            format!(
-                "{} {}x{}",
-                entry.title, entry.rect.size.w, entry.rect.size.h
-            )
+        Some(entry) => {
+            let name = if entry.title.is_empty() {
+                &entry.app_id
+            } else {
+                &entry.title
+            };
+            // Clients choose their titles; a newline would forge extra lines
+            // in this line-oriented protocol.
+            let name = name.replace(char::is_control, " ");
+            format!("{name} {}x{}", entry.rect.size.w, entry.rect.size.h)
         }
-        Some(entry) => format!(
-            "{} {}x{}",
-            entry.app_id, entry.rect.size.w, entry.rect.size.h
-        ),
         None => format!("{id}"),
     }
 }
@@ -287,7 +288,13 @@ impl IpcServer {
                 out.push('\n');
                 subscriber.last_active = aw.clone();
             }
-            out.is_empty() || write_stream(&subscriber.stream, out.as_bytes()).is_ok()
+            if out.is_empty() || write_stream(&subscriber.stream, out.as_bytes()).is_ok() {
+                return true;
+            }
+            // Too slow or gone. Closing the socket tells the client it lost
+            // events and wakes the calloop source so it is removed as well.
+            let _ = subscriber.stream.0.shutdown(std::net::Shutdown::Both);
+            false
         });
     }
 }
@@ -491,5 +498,13 @@ mod tests {
         assert!(text.contains("workspace active=1 count=3"), "{text}");
         assert!(text.contains("tags active=1 occupied="), "{text}");
         assert!(text.contains("activewindow none"), "{text}");
+    }
+
+    #[test]
+    fn window_titles_cannot_forge_protocol_lines() {
+        let mut server = TestServer::new();
+        server.toplevel("x\nworkspace active=9", "foot");
+        let line = active_window_line(&server.state);
+        assert!(!line.contains('\n'), "{line:?}");
     }
 }

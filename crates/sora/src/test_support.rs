@@ -15,10 +15,13 @@ use std::{
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
     protocol::{
-        wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm,
+        wl_shm_pool, wl_surface,
     },
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{
+    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
 use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::{self, ZwlrLayerShellV1},
     zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
@@ -82,6 +85,52 @@ struct ClientData {
     pools: Vec<wl_shm_pool::WlShmPool>,
     buffers: Vec<wl_buffer::WlBuffer>,
     pointer_events: Arc<Mutex<Vec<PointerEvent>>>,
+    popups: Vec<(
+        xdg_popup::XdgPopup,
+        xdg_surface::XdgSurface,
+        wl_surface::WlSurface,
+    )>,
+    /// Number of `wl_surface.frame` callbacks that fired.
+    frames_done: Arc<AtomicU64>,
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for ClientData {
+    fn event(
+        state: &mut Self,
+        _proxy: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.frames_done.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Dispatch<xdg_positioner::XdgPositioner, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &xdg_positioner::XdgPositioner,
+        _event: xdg_positioner::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<xdg_popup::XdgPopup, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &xdg_popup::XdgPopup,
+        _event: xdg_popup::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for ClientData {
@@ -333,6 +382,16 @@ pub(crate) enum Command {
         width: i32,
         height: i32,
     },
+    /// `xdg_surface.set_window_geometry` + commit on the last toplevel.
+    WindowGeometry {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
+    /// Maps a popup on the last toplevel and requests a frame callback.
+    Popup,
+    DestroyLastPopup,
     DestroyLastToplevel,
     DestroyLastLayer,
     Layer {
@@ -353,6 +412,7 @@ pub(crate) struct TestServer {
     replies: mpsc::Receiver<()>,
     client: Option<thread::JoinHandle<()>>,
     pointer_events: Arc<Mutex<Vec<PointerEvent>>>,
+    pub frames_done: Arc<AtomicU64>,
 }
 
 static BUFFER_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -488,6 +548,8 @@ impl TestServer {
         let (reply_tx, replies) = mpsc::channel::<()>();
         let pointer_events = Arc::new(Mutex::new(Vec::new()));
         let client_events = Arc::clone(&pointer_events);
+        let frames_done = Arc::new(AtomicU64::new(0));
+        let client_frames = Arc::clone(&frames_done);
         let client = thread::spawn(move || {
             let conn = Connection::from_socket(client_stream).unwrap();
             let mut event_queue = conn.new_event_queue::<ClientData>();
@@ -495,6 +557,7 @@ impl TestServer {
             let _registry = conn.display().get_registry(&qh, ());
             let mut data = ClientData {
                 pointer_events: client_events,
+                frames_done: client_frames,
                 ..ClientData::default()
             };
             event_queue.roundtrip(&mut data).unwrap();
@@ -564,6 +627,43 @@ impl TestServer {
                             data.buffers.push(buffer);
                         }
                     }
+                    Command::WindowGeometry {
+                        x,
+                        y,
+                        width,
+                        height,
+                    } => {
+                        if let (Some(xdg_surface), Some(surface)) =
+                            (data.xdg_surfaces.last(), data.surfaces.last())
+                        {
+                            xdg_surface.set_window_geometry(x, y, width, height);
+                            surface.commit();
+                        }
+                    }
+                    Command::Popup => {
+                        if let (Some(compositor), Some(wm_base), Some(parent)) = (
+                            data.compositor.as_ref(),
+                            data.wm_base.as_ref(),
+                            data.xdg_surfaces.last(),
+                        ) {
+                            let positioner = wm_base.create_positioner(&qh, ());
+                            positioner.set_size(50, 50);
+                            positioner.set_anchor_rect(0, 0, 10, 10);
+                            let surface = compositor.create_surface(&qh, ());
+                            let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
+                            let popup = xdg_surface.get_popup(Some(parent), &positioner, &qh, ());
+                            surface.frame(&qh, ());
+                            surface.commit();
+                            data.popups.push((popup, xdg_surface, surface));
+                        }
+                    }
+                    Command::DestroyLastPopup => {
+                        if let Some((popup, xdg_surface, surface)) = data.popups.pop() {
+                            popup.destroy();
+                            xdg_surface.destroy();
+                            surface.destroy();
+                        }
+                    }
                     Command::DestroyLastToplevel => {
                         if let Some(toplevel) = data.toplevels.pop() {
                             toplevel.destroy();
@@ -623,6 +723,7 @@ impl TestServer {
             replies,
             client: Some(client),
             pointer_events,
+            frames_done,
         };
         server.pump();
         server

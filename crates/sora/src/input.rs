@@ -115,7 +115,19 @@ pub fn spawn_command(cmd: &str, wayland_display: &str, x_display: Option<u32>) {
         command.env("DISPLAY", format!(":{number}"));
     }
     match command.spawn() {
-        Ok(_) => tracing::info!(cmd, "spawned"),
+        Ok(mut child) => {
+            tracing::info!(cmd, "spawned");
+            // Reap the child when it exits; otherwise every spawned command
+            // stays behind as a zombie until sora itself quits.
+            let reaper = std::thread::Builder::new()
+                .name("sora-reaper".to_string())
+                .spawn(move || {
+                    let _ = child.wait();
+                });
+            if let Err(err) = reaper {
+                tracing::warn!(error = %err, "failed to start child reaper");
+            }
+        }
         Err(err) => tracing::warn!(error = %err, cmd, "spawn failed"),
     }
 }

@@ -11,7 +11,7 @@ use notify::{RecommendedWatcher, Watcher};
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
     input::pointer::PointerHandle,
-    reexports::wayland_server::{Client, Display},
+    reexports::wayland_server::Display,
     utils::{Physical, Size},
     wayland::session_lock::SessionLockHandler,
 };
@@ -58,7 +58,6 @@ pub struct App {
     pub backend: RenderBackend,
     pub display: Display<Sora>,
     pub pointer: PointerHandle<Sora>,
-    pub clients: Vec<Client>,
     pub ipc: Option<ipc::IpcServer>,
     pub config_path: PathBuf,
     pub config_mtime: Option<SystemTime>,
@@ -135,7 +134,17 @@ impl App {
                 render_frame(&mut self.state, backend, self.start, self.render_debug)?;
             }
             RenderBackend::Drm(backend) => {
-                crate::drm::render_frame(&mut self.state, backend, self.start, self.render_debug)?;
+                // Losing DRM master on a VT switch or a rejected commit is
+                // transient: keep the session alive. Damage stays pending, so
+                // the next event or the 1 Hz housekeeping timer retries.
+                if let Err(err) = crate::drm::render_frame(
+                    &mut self.state,
+                    backend,
+                    self.start,
+                    self.render_debug,
+                ) {
+                    tracing::warn!(error = %err, "drm frame failed, will retry");
+                }
             }
         }
 
@@ -148,7 +157,16 @@ impl App {
     }
 
     fn reload_config(&mut self) {
-        let new_config = config::load_or_default(&self.config_path);
+        // A typo or a half-written save must not reset the running session to
+        // the defaults (that would also merge workspaces above the default).
+        let new_config = match config::load(&self.config_path) {
+            Ok(config) => config,
+            Err(err) if self.config_path.exists() => {
+                tracing::warn!(error = %err, "config: reload failed, keeping current settings");
+                return;
+            }
+            Err(_) => config::default_config(),
+        };
         self.state.config = new_config;
         let gap = self.state.config.gap;
         let (gaps_in, gaps_out) = self.state.config.gaps();
@@ -181,17 +199,22 @@ impl App {
         if let Some(monitor) = self.state.config.monitor_for(&output_name).cloned() {
             let output = self.state.output.clone();
             let scale = monitor.scale.unwrap_or_else(|| self.backend.scale_factor());
-            let refresh = monitor
+            let mut refresh = monitor
                 .refresh
                 .map(|hz| (hz * 1000.0).round() as i32)
                 .unwrap_or(60_000);
             if let (Some(w), Some(h)) = (monitor.width, monitor.height) {
                 self.backend.request_inner_size(w, h);
             }
-            let mode_size = match (monitor.width, monitor.height) {
-                (Some(w), Some(h)) => smithay::utils::Size::from((w, h)),
-                _ => self.backend.window_size(),
-            };
+            // Advertise what is really presented. The nested window reports a
+            // granted resize through `Resized`; the DRM backend never changes
+            // the KMS mode after startup.
+            let mode_size = self.backend.window_size();
+            if let RenderBackend::Drm(_) = &self.backend
+                && let Some(mode) = output.current_mode()
+            {
+                refresh = mode.refresh;
+            }
             output.change_current_state(
                 Some(smithay::output::Mode {
                     size: mode_size,
@@ -213,7 +236,6 @@ impl App {
             }
             if let RenderBackend::Drm(drm) = &mut self.backend {
                 drm.scale = scale;
-                drm.mode_size = mode_size;
             }
             if let RenderBackend::Winit(_) = &self.backend {
                 // winit window resize is handled by the Resized event.

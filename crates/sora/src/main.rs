@@ -303,7 +303,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         backend,
         display,
         pointer,
-        clients: Vec::new(),
         ipc: None,
         config_path,
         config_mtime,
@@ -343,13 +342,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             loop {
                 match listener.accept() {
                     Ok(Some(stream)) => {
-                        match app
+                        if let Err(err) = app
                             .display
                             .handle()
                             .insert_client(stream, Arc::new(ClientState::default()))
                         {
-                            Ok(client) => app.clients.push(client),
-                            Err(err) => tracing::warn!(error = %err, "failed to accept client"),
+                            tracing::warn!(error = %err, "failed to accept client");
                         }
                     }
                     Ok(None) => break,

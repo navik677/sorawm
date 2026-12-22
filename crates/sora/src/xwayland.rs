@@ -150,10 +150,18 @@ impl Sora {
         }
         self.layout_dirty = true;
         self.full_damage = true;
-        if !override_redirect {
-            self.apply_window_rules(id);
+        if override_redirect {
+            // Menus and tooltips are not taskbar entries.
+            let entry = &self.windows[index];
+            self.foreign_toplevel.remove_toplevel(&entry.foreign);
+            entry.zwlr.send_closed();
+            self.zwlr_toplevel.remove(&entry.zwlr);
+        } else {
+            // Focus first: a rule may move the window to another workspace,
+            // which hands focus back to a visible window.
             let serial = self.next_serial();
             self.focus_window(index, serial);
+            self.apply_window_rules(id);
         }
     }
 
@@ -310,6 +318,19 @@ impl XwmHandler for Sora {
         h: Option<u32>,
         _reorder: Option<Reorder>,
     ) {
+        // Tiled, maximized and fullscreen geometry belongs to the compositor:
+        // answer with the current rect instead of letting the client resize
+        // itself out of its tile.
+        if let Some(index) = self.x11_window_index(&window) {
+            let entry = &self.windows[index];
+            if (!entry.floating || entry.maximized || entry.fullscreen)
+                && entry.rect.size.w > 0
+                && entry.rect.size.h > 0
+            {
+                let _ = window.configure(Some(entry.rect));
+                return;
+            }
+        }
         let mut geometry = window.geometry();
         if let Some(w) = w {
             geometry.size.w = w as i32;
@@ -425,6 +446,22 @@ impl XwmHandler for Sora {
                 clear_data_device_selection(&self.display_handle, &self.seat)
             }
             SelectionTarget::Primary => clear_primary_selection(&self.display_handle, &self.seat),
+        }
+    }
+
+    fn disconnected(&mut self, _xwm: XwmId) {
+        // No destroy notifications arrive after the X server is gone and the
+        // surfaces keep reporting themselves alive, so drop them here. `xwm`
+        // stays: pending selection transfers may still ask for it.
+        tracing::warn!("XWayland connection lost, removing X11 windows");
+        self.x_display = None;
+        let surfaces: Vec<X11Surface> = self
+            .windows
+            .iter()
+            .filter_map(|entry| entry.window.x11_surface().cloned())
+            .collect();
+        for surface in surfaces {
+            self.remove_x11_window(&surface);
         }
     }
 }

@@ -49,6 +49,12 @@ impl Modifier {
     }
 }
 
+/// Upper bound for sizes, gaps and offsets read from the config. Keeps the
+/// i64 -> i32 conversion and later geometry arithmetic from overflowing.
+const MAX_PIXELS: i64 = 65_535;
+/// Upper bound for the workspace count.
+const MAX_WORKSPACES: i64 = 256;
+
 /// Bitmask of a modifier list.
 pub fn mods_mask(mods: &[Modifier]) -> u8 {
     mods.iter().fold(0, |acc, m| acc | m.mask())
@@ -472,10 +478,10 @@ pub fn load(path: &Path) -> Result<Config, String> {
         if let Some(workspaces) = general.get("workspaces").and_then(|w| w.as_integer())
             && workspaces > 0
         {
-            config.workspaces = workspaces as usize;
+            config.workspaces = workspaces.min(MAX_WORKSPACES) as usize;
         }
         if let Some(gap) = general.get("gap").and_then(|g| g.as_integer()) {
-            config.gap = gap.max(0) as i32;
+            config.gap = gap.clamp(0, MAX_PIXELS) as i32;
             config.appearance.gaps_in = config.gap;
         }
         if let Some(layout) = general.get("layout").and_then(|v| v.as_str()) {
@@ -556,7 +562,7 @@ pub fn load(path: &Path) -> Result<Config, String> {
             ("gaps_out", &mut config.appearance.gaps_out),
         ] {
             if let Some(value) = appearance.get(key).and_then(|v| v.as_integer()) {
-                *field = value.max(0) as i32;
+                *field = value.clamp(0, MAX_PIXELS) as i32;
             }
         }
     }
@@ -734,6 +740,8 @@ fn as_f64(value: &toml_edit::Item) -> Option<f64> {
     value
         .as_float()
         .or_else(|| value.as_integer().map(|v| v as f64))
+        // TOML allows `inf` and `nan`; neither is a usable setting.
+        .filter(|v| v.is_finite())
 }
 
 fn parse_monitor(table: &toml_edit::Table) -> MonitorConfig {
@@ -742,13 +750,13 @@ fn parse_monitor(table: &toml_edit::Table) -> MonitorConfig {
             .get(key)
             .and_then(|v| v.as_integer())
             .filter(|v| *v > 0)
-            .map(|v| v as i32)
+            .map(|v| v.min(MAX_PIXELS) as i32)
     };
     let signed = |key: &str| {
         table
             .get(key)
             .and_then(|v| v.as_integer())
-            .map(|v| v as i32)
+            .map(|v| v.clamp(-MAX_PIXELS, MAX_PIXELS) as i32)
     };
     MonitorConfig {
         name: table
@@ -759,7 +767,11 @@ fn parse_monitor(table: &toml_edit::Table) -> MonitorConfig {
         width: int("width"),
         height: int("height"),
         refresh: table.get("refresh").and_then(as_f64).filter(|v| *v > 0.0),
-        scale: table.get("scale").and_then(as_f64).filter(|v| *v > 0.0),
+        scale: table
+            .get("scale")
+            .and_then(as_f64)
+            .filter(|v| *v > 0.0)
+            .map(|v| v.clamp(0.25, 10.0)),
         x: signed("x"),
         y: signed("y"),
     }
@@ -790,12 +802,12 @@ fn parse_window_rule(table: &toml_edit::Table) -> Option<WindowRule> {
             .get("width")
             .and_then(|v| v.as_integer())
             .filter(|v| *v > 0)
-            .map(|v| v as i32),
+            .map(|v| v.min(MAX_PIXELS) as i32),
         height: table
             .get("height")
             .and_then(|v| v.as_integer())
             .filter(|v| *v > 0)
-            .map(|v| v as i32),
+            .map(|v| v.min(MAX_PIXELS) as i32),
     };
     if rule == WindowRule::default() {
         tracing::warn!("config: empty window_rule ignored");
@@ -1185,5 +1197,33 @@ mod tests {
                 .any(|b| b.action == Action::MoveToWorkspace(1)
                     && b.mods == [Modifier::Super, Modifier::Shift])
         );
+    }
+
+    #[test]
+    fn extreme_numbers_are_clamped() {
+        let toml = r#"
+            [general]
+            workspaces = 9000000000000
+            gap = 5000000000
+            [appearance]
+            opacity = nan
+            gaps_out = 5000000000
+            [[monitor]]
+            scale = inf
+            width = 5000000000
+            [[monitor]]
+            scale = 0.0001
+        "#;
+        let path =
+            std::env::temp_dir().join(format!("sora-config-extreme-{}.toml", std::process::id()));
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.workspaces, MAX_WORKSPACES as usize);
+        assert_eq!(config.gaps(), (MAX_PIXELS as i32, MAX_PIXELS as i32));
+        assert_eq!(config.appearance.opacity, 1.0);
+        assert_eq!(config.monitors[0].scale, None);
+        assert_eq!(config.monitors[0].width, Some(MAX_PIXELS as i32));
+        assert_eq!(config.monitors[1].scale, Some(0.25));
     }
 }

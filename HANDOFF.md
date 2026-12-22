@@ -770,6 +770,50 @@ id/size/view via `with_renderer_surface_state`).
   wallpaper upright outside windows, blur only inside translucent windows,
   border/radius clean.
 
+## Audit of c0b2a55..202a2a3 (2026-12-22)
+
+Rendering (`render.rs`, pixel tests on a surfaceless EGL context, skipped
+when no EGL device exists):
+
+- smithay texture shaders get `v_coords` in *texture* space, so the corner
+  and backdrop masks need `tex_size` + `rect_loc` to find the window; they
+  only worked for windows covering the whole output.
+- The floating shadow measured distance from the padded rect and was never
+  visible.
+- Offscreen textures are `GL_REPEAT`: Kawase taps are clamped by hand.
+- The workspace slide offset is logical (was physical, too far on HiDPI).
+- While locked the scene holds only lock surfaces and the cursor.
+
+State / protocols:
+
+- `usable_zone` is the only place that reads the layer-shell zone; it is
+  never empty or negative. Configures never carry a 0 size.
+- `apply_layout` uses `send_pending_configure` (diff against the last
+  configure sent, not the committed buffer).
+- Input uses the same `geometry.loc` offset as rendering (`surface_origin`).
+- Locked sessions: new windows and popup grabs cannot take the keyboard.
+- Popups get frame callbacks; popup destroy / layer popup commits repaint.
+- X11: tiled clients cannot resize themselves, drags are forwarded,
+  override-redirect windows are not in taskbars, X server death removes its
+  windows.
+- Resizing a floating window smaller than 50 px no longer panics.
+
+Runtime: failed config reload keeps the running config, config numbers are
+clamped, spawned children are reaped, DRM frame errors are retried, IPC
+titles are stripped of control characters.
+
+Known and left alone:
+
+- Corner cut-outs repaint the *wallpaper*, so a floating window over a tile
+  shows wallpaper in its corners, and blur does not include windows below.
+  Needs per-element clipping (niri-style).
+- Offscreen/blur textures are reallocated every frame (freed by smithay on
+  the next frame: churn, not a leak).
+- A dead lock client auto-unlocks the session, contrary to the
+  ext-session-lock spec. Owner decision needed.
+- XWayland client scale is only set at startup, not on scale hot-reload.
+- Not verified: DRM on real hardware, wlcs gate (no binary here).
+
 ## File map
 
 - `Cargo.toml` — workspace root

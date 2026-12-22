@@ -20,9 +20,9 @@ use smithay::{
     delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
     delegate_xwayland_shell,
     desktop::{
-        LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind, PopupManager,
-        PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
-        layer_map_for_output,
+        LayerMap, LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind,
+        PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType,
+        find_popup_root_surface, layer_map_for_output,
     },
     input::{
         Seat, SeatHandler, SeatState,
@@ -708,10 +708,7 @@ impl Sora {
         let entry = &self.windows[self.window_at(pos)?];
         let local = entry_local(entry, pos);
         let (surface, surface_loc) = entry.window.surface_under(local, WindowSurfaceType::ALL)?;
-        let origin = Point::from((
-            entry.loc.x as f64 + surface_loc.x as f64,
-            entry.loc.y as f64 + surface_loc.y as f64,
-        ));
+        let origin = (surface_origin(entry) + surface_loc).to_f64();
         Some((surface, origin))
     }
 
@@ -816,6 +813,10 @@ impl Sora {
     /// Starts full pointer + keyboard seat grabs for an xdg_popup grab
     /// request. Nested popups stack inside smithay's `PopupManager`.
     pub fn begin_popup_grab(&mut self, popup: PopupSurface, serial: Serial) {
+        // A grab would redirect the lock screen's keyboard input.
+        if self.locked {
+            return;
+        }
         let kind = PopupKind::Xdg(popup);
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
@@ -884,7 +885,10 @@ impl Sora {
         self.layouts[workspace].set_focus(id);
         self.workspace_focus[workspace] = Some(id);
         let keyboard = self.keyboard.clone();
-        if let Some(target) = target {
+        // The lock screen keeps the keyboard; `unlock` focuses this window.
+        if let Some(target) = target
+            && !self.locked
+        {
             keyboard.set_focus(self, Some(target), serial);
         }
         for entry in &self.windows {
@@ -953,9 +957,11 @@ impl Sora {
     /// Drops keyboard focus and clears activation on every window.
     pub(crate) fn clear_focus(&mut self, serial: Serial) {
         self.focused = None;
-        let keyboard = self.keyboard.clone();
-        keyboard.set_focus(self, None, serial);
-        self.sync_selection_focus();
+        if !self.locked {
+            let keyboard = self.keyboard.clone();
+            keyboard.set_focus(self, None, serial);
+            self.sync_selection_focus();
+        }
         for entry in &mut self.windows {
             if entry.window.set_activated(false)
                 && let Some(toplevel) = entry.window.toplevel()
@@ -1027,10 +1033,12 @@ impl Sora {
             for pos in 0..self.windows.len() {
                 if self.windows[pos].workspace >= count {
                     let id = self.windows[pos].id;
-                    let floating = self.windows[pos].floating;
+                    let entry = &self.windows[pos];
+                    // Minimized and utility windows hold no tile.
+                    let tiled = !entry.floating && !entry.minimized && !entry.utility;
                     self.windows[pos].workspace = last;
                     self.windows[pos].dirty = true;
-                    if !floating {
+                    if tiled {
                         let focus = self.layouts[last].focus();
                         let orientation = self.insert_orientation(last);
                         self.layouts[last].insert(id, focus, orientation);
@@ -1082,7 +1090,7 @@ impl Sora {
     pub fn tiling_zone(&self) -> Rectangle<i32, Logical> {
         let mut map = layer_map_for_output(&self.output);
         map.arrange();
-        map.non_exclusive_zone()
+        usable_zone(&map)
     }
 
     /// Re-arranges layer surfaces and re-applies window geometry whenever the
@@ -1093,7 +1101,7 @@ impl Sora {
         let output = self.output.clone();
         let mut map = layer_map_for_output(&output);
         map.arrange();
-        let zone = map.non_exclusive_zone();
+        let zone = usable_zone(&map);
         drop(map);
         let zone_changed = self
             .last_tiling_zone
@@ -1284,7 +1292,7 @@ impl Sora {
         let Some(index) = self.windows.iter().position(|entry| entry.id == id) else {
             return;
         };
-        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+        let zone = usable_zone(&layer_map_for_output(&self.output));
         let output_size = self.output_size;
         let (changed, was_minimized, workspace, floating) = {
             let entry = &mut self.windows[index];
@@ -1482,7 +1490,7 @@ impl Sora {
     /// client with the new size.
     pub fn apply_drag(&mut self, grab: &DragGrab, pos: Point<f64, Logical>) {
         const MIN: i32 = 50;
-        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+        let zone = usable_zone(&layer_map_for_output(&self.output));
         let Some(entry) = self
             .windows
             .iter_mut()
@@ -1497,7 +1505,11 @@ impl Sora {
             let mut loc = grab.start.loc;
             let mut size = grab.start.size;
             if grab.edges[2] {
-                let shift = dx.clamp(-(grab.start.size.w - MIN), grab.start.size.w - MIN);
+                // Shrink down to MIN (tiny windows only grow), grow up
+                // to the workarea edge.
+                let shift = dx
+                    .max((zone.loc.x - grab.start.loc.x).min(0))
+                    .min(grab.start.size.w - MIN);
                 loc.x += shift;
                 size.w -= shift;
             }
@@ -1505,7 +1517,9 @@ impl Sora {
                 size.w = (grab.start.size.w + dx).max(MIN);
             }
             if grab.edges[0] {
-                let shift = dy.clamp(-(grab.start.size.h - MIN), grab.start.size.h - MIN);
+                let shift = dy
+                    .max((zone.loc.y - grab.start.loc.y).min(0))
+                    .min(grab.start.size.h - MIN);
                 loc.y += shift;
                 size.h -= shift;
             }
@@ -1542,6 +1556,11 @@ impl Sora {
             entry.loc = loc;
             entry.rect = Rectangle::new(loc, entry.rect.size);
         }
+        // X11 clients place menus and scale input from their own idea of the
+        // geometry, so they need to hear about moves too.
+        if let Some(x11) = entry.window.x11_surface() {
+            let _ = x11.configure(Some(entry.rect));
+        }
         entry.dirty = true;
         self.full_damage = true;
     }
@@ -1576,7 +1595,7 @@ impl Sora {
         self.windows[pos].workspace = index;
         self.windows[pos].dirty = true;
         if index != self.active_workspace {
-            let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+            let zone = usable_zone(&layer_map_for_output(&self.output));
             let rect = self.windows[pos].rect;
             let size = if self.windows[pos].fullscreen {
                 self.output_size
@@ -1725,6 +1744,9 @@ impl Sora {
             {
                 let serial = self.next_serial();
                 self.focus_window(index, serial);
+            } else {
+                let serial = self.next_serial();
+                self.clear_focus(serial);
             }
         }
         true
@@ -1768,7 +1790,7 @@ impl Sora {
                 height = Some(value);
             }
         }
-        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+        let zone = usable_zone(&layer_map_for_output(&self.output));
         if let Some(opacity) = opacity {
             self.windows[index].opacity = opacity;
         }
@@ -1832,7 +1854,10 @@ impl Sora {
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
         self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
-        let apply_rect = |entry: &mut WindowEntry, rect: Rectangle<i32, Logical>| {
+        let apply_rect = |entry: &mut WindowEntry, mut rect: Rectangle<i32, Logical>| {
+            // A 0 in a configure means "choose your own size".
+            rect.size.w = rect.size.w.max(1);
+            rect.size.h = rect.size.h.max(1);
             let old_rect = entry.rect;
             entry.loc = rect.loc;
             entry.rect = rect;
@@ -1843,9 +1868,7 @@ impl Sora {
                 "apply_layout window"
             );
             if let Some(toplevel) = entry.window.toplevel() {
-                let size_changed = entry.window.geometry().size != rect.size;
                 let tiled = !entry.floating && !entry.fullscreen;
-                let mut states_changed = false;
                 toplevel.with_pending_state(|state| {
                     for flag in [
                         xdg_toplevel::State::TiledLeft,
@@ -1853,20 +1876,18 @@ impl Sora {
                         xdg_toplevel::State::TiledTop,
                         xdg_toplevel::State::TiledBottom,
                     ] {
-                        let changed = if tiled {
-                            state.states.set(flag)
+                        if tiled {
+                            state.states.set(flag);
                         } else {
-                            state.states.unset(flag)
-                        };
-                        states_changed |= changed;
+                            state.states.unset(flag);
+                        }
                     }
-                    if size_changed {
-                        state.size = Some(rect.size);
-                    }
+                    state.size = Some(rect.size);
                 });
-                if size_changed || states_changed {
-                    toplevel.send_configure();
-                }
+                // Compares against the last configure sent, not against the
+                // committed buffer: a slow client may still have to answer
+                // an older configure with a different size.
+                toplevel.send_pending_configure();
             } else if let Some(x11) = entry.window.x11_surface()
                 && (old_rect != rect || x11.geometry() != rect)
             {
@@ -1916,8 +1937,25 @@ impl Sora {
     }
 }
 
+/// Origin of the window's surface tree. `entry.loc` is where the xdg window
+/// geometry starts; CSD clients put shadow margins before it, and the
+/// renderer offsets the buffer the same way.
+fn surface_origin(entry: &WindowEntry) -> Point<i32, Logical> {
+    entry.loc - entry.window.geometry().loc
+}
+
 fn entry_local(entry: &WindowEntry, pos: Point<f64, Logical>) -> Point<f64, Logical> {
-    Point::from((pos.x - entry.loc.x as f64, pos.y - entry.loc.y as f64))
+    pos - surface_origin(entry).to_f64()
+}
+
+/// Output area left over by exclusive layer surfaces. Clients choose their
+/// exclusive zones freely, so the raw smithay zone can have a zero or
+/// negative size; never let that reach the layout or a configure event.
+fn usable_zone(map: &LayerMap) -> Rectangle<i32, Logical> {
+    let mut zone = map.non_exclusive_zone();
+    zone.size.w = zone.size.w.max(1);
+    zone.size.h = zone.size.h.max(1);
+    zone
 }
 
 /// Scales a floating window rect down (preserving aspect ratio) and clamps
@@ -1946,8 +1984,15 @@ fn fit_floating_rect(
     Rectangle::new(loc, size)
 }
 
-/// Sends pending frame callbacks to a surface tree.
+/// Sends pending frame callbacks to a surface tree and its popups.
 pub fn send_frames(surface: &WlSurface, time: u32) {
+    send_tree_frames(surface, time);
+    for (popup, _) in PopupManager::popups_for_surface(surface) {
+        send_tree_frames(popup.wl_surface(), time);
+    }
+}
+
+fn send_tree_frames(surface: &WlSurface, time: u32) {
     with_surface_tree_downward(
         surface,
         (),
@@ -2046,6 +2091,11 @@ impl XdgShellHandler for Sora {
         if let Err(err) = popup.send_configure() {
             tracing::warn!(error = %err, "failed to configure popup");
         }
+    }
+
+    fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        // Repaint what the popup covered.
+        self.full_damage = true;
     }
 
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
@@ -2361,6 +2411,14 @@ impl CompositorHandler for Sora {
             self.full_damage = true;
         }
 
+        // Popups and subsurfaces of layer surfaces (bar menus, tooltips).
+        if layer_map_for_output(&self.output)
+            .layer_for_surface(surface, WindowSurfaceType::ALL)
+            .is_some()
+        {
+            self.full_damage = true;
+        }
+
         // Layer surfaces: arrange on every commit (this sends pending
         // configures) and send the initial configure on the first commit,
         // as the wlr-layer-shell protocol requires.
@@ -2373,7 +2431,7 @@ impl CompositorHandler for Sora {
             // A bar restyle (height, position, exclusive zone) changes the
             // usable zone without any toplevel commit; flag a re-layout so
             // tiles and their borders follow the new bar geometry.
-            let zone = map.non_exclusive_zone();
+            let zone = usable_zone(&map);
             let changed = self
                 .last_tiling_zone
                 .is_none_or(|z| z.loc != zone.loc || z.size != zone.size);
@@ -2486,6 +2544,8 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
         };
         if let Some(toplevel) = entry.window.toplevel() {
             toplevel.send_close();
+        } else if let Some(x11) = entry.window.x11_surface() {
+            let _ = x11.close();
         }
     }
 
@@ -3320,6 +3380,147 @@ mod tests {
         let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
         assert_eq!(entry.rect.loc, Point::from((0, 0)));
         assert_eq!(entry.rect.size, Size::from((1000, 800)));
+    }
+
+    /// Size carried by the most recent configure of a toplevel.
+    fn configured_size(server: &TestServer, index: usize) -> Option<Size<i32, Logical>> {
+        server.state.windows[index]
+            .window
+            .toplevel()
+            .unwrap()
+            .with_pending_state(|state| state.size)
+    }
+
+    #[test]
+    fn resizing_a_tiny_floating_window_does_not_panic() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.state.apply_layout(area());
+        server.state.toggle_floating(area());
+        let id = server.state.windows[0].id;
+        let rect = Rectangle::new((300, 300).into(), (30, 20).into());
+        server.state.windows[0].loc = rect.loc;
+        server.state.windows[0].rect = rect;
+        let start = Point::from((301.0, 301.0));
+        server.state.start_drag(id, true, start);
+        let grab = server.state.drag.clone().unwrap();
+        for pos in [(290.0, 290.0), (320.0, 320.0), (-500.0, -500.0)] {
+            server.state.apply_drag(&grab, Point::from(pos));
+            let rect = server.state.windows[0].rect;
+            assert!(rect.size.w >= 50 && rect.size.h >= 50, "{rect:?}");
+            assert!(rect.loc.x >= 0 && rect.loc.y >= 0, "{rect:?}");
+        }
+    }
+
+    #[test]
+    fn pointer_focus_honours_csd_window_geometry() {
+        let mut server = TestServer::new();
+        server.toplevel_buffered("A", "app-a", 220, 220);
+        server.call(crate::test_support::Command::WindowGeometry {
+            x: 10,
+            y: 10,
+            width: 200,
+            height: 200,
+        });
+        server.state.windows[0].loc = Point::from((100, 100));
+        // The renderer puts the geometry origin on the tile corner, i.e. the
+        // buffer starts at (90, 90); input has to agree with it.
+        let (_, origin) = server
+            .state
+            .pointer_focus(Point::from((100.0, 100.0)))
+            .unwrap();
+        assert_eq!(origin, Point::from((90.0, 90.0)));
+    }
+
+    #[test]
+    fn windows_cannot_take_keyboard_focus_from_the_lock_screen() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.state.locked = true;
+        let serial = server.state.next_serial();
+        let keyboard = server.state.keyboard.clone();
+        keyboard.set_focus(&mut server.state, None, serial);
+        server.toplevel("B", "app-b");
+        assert!(keyboard.current_focus().is_none());
+        // The window becomes focused as soon as the session is unlocked.
+        server.state.unlock();
+        let focus = keyboard.current_focus().unwrap();
+        let index = server.state.windows.len() - 1;
+        assert_eq!(server.state.windows[index].title, "B");
+        assert_eq!(
+            focus.wl_surface().as_deref(),
+            server.state.windows[index].window.wl_surface().as_deref()
+        );
+    }
+
+    #[test]
+    fn leaving_fullscreen_early_still_restores_the_tile_size() {
+        let mut server = TestServer::new();
+        server.toplevel_buffered("A", "app-a", 500, 800);
+        server.toplevel_buffered("B", "app-b", 500, 800);
+        server.state.apply_layout(area());
+        let index = server.state.windows.len() - 1;
+        let tile = server.state.windows[index].rect.size;
+        assert_eq!(tile, Size::from((500, 800)));
+        // The client is slow: its buffer keeps the tile size throughout.
+        server.state.toggle_fullscreen();
+        server.state.apply_layout(area());
+        assert_eq!(configured_size(&server, index), Some(area().size));
+        server.state.toggle_fullscreen();
+        server.state.apply_layout(area());
+        assert_eq!(configured_size(&server, index), Some(tile));
+    }
+
+    #[test]
+    fn oversized_exclusive_zone_keeps_geometry_valid() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        server.layer(40, 5000, false);
+        server.state.update_workarea();
+        let zone = server.state.tiling_zone();
+        assert!(zone.size.w > 0 && zone.size.h > 0, "{zone:?}");
+        for index in 0..2 {
+            // 0 would mean "pick your own size" to the client.
+            let size = configured_size(&server, index).unwrap();
+            assert!(size.w > 0 && size.h > 0, "{size:?}");
+        }
+        server.destroy_last_layer();
+        server.state.update_workarea();
+        assert_eq!(server.state.tiling_zone(), area());
+    }
+
+    #[test]
+    fn shrinking_workspaces_keeps_minimized_windows_untiled() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        let id = server.state.windows[0].id;
+        server.state.move_focused_to_workspace(2);
+        server.state.set_window_states(
+            id,
+            WindowStates {
+                minimized: true,
+                ..Default::default()
+            },
+        );
+        server.state.set_workspace_count(1);
+        assert_eq!(server.state.windows[0].workspace, 0);
+        assert!(!server.state.layouts[0].contains(id));
+    }
+
+    #[test]
+    fn popups_get_frame_callbacks_and_damage() {
+        use std::sync::atomic::Ordering;
+        let mut server = TestServer::new();
+        server.toplevel_buffered("A", "app-a", 200, 200);
+        server.call(crate::test_support::Command::Popup);
+        assert_eq!(server.frames_done.load(Ordering::SeqCst), 0);
+        crate::render::finish_frame(&mut server.state, std::time::Instant::now());
+        server.pump_events();
+        assert_eq!(server.frames_done.load(Ordering::SeqCst), 1);
+        assert!(!server.state.full_damage);
+        server.call(crate::test_support::Command::DestroyLastPopup);
+        assert!(server.state.full_damage, "stale popup stays on screen");
     }
 }
 
