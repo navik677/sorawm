@@ -48,6 +48,7 @@ impl App {
 
         self.state.prune_dead();
         self.state.popup_manager.cleanup();
+        self.state.cleanup_popup_grab();
 
         // Auto-unlock if the lock client died: no lock surface left alive.
         if self.state.locked && self.state.lock_surfaces_seen {

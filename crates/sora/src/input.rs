@@ -210,19 +210,16 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             let serial = state.next_serial();
             let time = event.time() as u32;
             let mut swallow = false;
+            let grab_active =
+                !state.locked && state.popup_grab.as_ref().is_some_and(|g| !g.has_ended());
             let on_layer = if event.state() == ButtonState::Pressed {
                 state.layer_surface_at(state.pointer_pos).is_some()
             } else {
                 false
             };
             if event.state() == ButtonState::Pressed {
-                if !state.locked && state.popup_grab.is_some() {
-                    let hit = state.pointer_focus(state.pointer_pos).map(|(s, _)| s);
-                    if state.dismiss_popup_grab_at(hit.as_ref()) {
-                        swallow = true;
-                    }
-                }
                 if !swallow
+                    && !grab_active
                     && !state.locked
                     && state.held_mods & config::MOD_ALT != 0
                     && !on_layer
@@ -242,7 +239,8 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
                 swallow = true;
             }
             if !swallow {
-                if !state.locked
+                if !grab_active
+                    && !state.locked
                     && event.state() == ButtonState::Pressed
                     && event.button() == Some(MouseButton::Left)
                 {
@@ -284,7 +282,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
                 |state, mods, _| {
                     state.held_mods = mods_mask(mods);
                     if pressed {
-                        if code == KEY_ESC && !state.locked && state.dismiss_popup_grab_at(None) {
+                        if code == KEY_ESC && !state.locked && state.dismiss_popup_grab() {
                             consumed_keys.insert(code);
                             return true;
                         }

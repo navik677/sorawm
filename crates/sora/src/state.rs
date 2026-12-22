@@ -9,10 +9,13 @@ use smithay::{
     delegate_idle_inhibit, delegate_layer_shell, delegate_output, delegate_seat,
     delegate_session_lock, delegate_shm, delegate_xdg_shell,
     desktop::{
-        LayerSurface as DesktopLayerSurface, PopupKind, PopupManager, Window, WindowSurfaceType,
+        LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind, PopupManager,
+        PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
         layer_map_for_output,
     },
-    input::{Seat, SeatHandler, SeatState, keyboard::KeyboardHandle},
+    input::{
+        Seat, SeatHandler, SeatState, keyboard::KeyboardHandle, pointer::Focus as PointerFocus,
+    },
     output::Output,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
@@ -101,14 +104,6 @@ pub struct WindowStates {
 /// Which edges a resize grab affects: top, bottom, left, right.
 pub type DragEdges = [bool; 4];
 
-/// Active xdg_popup grab chain: the root surface plus the popups in
-/// open order (topmost last). Used to dismiss popups on outside clicks
-/// and Escape.
-pub struct PopupGrabInfo {
-    pub root: WlSurface,
-    pub popups: Vec<PopupKind>,
-}
-
 /// An active pointer grab on a floating window (alt+left move,
 /// alt+right resize). While a grab is active pointer events are
 /// compositor-only: clients see neither motion nor button events.
@@ -192,8 +187,8 @@ pub struct Sora {
     pub last_tiling_zone: Option<Rectangle<i32, Logical>>,
     /// Active floating-window pointer grab (alt+drag), if any.
     pub drag: Option<DragGrab>,
-    /// Active xdg_popup grab chain, if any.
-    pub popup_grab: Option<PopupGrabInfo>,
+    /// Active xdg_popup seat grab (pointer + keyboard), if any.
+    pub popup_grab: Option<PopupGrab<Self>>,
     /// Active Hyprland-style workspace-switch carousel, if any.
     pub ws_anim: Option<WsAnim>,
     /// Set when the whole frame must be repainted (startup, structural changes).
@@ -401,75 +396,59 @@ impl Sora {
         keyboard.set_focus(self, target, serial);
     }
 
-    /// Records an xdg_popup grab request. Nested popups on the same root
-    /// extend the chain; a new root replaces the old chain.
-    pub fn begin_popup_grab(&mut self, popup: PopupSurface) {
+    /// Starts full pointer + keyboard seat grabs for an xdg_popup grab
+    /// request. Nested popups stack inside smithay's `PopupManager`.
+    pub fn begin_popup_grab(&mut self, popup: PopupSurface, serial: Serial) {
         let kind = PopupKind::Xdg(popup);
-        let Ok(root) = smithay::desktop::find_popup_root_surface(&kind) else {
+        let Ok(root) = find_popup_root_surface(&kind) else {
             return;
         };
-        if let Some(info) = &mut self.popup_grab
-            && info.root == root
-            && info
-                .popups
-                .last()
-                .is_some_and(|p| p.wl_surface().is_alive())
+        let grab = match self
+            .popup_manager
+            .grab_popup(root, kind, &self.seat, serial)
         {
-            info.popups.push(kind);
-            return;
-        }
-        if let Some(info) = self.popup_grab.take() {
-            for stale in info.popups {
-                let _ = PopupManager::dismiss_popup(&info.root, &stale);
+            Ok(grab) => grab,
+            Err(err) => {
+                tracing::warn!(error = %err, "popup grab denied");
+                return;
             }
+        };
+        let keyboard_grab = PopupKeyboardGrab::new(&grab);
+        let pointer_grab = PopupPointerGrab::new(&grab);
+        let keyboard = self.keyboard.clone();
+        let pointer = self.seat.get_pointer();
+        keyboard.set_grab(self, keyboard_grab, serial);
+        if let Some(pointer) = pointer {
+            pointer.set_grab(self, pointer_grab, serial, PointerFocus::Clear);
         }
-        self.popup_grab = Some(PopupGrabInfo {
-            root,
-            popups: vec![kind],
-        });
+        self.popup_grab = Some(grab);
     }
 
-    /// Dismisses grabbed popups that do not contain `hit`. Clicking inside
-    /// the topmost popup keeps it open; clicking inside a parent popup
-    /// dismisses only the child chain. `None` (Escape) dismisses all.
-    /// Returns true when at least one popup was dismissed.
-    pub fn dismiss_popup_grab_at(&mut self, hit: Option<&WlSurface>) -> bool {
-        let mut dismissed = false;
-        while let Some(info) = &mut self.popup_grab {
-            while info
-                .popups
-                .last()
-                .is_some_and(|p| !p.wl_surface().is_alive())
-            {
-                info.popups.pop();
-            }
-            let Some(top) = info.popups.last().cloned() else {
-                break;
-            };
-            if hit.is_some_and(|surface| surface.id() == top.wl_surface().id()) {
-                break;
-            }
-            let hit_in_parent = hit.is_some_and(|surface| {
-                info.popups[..info.popups.len() - 1]
-                    .iter()
-                    .any(|p| p.wl_surface().id() == surface.id())
-            });
-            let root = info.root.clone();
-            let _ = PopupManager::dismiss_popup(&root, &top);
-            info.popups.pop();
-            dismissed = true;
-            if info.popups.is_empty() || hit_in_parent {
-                break;
-            }
-        }
-        if self
-            .popup_grab
-            .as_ref()
-            .is_some_and(|info| info.popups.is_empty())
-        {
+    /// Drops the grab record once the client destroyed all its popups.
+    pub fn cleanup_popup_grab(&mut self) {
+        if self.popup_grab.as_ref().is_some_and(PopupGrab::has_ended) {
             self.popup_grab = None;
         }
-        dismissed
+    }
+
+    /// Dismisses the active popup grab chain (Escape). Returns true when a
+    /// grab was active and has been released.
+    pub fn dismiss_popup_grab(&mut self) -> bool {
+        let Some(mut grab) = self.popup_grab.take() else {
+            return false;
+        };
+        if grab.has_ended() {
+            return true;
+        }
+        let _ = grab.ungrab(PopupUngrabStrategy::All);
+        let serial = self.next_serial();
+        let keyboard = self.keyboard.clone();
+        let pointer = self.seat.get_pointer();
+        if let Some(pointer) = pointer {
+            pointer.unset_grab(self, serial, 0);
+        }
+        keyboard.unset_grab(self);
+        true
     }
 
     /// Raises a window to the top and gives it keyboard focus plus activation.
@@ -1284,8 +1263,8 @@ impl XdgShellHandler for Sora {
         }
     }
 
-    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
-        self.begin_popup_grab(surface);
+    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        self.begin_popup_grab(surface, serial);
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
