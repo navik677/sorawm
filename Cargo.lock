@@ -1641,6 +1641,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "xcursor",
 ]
 
 [[package]]

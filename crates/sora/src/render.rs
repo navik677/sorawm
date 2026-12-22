@@ -4,12 +4,14 @@ use std::{collections::HashMap, time::Instant};
 
 use smithay::{
     backend::{
+        allocator::Fourcc,
         renderer::{
-            Color32F, Frame, ImportAll, Renderer,
+            Color32F, Frame, ImportAll, ImportMem, Renderer,
             element::{
                 AsRenderElements, Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 solid::{SolidColorBuffer, SolidColorRenderElement},
-                surface::WaylandSurfaceRenderElement,
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             },
             gles::GlesRenderer,
             utils::draw_render_elements,
@@ -17,6 +19,8 @@ use smithay::{
         winit::WinitGraphicsBackend,
     },
     desktop::layer_map_for_output,
+    input::pointer::{CursorImageStatus, CursorImageSurfaceData},
+    reexports::wayland_server::Resource as _,
     render_elements,
     utils::{Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{compositor::with_states, seat::WaylandFocus, shell::wlr_layer::Layer as WlrLayer},
@@ -31,11 +35,54 @@ use crate::{
 const SHADOW_OFFSET: i32 = 6;
 
 render_elements! {
-    /// All render elements produced by sora: wayland surfaces and solid
-    /// color bars (shadows/borders).
-    pub SoraRenderElement<R> where R: ImportAll;
+    /// All render elements produced by sora: wayland surfaces, solid color
+    /// bars (shadows/borders) and the memory-backed cursor.
+    pub SoraRenderElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
     Solid = SolidColorRenderElement,
+    Memory = MemoryRenderBufferRenderElement<R>,
+}
+
+/// Loads a named XCursor icon from the active theme (with a simple fallback).
+fn load_cursor_icon(
+    icon: smithay::input::pointer::CursorIcon,
+) -> Option<(MemoryRenderBuffer, i32, i32)> {
+    let theme_name = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "Adwaita".to_string());
+    let theme = xcursor::CursorTheme::load(&theme_name);
+    let path = std::iter::once(icon.name())
+        .chain(icon.alt_names().iter().copied())
+        .find_map(|name| theme.load_icon(name));
+    if let Some(path) = path
+        && let Ok(bytes) = std::fs::read(path)
+        && let Some(images) = xcursor::parser::parse_xcursor(&bytes)
+        && let Some(image) = images.iter().min_by_key(|image| {
+            let target = std::env::var("XCURSOR_SIZE")
+                .ok()
+                .and_then(|value| value.parse::<i32>().ok())
+                .unwrap_or(24);
+            (image.size as i32 - target).abs()
+        })
+    {
+        let buffer = MemoryRenderBuffer::from_slice(
+            &image.pixels_rgba,
+            Fourcc::Argb8888,
+            (image.width as i32, image.height as i32),
+            1,
+            Transform::Normal,
+            None,
+        );
+        return Some((buffer, image.xhot as i32, image.yhot as i32));
+    }
+    // Minimal visible fallback if no cursor theme is installed.
+    let buffer = MemoryRenderBuffer::from_slice(
+        &[0xff, 0xff, 0xff, 0xff].repeat(64),
+        Fourcc::Argb8888,
+        (8, 8),
+        1,
+        Transform::Normal,
+        None,
+    );
+    Some((buffer, 0, 0))
 }
 
 fn color(rgba: Rgba) -> Color32F {
@@ -58,10 +105,11 @@ pub fn build_scene<R>(
     size: Size<i32, Physical>,
     scale: Scale<f64>,
     render_debug: bool,
+    draw_cursor: bool,
 ) -> Option<Scene<R>>
 where
-    R: Renderer + ImportAll,
-    R::TextureId: Clone + 'static,
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
 {
     let output = state.output.clone();
     let clear_color = color(state.config.decoration.background);
@@ -111,7 +159,7 @@ where
     }
     damage?;
 
-    fn cached_solid<R: ImportAll>(
+    fn cached_solid<R: ImportAll + ImportMem>(
         cache: &mut HashMap<(crate::layout::WindowId, u8), SolidColorBuffer>,
         key: (crate::layout::WindowId, u8),
         rect: Rectangle<i32, Physical>,
@@ -298,6 +346,69 @@ where
         }
     }
 
+    // Software cursor on top of everything (DRM native backend; winit has
+    // the host compositor cursor).
+    if draw_cursor {
+        let status = state.cursor_status.clone();
+        match status {
+            CursorImageStatus::Hidden => {}
+            CursorImageStatus::Surface(surface) => {
+                if !surface.is_alive() {
+                    state.cursor_status = CursorImageStatus::default_named();
+                } else {
+                    let hotspot = with_states(&surface, |states| {
+                        states
+                            .data_map
+                            .get::<CursorImageSurfaceData>()
+                            .and_then(|data| data.lock().ok().map(|data| data.hotspot))
+                    })
+                    .unwrap_or_default();
+                    let loc = Point::from((
+                        state.pointer_pos.x - hotspot.x as f64,
+                        state.pointer_pos.y - hotspot.y as f64,
+                    ))
+                    .to_physical_precise_round(scale);
+                    let cursor_elements: Vec<SoraRenderElement<R>> =
+                        render_elements_from_surface_tree(
+                            renderer,
+                            &surface,
+                            loc,
+                            scale,
+                            1.0,
+                            Kind::Cursor,
+                        );
+                    elements.extend(cursor_elements);
+                }
+            }
+            CursorImageStatus::Named(icon) => {
+                let name = icon.name().to_string();
+                if !state.cursor_cache.contains_key(&name) {
+                    if let Some(loaded) = load_cursor_icon(icon) {
+                        state.cursor_cache.insert(name.clone(), loaded);
+                    }
+                }
+                if let Some((buffer, xhot, yhot)) = state.cursor_cache.get(&name) {
+                    let loc = Point::from((
+                        state.pointer_pos.x - *xhot as f64,
+                        state.pointer_pos.y - *yhot as f64,
+                    ))
+                    .to_physical_precise_round(scale);
+                    if let Ok(element) = MemoryRenderBufferRenderElement::<R>::from_buffer(
+                        renderer,
+                        loc,
+                        buffer,
+                        Some(1.0),
+                        None,
+                        None,
+                        Kind::Cursor,
+                    ) {
+                        elements.push(SoraRenderElement::Memory(element));
+                    }
+                }
+            }
+        }
+    }
+
     // Both consumers expect front-to-back elements.
     elements.reverse();
     state.solid_cache = solid_cache;
@@ -345,7 +456,7 @@ pub fn render_frame(
     let size = backend.window_size();
     {
         let (renderer, mut framebuffer) = backend.bind()?;
-        let Some(scene) = build_scene(state, renderer, size, scale, render_debug) else {
+        let Some(scene) = build_scene(state, renderer, size, scale, render_debug, false) else {
             return Ok(false);
         };
         let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;

@@ -7,7 +7,10 @@ use smithay::{
     backend::{
         allocator::dmabuf::Dmabuf,
         drm::DrmNode,
-        renderer::{element::solid::SolidColorBuffer, utils::on_commit_buffer_handler},
+        renderer::{
+            element::{memory::MemoryRenderBuffer, solid::SolidColorBuffer},
+            utils::on_commit_buffer_handler,
+        },
     },
     delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_foreign_toplevel_list,
     delegate_idle_inhibit, delegate_layer_shell, delegate_output, delegate_seat,
@@ -18,7 +21,9 @@ use smithay::{
         layer_map_for_output,
     },
     input::{
-        Seat, SeatHandler, SeatState, keyboard::KeyboardHandle, pointer::Focus as PointerFocus,
+        Seat, SeatHandler, SeatState,
+        keyboard::KeyboardHandle,
+        pointer::{CursorImageStatus, Focus as PointerFocus},
     },
     output::Output,
     reexports::{
@@ -166,6 +171,10 @@ pub struct Sora {
     pub dmabuf_node: Option<DrmNode>,
     /// Persistent solid-color buffers so damage tracking sees stable ids.
     pub solid_cache: HashMap<(WindowId, u8), SolidColorBuffer>,
+    /// Client-requested pointer cursor (named theme icon or surface).
+    pub cursor_status: CursorImageStatus,
+    /// Cache of loaded named cursor icons: buffer + hotspot (x, y).
+    pub cursor_cache: HashMap<String, (MemoryRenderBuffer, i32, i32)>,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
     /// Kept for dispatch commands and grabs (M2+).
@@ -1953,11 +1962,11 @@ impl SeatHandler for Sora {
 
     fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
 
-    fn cursor_image(
-        &mut self,
-        _seat: &Seat<Self>,
-        _image: smithay::input::pointer::CursorImageStatus,
-    ) {
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        if self.cursor_status != image {
+            self.cursor_status = image;
+            self.full_damage = true;
+        }
     }
 }
 

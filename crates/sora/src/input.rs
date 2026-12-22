@@ -123,6 +123,7 @@ pub fn pointer_motion(
 ) {
     tracing::debug!(?logical, "pointer motion");
     state.pointer_pos = logical;
+    state.full_damage = true;
     if let Some(grab) = state.drag.clone() {
         state.apply_drag(&grab, logical);
     } else {

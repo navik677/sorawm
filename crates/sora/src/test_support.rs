@@ -248,6 +248,8 @@ impl TestServer {
             dmabuf_global: None,
             dmabuf_node: None,
             solid_cache: std::collections::HashMap::new(),
+            cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
+            cursor_cache: std::collections::HashMap::new(),
             seat_state,
             data_device_state: DataDeviceState::new::<Sora>(&dh),
             seat,

@@ -405,7 +405,8 @@ pub fn render_frame(
     let mut renderer = gpus
         .single_renderer(render_node)
         .map_err(|err| format!("drm renderer: {err:?}"))?;
-    let Some(scene) = render::build_scene(state, &mut renderer, size, scale, render_debug) else {
+    let Some(scene) = render::build_scene(state, &mut renderer, size, scale, render_debug, true)
+    else {
         return Ok(false);
     };
     let is_empty = {
