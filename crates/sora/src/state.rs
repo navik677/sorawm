@@ -78,7 +78,7 @@ pub struct WindowEntry {
     pub floating: bool,
     /// Client-requested maximized state (fills the tiling zone).
     pub maximized: bool,
-    /// Client-requested fullscreen state (fills the tiling zone).
+    /// Client-requested fullscreen state (fills the whole output).
     pub fullscreen: bool,
     /// Client-requested minimized state (window is not rendered or hit).
     pub minimized: bool,
@@ -518,7 +518,10 @@ impl Sora {
             self.layouts[workspace].remove(id);
             entry.floating = true;
             let size = Size::from(((800).min(area.size.w), (600).min(area.size.h)));
-            entry.loc = Point::from(((area.size.w - size.w) / 2, (area.size.h - size.h) / 2));
+            entry.loc = Point::from((
+                area.loc.x + (area.size.w - size.w) / 2,
+                area.loc.y + (area.size.h - size.h) / 2,
+            ));
             entry.rect = Rectangle::new(entry.loc, size);
             if let Some(toplevel) = entry.window.toplevel() {
                 toplevel.with_pending_state(|state| {
@@ -850,6 +853,7 @@ impl Sora {
 
     pub fn apply_layout(&mut self, area: Rectangle<i32, Logical>) {
         let workspace = self.active_workspace;
+        let output_rect = Rectangle::from_size(self.output_size);
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
         self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
@@ -863,10 +867,12 @@ impl Sora {
                 entry.dirty = true;
                 continue;
             }
-            // Maximized/fullscreen windows cover the whole tiling zone
-            // regardless of their dwindle slot.
-            let rect = if entry.maximized || entry.fullscreen {
-                Rectangle::new(Point::from((0, 0)), area.size)
+            // Fullscreen covers the whole output; maximized covers the tiling
+            // zone (respecting layer-shell exclusive zones such as bars).
+            let rect = if entry.fullscreen {
+                output_rect
+            } else if entry.maximized {
+                area
             } else {
                 rect
             };
