@@ -998,6 +998,10 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   The five-hour reset is estimated. Checked with a fake server; the OpenRouter
   balance was not checked with a real key.
 - `emoji.txt` is generated from Python's `unicodedata`.
+- Left panel: `System.qml` keeps two minutes of CPU and traffic (real devices only, a
+  VPN would count twice) for `Graph.qml`. `Processes.qml` reads /proc only while the
+  panel is open; percent is of the whole machine, memory is `RssAnon`, and children
+  with the same executable count as their first ancestor (browser helpers).
 - Edges open after 500 ms. The `HoverHandler` that keeps a peeked panel open must be
   an ancestor of the buttons: as a sibling below them it lost the hover on every
   button, and the panel closed under the pointer.

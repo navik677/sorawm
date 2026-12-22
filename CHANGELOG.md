@@ -7,7 +7,7 @@
 - **A complete shell**, `sora-shell`: bar, launcher (programs, calculator,
   clipboard, emoji, commands), notifications, on-screen display, session menu and
   three hidden panels that open at the screen edges: clock, calendar, media and
-  weather at the top; system load and AI on the left; Wi-Fi, Bluetooth, sliders and
+  weather at the top; system load, network traffic, busiest programs and AI on the left; Wi-Fi, Bluetooth, sliders and
   past notifications on the right. Everything moves softly and turns around in the
   middle of a movement without a jerk. An AI card shows a local model server, today's tokens of Claude Code and
   opencode, and the OpenRouter balance. Look and colours follow your windows and wallpaper. Needs Quickshell.

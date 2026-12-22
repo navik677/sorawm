@@ -376,7 +376,7 @@ panels. Frames follow `[appearance]`, colours follow the wallpaper.
 
 **Rest the pointer at the edge of the screen** for half a second to open a panel; it closes when
 the pointer leaves it. Top, in the middle third of the edge: clock, calendar, media,
-weather. Left: system load, AI. Right: Wi-Fi, Bluetooth, do not disturb, recording,
+weather. Left: system load, network traffic, busiest programs, AI. Right: Wi-Fi, Bluetooth, do not disturb, recording,
 volume, microphone, brightness, notifications.
 Opened by a click on the bar or a key, a panel stays until Esc or a click elsewhere.
 

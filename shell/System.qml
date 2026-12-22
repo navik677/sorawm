@@ -17,6 +17,25 @@ Singleton {
     property int temperature: -1
     /// 0..1, negative without a backlight.
     property real brightness: -1
+    property int uptime: 0
+    /// Average number of running programs in the last minute.
+    property real load: 0
+    /// Bytes per second through real network devices: a VPN would count twice.
+    property real received: 0
+    property real sent: 0
+    /// The last `span` measurements, one every two seconds.
+    readonly property int span: 60
+    property var cpuHistory: []
+    property var receivedHistory: []
+    property var sentHistory: []
+    property var traffic: null
+    function remember(series, value) { return series.concat(value).slice(-span); }
+    function size(bytes) {
+        const units = ["B", "K", "M", "G", "T"];
+        let i = 0;
+        while (bytes >= 1000 && i < units.length - 1) { bytes /= 1024; i++; }
+        return (i && bytes < 10 ? bytes.toFixed(1) : Math.round(bytes)) + units[i];
+    }
     property real lastTotal: 0
     property real lastIdle: 0
 
@@ -67,6 +86,11 @@ Singleton {
         command: ["sh", "-c", `
 awk '/^cpu /{print "total=" $2+$3+$4+$5+$6+$7+$8; print "idle=" $5+$6; exit}' /proc/stat
 awk '/^MemTotal:/{print "memtotal=" $2} /^MemAvailable:/{print "memfree=" $2}' /proc/meminfo
+awk '{print "uptime=" $1}' /proc/uptime
+awk '{print "load=" $1}' /proc/loadavg
+rx=0; tx=0; for d in /sys/class/net/*; do [ -e "$d/device" ] || continue
+rx=$((rx + $(cat "$d/statistics/rx_bytes"))); tx=$((tx + $(cat "$d/statistics/tx_bytes"))); done
+echo "rx=$rx"; echo "tx=$tx"
 df -P / | awk 'NR==2{print "disk=" $5+0}'
 for h in /sys/class/hwmon/*; do case $(cat "$h/name") in
 coretemp|k10temp|zenpower|cpu_thermal) echo "temp=$(cat "$h/temp1_input")"; break;; esac; done 2>/dev/null`]
@@ -79,6 +103,18 @@ coretemp|k10temp|zenpower|cpu_thermal) echo "temp=$(cat "$h/temp1_input")"; brea
                 }
                 const total = n.total - system.lastTotal, idle = n.idle - system.lastIdle;
                 if (system.lastTotal > 0 && total > 0) system.cpu = Math.max(0, Math.round((1 - idle / total) * 100));
+                if (system.lastTotal > 0) system.cpuHistory = system.remember(system.cpuHistory, system.cpu);
+                const now = Date.now(), before = system.traffic;
+                if (before && now > before.time) {
+                    // The counters start again with the device.
+                    system.received = Math.max(0, n.rx - before.rx) / (now - before.time) * 1000;
+                    system.sent = Math.max(0, n.tx - before.tx) / (now - before.time) * 1000;
+                    system.receivedHistory = system.remember(system.receivedHistory, system.received);
+                    system.sentHistory = system.remember(system.sentHistory, system.sent);
+                }
+                system.traffic = { rx: n.rx, tx: n.tx, time: now };
+                system.uptime = n.uptime;
+                system.load = n.load;
                 system.lastTotal = n.total;
                 system.lastIdle = n.idle;
                 system.memoryTotal = n.memtotal / 1048576;
