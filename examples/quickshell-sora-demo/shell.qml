@@ -84,7 +84,7 @@ ShellRoot {
                             Quickshell.execDetached([
                                 bar.soraCli,
                                 "workspace",
-                                String(modelData + 1),
+                                String(modelData),
                             ])
                     }
                     Text {
