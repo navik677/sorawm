@@ -382,10 +382,10 @@ where
             }
             CursorImageStatus::Named(icon) => {
                 let name = icon.name().to_string();
-                if !state.cursor_cache.contains_key(&name) {
-                    if let Some(loaded) = load_cursor_icon(icon) {
-                        state.cursor_cache.insert(name.clone(), loaded);
-                    }
+                if !state.cursor_cache.contains_key(&name)
+                    && let Some(loaded) = load_cursor_icon(icon)
+                {
+                    state.cursor_cache.insert(name.clone(), loaded);
                 }
                 if let Some((buffer, xhot, yhot)) = state.cursor_cache.get(&name) {
                     let loc = Point::from((
