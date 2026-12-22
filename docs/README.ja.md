@@ -167,13 +167,47 @@ smithay の入力機構を経て `state.rs` に届きます。`state.rs` がウ�
 - システムライブラリ（Fedora）:
 
 ```sh
-sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+sudo dnf install rust cargo gcc pkgconf-pkg-config \
+  wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
   libdrm-devel systemd-devel
 ```
 
-他のディストリビューション: `libwayland`、`libxkbcommon`、`libinput`、
-`libseat`、`libgbm`、`egl`/`gl`、`libdrm`、`libudev` の相当パッケージ。
+Debian/Ubuntu（パッケージの Rust が古い場合は [rustup](https://rustup.rs) を使用）:
+
+```sh
+sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+```
+
+Arch:
+
+```sh
+sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
+  mesa libdrm systemd-libs
+```
+
+### 実行時の依存関係
+
+必須: EGL と OpenGL ES に対応した GPU ドライバー（Mesa）と、上記ライブラリの
+共有版。ネイティブセッションには logind か `seatd` も必要です。その他は任意で、
+不足しているものの多くは `packaging/install.sh` が表示します。
+
+| プログラム | 用途 |
+| --- | --- |
+| `Xwayland` | X11 アプリケーション |
+| `quickshell` | バーと OSD |
+| `swaylock` | ロック画面（または `hyprlock`、`gtklock`、`waylock`） |
+| `kitty` / `foot` | ターミナル、`alt+enter`（または `alacritty`、`wezterm`、`xterm`） |
+| `fuzzel` | ランチャー、`alt+d`（または `wofi`、`rofi`） |
+| `swaybg` | 壁紙 |
+| `grim` | スクリーンショット、`print` |
+| `wpctl` (WirePlumber) | 音量キーとバー |
+| `brightnessctl` | 輝度キー |
+| `wl-clipboard`, `cliphist` | クリップボード履歴 |
+| `mako` | 通知 |
+| `nmcli` (NetworkManager) | バーのネットワーク名 |
+| `xdg-desktop-portal-wlr` | 画面共有 |
 
 ### ビルド
 

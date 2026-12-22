@@ -180,13 +180,47 @@ propio del shell se compila dentro.
 - Bibliotecas del sistema (Fedora):
 
 ```sh
-sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+sudo dnf install rust cargo gcc pkgconf-pkg-config \
+  wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
   libdrm-devel systemd-devel
 ```
 
-Otros distros: los equivalentes de `libwayland`, `libxkbcommon`,
-`libinput`, `libseat`, `libgbm`, `egl`/`gl`, `libdrm`, `libudev`.
+Debian/Ubuntu (Rust desde [rustup](https://rustup.rs) si el del repositorio es más antiguo):
+
+```sh
+sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+```
+
+Arch:
+
+```sh
+sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
+  mesa libdrm systemd-libs
+```
+
+### Dependencias de ejecución
+
+Obligatorio: un controlador de GPU con EGL y OpenGL ES (Mesa) y las bibliotecas
+anteriores. La sesión nativa necesita además logind o `seatd`. Lo demás es
+opcional; `packaging/install.sh` indica la mayor parte de lo que falta.
+
+| Programa | Para qué |
+| --- | --- |
+| `Xwayland` | aplicaciones X11 |
+| `quickshell` | la barra y los indicadores en pantalla |
+| `swaylock` | pantalla de bloqueo (o `hyprlock`, `gtklock`, `waylock`) |
+| `kitty` / `foot` | terminal, `alt+enter` (o `alacritty`, `wezterm`, `xterm`) |
+| `fuzzel` | lanzador, `alt+d` (o `wofi`, `rofi`) |
+| `swaybg` | fondo de pantalla |
+| `grim` | capturas, `print` |
+| `wpctl` (WirePlumber) | teclas de volumen y la barra |
+| `brightnessctl` | teclas de brillo |
+| `wl-clipboard`, `cliphist` | historial del portapapeles |
+| `mako` | notificaciones |
+| `nmcli` (NetworkManager) | nombre de la red en la barra |
+| `xdg-desktop-portal-wlr` | compartir pantalla |
 
 ### Compilar
 

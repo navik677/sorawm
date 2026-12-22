@@ -173,13 +173,47 @@ examples/
 - Системні бібліотеки (Fedora):
 
 ```sh
-sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+sudo dnf install rust cargo gcc pkgconf-pkg-config \
+  wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
   libdrm-devel systemd-devel
 ```
 
-Інші дистрибутиви: еквіваленти `libwayland`, `libxkbcommon`, `libinput`,
-`libseat`, `libgbm`, `egl`/`gl`, `libdrm`, `libudev`.
+Debian/Ubuntu (Rust із [rustup](https://rustup.rs), якщо в репозиторії старіший):
+
+```sh
+sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+```
+
+Arch:
+
+```sh
+sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
+  mesa libdrm systemd-libs
+```
+
+### Залежності для роботи
+
+Обов'язково: драйвер GPU з EGL та OpenGL ES (Mesa) і самі бібліотеки з переліку
+вище. Нативній сесії також потрібен logind або `seatd`. Решта необов'язкова;
+`packaging/install.sh` показує більшість того, чого бракує.
+
+| Програма | Для чого |
+| --- | --- |
+| `Xwayland` | застосунки X11 |
+| `quickshell` | бар і спливні індикатори |
+| `swaylock` | екран блокування (або `hyprlock`, `gtklock`, `waylock`) |
+| `kitty` / `foot` | термінал, `alt+enter` (або `alacritty`, `wezterm`, `xterm`) |
+| `fuzzel` | лаунчер, `alt+d` (або `wofi`, `rofi`) |
+| `swaybg` | шпалери |
+| `grim` | знімки екрана, `print` |
+| `wpctl` (WirePlumber) | клавіші гучності та бар |
+| `brightnessctl` | клавіші яскравості |
+| `wl-clipboard`, `cliphist` | історія буфера обміну |
+| `mako` | сповіщення |
+| `nmcli` (NetworkManager) | назва мережі в барі |
+| `xdg-desktop-portal-wlr` | демонстрація екрана |
 
 ### Збірка
 

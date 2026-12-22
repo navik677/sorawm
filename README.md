@@ -176,13 +176,47 @@ toplevels + the IPC socket. Nothing shell-specific is compiled in.
 - System libraries (Fedora):
 
 ```sh
-sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+sudo dnf install rust cargo gcc pkgconf-pkg-config \
+  wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
   libdrm-devel systemd-devel
 ```
 
-Other distros: the equivalents of `libwayland`, `libxkbcommon`, `libinput`,
-`libseat`, `libgbm`, `egl`/`gl`, `libdrm`, `libudev`.
+Debian/Ubuntu (Rust from [rustup](https://rustup.rs) if the packaged one is older):
+
+```sh
+sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+```
+
+Arch:
+
+```sh
+sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
+  mesa libdrm systemd-libs
+```
+
+### Runtime dependencies
+
+Required: a GPU driver with EGL and OpenGL ES (Mesa) and the shared versions of
+the libraries above. A native session also needs logind or `seatd`. Everything
+else is optional; `packaging/install.sh` lists most of what is missing.
+
+| Program | Used for |
+| --- | --- |
+| `Xwayland` | X11 applications |
+| `quickshell` | the bar and on-screen display |
+| `swaylock` | lock screen (or `hyprlock`, `gtklock`, `waylock`) |
+| `kitty` / `foot` | terminal, `alt+enter` (or `alacritty`, `wezterm`, `xterm`) |
+| `fuzzel` | launcher, `alt+d` (or `wofi`, `rofi`) |
+| `swaybg` | wallpaper |
+| `grim` | screenshots, `print` |
+| `wpctl` (WirePlumber) | volume keys and the bar |
+| `brightnessctl` | brightness keys |
+| `wl-clipboard`, `cliphist` | clipboard history |
+| `mako` | notifications |
+| `nmcli` (NetworkManager) | network name in the bar |
+| `xdg-desktop-portal-wlr` | screen sharing |
 
 ### Build
 
