@@ -258,27 +258,89 @@ impl Layout {
         hit[0] && hit[1]
     }
 
-    /// Moves the split borders next to `window` by the given pixels: the one
-    /// after the window if there is one, otherwise the one before it. Only the
-    /// spiral layout has adjustable splits.
-    pub fn resize(&mut self, window: WindowId, dx: i32, dy: i32, area: Size<i32, Logical>) {
-        if self.mode != LayoutMode::Spiral {
-            return;
-        }
-        let outer = self.gap_outer * 2;
-        let Some(root) = &mut self.root else {
-            return;
+    /// Tile nearest to `pos` and the side of it that `pos` is on: where a
+    /// window dropped there belongs.
+    pub fn drop_target(
+        &self,
+        area: Rectangle<i32, Logical>,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WindowId, Direction)> {
+        let mut nearest: Option<(f64, WindowId, Rectangle<f64, Logical>)> = None;
+        self.for_each_window(area, |id, rect| {
+            let rect = rect.to_f64();
+            let off = pos - pos.constrain(rect);
+            let distance = off.x * off.x + off.y * off.y;
+            if nearest.is_none_or(|(best, ..)| distance < best) {
+                nearest = Some((distance, id, rect));
+            }
+        });
+        let (_, id, rect) = nearest?;
+        // Offset from the center, relative to the size of the tile.
+        let x = (pos.x - rect.loc.x) / rect.size.w.max(1.0) - 0.5;
+        let y = (pos.y - rect.loc.y) / rect.size.h.max(1.0) - 0.5;
+        let side = match (x.abs() >= y.abs(), x < 0.0, y < 0.0) {
+            (true, true, _) => Direction::Left,
+            (true, false, _) => Direction::Right,
+            (false, _, true) => Direction::Up,
+            (false, _, false) => Direction::Down,
         };
-        for (axis, delta, span) in [
-            (Orientation::Horizontal, dx, area.w - outer),
-            (Orientation::Vertical, dy, area.h - outer),
+        Some((id, side))
+    }
+
+    /// Splits the tile of `target` and puts `window` on the given side of it.
+    /// The inserted window becomes focused. Returns whether `target` exists.
+    pub fn insert_beside(&mut self, window: WindowId, target: WindowId, side: Direction) -> bool {
+        if !self.contains(target) {
+            return false;
+        }
+        let orientation = match side {
+            Direction::Left | Direction::Right => Orientation::Horizontal,
+            Direction::Up | Direction::Down => Orientation::Vertical,
+        };
+        self.insert(window, Some(target), orientation);
+        if matches!(side, Direction::Left | Direction::Up) {
+            // `insert` puts the new window second.
+            self.swap(window, target);
+        }
+        true
+    }
+
+    /// Moves the split borders next to `window` by the given pixels: the one
+    /// after the window if there is one, otherwise the one before it.
+    pub fn resize(&mut self, window: WindowId, dx: i32, dy: i32, area: Size<i32, Logical>) {
+        for (after, before, delta) in [
+            (Direction::Right, Direction::Left, dx),
+            (Direction::Down, Direction::Up, dy),
         ] {
-            if delta != 0 && span > 0 {
-                let (delta, span) = (delta as f32, span as f32);
-                let _ = resize_split(root, window, axis, span, delta, true)
-                    || resize_split(root, window, axis, span, delta, false);
+            if delta != 0 {
+                let _ = self.move_edge(window, after, delta, area)
+                    || self.move_edge(window, before, delta, area);
             }
         }
+    }
+
+    /// Moves the border on one side of `window` by `delta` pixels. Returns
+    /// whether that side has a movable border: the edge of the screen is none,
+    /// and only the spiral layout has adjustable splits.
+    pub fn move_edge(
+        &mut self,
+        window: WindowId,
+        side: Direction,
+        delta: i32,
+        area: Size<i32, Logical>,
+    ) -> bool {
+        let (axis, span, in_first) = match side {
+            Direction::Left => (Orientation::Horizontal, area.w, false),
+            Direction::Right => (Orientation::Horizontal, area.w, true),
+            Direction::Up => (Orientation::Vertical, area.h, false),
+            Direction::Down => (Orientation::Vertical, area.h, true),
+        };
+        let span = span - self.gap_outer * 2;
+        self.mode == LayoutMode::Spiral
+            && span > 0
+            && self.root.as_mut().is_some_and(|root| {
+                resize_split(root, window, axis, span as f32, delta as f32, in_first)
+            })
     }
 
     /// Flips the orientation of the split directly holding `window`.
@@ -949,5 +1011,99 @@ mod tests {
         assert_eq!(after[1].1.size, (250, 800).into());
         assert_eq!(after[0].1.size, (500, 800).into());
         assert!(!layout.toggle_split(9));
+    }
+
+    fn quads(layout: &Layout, area: Rectangle<i32, Logical>) -> Vec<(WindowId, [i32; 4])> {
+        let mut out = Vec::new();
+        layout.for_each_window(area, |id, r| {
+            out.push((id, [r.loc.x, r.loc.y, r.size.w, r.size.h]));
+        });
+        out
+    }
+
+    #[test]
+    fn dropped_window_lands_on_the_side_of_the_pointer() {
+        let area = Rectangle::from_size(Size::from((1000, 800)));
+        let mut base = Layout::new();
+        base.insert(1, None, Orientation::Horizontal);
+        base.insert(2, Some(1), Orientation::Horizontal);
+        for (pos, side, dropped, target) in [
+            (
+                (520.0, 400.0),
+                Direction::Left,
+                [500, 0, 250, 800],
+                [750, 0, 250, 800],
+            ),
+            (
+                (980.0, 400.0),
+                Direction::Right,
+                [750, 0, 250, 800],
+                [500, 0, 250, 800],
+            ),
+            (
+                (750.0, 50.0),
+                Direction::Up,
+                [500, 0, 500, 400],
+                [500, 400, 500, 400],
+            ),
+            (
+                (750.0, 750.0),
+                Direction::Down,
+                [500, 400, 500, 400],
+                [500, 0, 500, 400],
+            ),
+        ] {
+            assert_eq!(base.drop_target(area, Point::from(pos)), Some((2, side)));
+            let mut layout = base.clone();
+            assert!(layout.insert_beside(3, 2, side));
+            assert_eq!(layout.focus(), Some(3));
+            let tiles = quads(&layout, area);
+            assert!(tiles.contains(&(3, dropped)), "{side:?}: {tiles:?}");
+            assert!(tiles.contains(&(2, target)), "{side:?}: {tiles:?}");
+        }
+        assert!(!base.insert_beside(3, 9, Direction::Left));
+        assert!(!base.contains(3));
+    }
+
+    #[test]
+    fn drop_target_is_the_nearest_tile_and_orders_other_layouts() {
+        let area = Rectangle::from_size(Size::from((1000, 800)));
+        let mut layout = Layout::new();
+        assert_eq!(layout.drop_target(area, Point::from((5.0, 5.0))), None);
+        layout.set_gaps(20, 20);
+        layout.insert(1, None, Orientation::Horizontal);
+        layout.insert(2, Some(1), Orientation::Horizontal);
+        // In the gap between the tiles, and beyond the tiling area.
+        let at = |layout: &Layout, x, y| layout.drop_target(area, Point::from((x, y)));
+        assert_eq!(at(&layout, 497.0, 400.0), Some((1, Direction::Right)));
+        assert_eq!(at(&layout, 503.0, 400.0), Some((2, Direction::Left)));
+        assert_eq!(at(&layout, 2000.0, 400.0), Some((2, Direction::Right)));
+        for mode in [LayoutMode::Master, LayoutMode::Grid] {
+            layout.set_mode(mode);
+            let mut before = layout.clone();
+            before.insert_beside(3, 2, Direction::Up);
+            assert_eq!(before.order(), vec![1, 3, 2]);
+            let mut after = layout.clone();
+            after.insert_beside(3, 1, Direction::Right);
+            assert_eq!(after.order(), vec![1, 3, 2]);
+        }
+    }
+
+    #[test]
+    fn move_edge_moves_only_the_border_on_that_side() {
+        let area = Rectangle::from_size(Size::from((1000, 800)));
+        let mut layout = Layout::new();
+        layout.insert(1, None, Orientation::Horizontal);
+        layout.insert(2, Some(1), Orientation::Horizontal);
+        layout.insert(3, Some(2), Orientation::Horizontal);
+        assert!(layout.move_edge(2, Direction::Left, 100, area.size));
+        assert_eq!(quads(&layout, area)[0], (1, [0, 0, 600, 800]));
+        assert!(layout.move_edge(2, Direction::Right, -50, area.size));
+        assert_eq!(quads(&layout, area)[1], (2, [600, 0, 150, 800]));
+        assert!(!layout.move_edge(1, Direction::Left, 10, area.size));
+        assert!(!layout.move_edge(3, Direction::Right, 10, area.size));
+        assert!(!layout.move_edge(2, Direction::Down, 10, area.size));
+        layout.set_mode(LayoutMode::Grid);
+        assert!(!layout.move_edge(2, Direction::Left, 10, area.size));
     }
 }

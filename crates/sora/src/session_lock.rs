@@ -76,7 +76,7 @@ impl Sora {
 
     /// Takes keyboard and pointer away from every client.
     fn release_input(&mut self) {
-        self.drag = None;
+        self.end_drag();
         self.dismiss_popup_grab();
         let serial = self.next_serial();
         let keyboard = self.keyboard.clone();

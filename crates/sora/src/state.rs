@@ -7,6 +7,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use crate::drag::{DragGrab, DragKind};
 use crate::layout::{Layout, LayoutMode, Orientation, WindowId};
 use smithay::{
     backend::{
@@ -426,25 +427,6 @@ pub struct WindowStates {
     pub minimized: bool,
 }
 
-/// Which edges a resize grab affects: top, bottom, left, right.
-pub type DragEdges = [bool; 4];
-
-/// An active pointer grab on a floating window (alt+left move,
-/// alt+right resize). While a grab is active pointer events are
-/// compositor-only: clients see neither motion nor button events.
-#[derive(Debug, Clone)]
-pub struct DragGrab {
-    pub window: WindowId,
-    pub resize: bool,
-    pub edges: DragEdges,
-    /// Pointer position (logical) at grab start.
-    pub start_pointer: Point<f64, Logical>,
-    /// Pointer offset inside the window at grab start (move mode).
-    pub offset: Point<f64, Logical>,
-    /// Window rect at grab start (resize mode).
-    pub start: Rectangle<i32, Logical>,
-}
-
 /// Workspace switch: while `spring` runs 0→1 the previous workspace leaves
 /// and the incoming one arrives (see `effects::workspace_pose`).
 pub struct WsAnim {
@@ -575,8 +557,11 @@ pub struct Sora {
     /// Tiling zone applied on the last layout pass; layer-surface commits
     /// compare against it to notice bar restyles (height/position changes).
     pub last_tiling_zone: Option<Rectangle<i32, Logical>>,
-    /// Active floating-window pointer grab (alt+drag), if any.
+    /// Window being moved or resized with the pointer, if any.
     pub drag: Option<DragGrab>,
+    /// Held buttons whose press was not passed to clients; their release
+    /// must not be either.
+    pub swallowed_buttons: Vec<u32>,
     /// Active xdg_popup seat grab (pointer + keyboard), if any.
     pub popup_grab: Option<PopupGrab<Self>>,
     /// Active Hyprland-style workspace-switch carousel, if any.
@@ -1652,120 +1637,6 @@ impl Sora {
         ))
     }
 
-    /// Begins a pointer grab on a floating window: `resize` false moves it,
-    /// true resizes it from the edges under the pointer (bottom-right when
-    /// none are near). Tiling windows ignore grabs — the layout owns them.
-    pub fn start_drag(&mut self, window: WindowId, resize: bool, pos: Point<f64, Logical>) {
-        let Some(entry) = self.windows.iter().find(|entry| entry.id == window) else {
-            return;
-        };
-        if !entry.floating || entry.maximized || entry.fullscreen {
-            return;
-        }
-        const EDGE: f64 = 6.0;
-        let rect = entry.rect;
-        let (rx, ry) = (rect.loc.x as f64, rect.loc.y as f64);
-        let mut edges: DragEdges = [
-            pos.y - ry < EDGE,                      // top
-            ry + rect.size.h as f64 - pos.y < EDGE, // bottom
-            pos.x - rx < EDGE,                      // left
-            rx + rect.size.w as f64 - pos.x < EDGE, // right
-        ];
-        if resize && !edges.iter().any(|e| *e) {
-            // Right-click away from an edge: resize from the bottom-right.
-            edges[1] = true;
-            edges[3] = true;
-        }
-        self.drag = Some(DragGrab {
-            window,
-            resize,
-            edges,
-            start_pointer: pos,
-            offset: Point::from((pos.x - rx, pos.y - ry)),
-            start: rect,
-        });
-    }
-
-    /// Applies an active grab to the window geometry. Move updates only the
-    /// position (the client keeps its buffer); resize also reconfigures the
-    /// client with the new size.
-    pub fn apply_drag(&mut self, grab: &DragGrab, pos: Point<f64, Logical>) {
-        const MIN: i32 = 50;
-        let zone = usable_zone(&layer_map_for_output(&self.output));
-        let Some(entry) = self
-            .windows
-            .iter_mut()
-            .find(|entry| entry.id == grab.window)
-        else {
-            self.drag = None;
-            return;
-        };
-        if grab.resize {
-            let dx = (pos.x - grab.start_pointer.x).round() as i32;
-            let dy = (pos.y - grab.start_pointer.y).round() as i32;
-            let mut loc = grab.start.loc;
-            let mut size = grab.start.size;
-            if grab.edges[2] {
-                // Shrink down to MIN (tiny windows only grow), grow up
-                // to the workarea edge.
-                let shift = dx
-                    .max((zone.loc.x - grab.start.loc.x).min(0))
-                    .min(grab.start.size.w - MIN);
-                loc.x += shift;
-                size.w -= shift;
-            }
-            if grab.edges[3] {
-                size.w = (grab.start.size.w + dx).max(MIN);
-            }
-            if grab.edges[0] {
-                let shift = dy
-                    .max((zone.loc.y - grab.start.loc.y).min(0))
-                    .min(grab.start.size.h - MIN);
-                loc.y += shift;
-                size.h -= shift;
-            }
-            if grab.edges[1] {
-                size.h = (grab.start.size.h + dy).max(MIN);
-            }
-            // Keep the resized window inside the usable workarea (never
-            // behind bars/docks or off-screen).
-            let max_w = zone.size.w.max(1);
-            let max_h = zone.size.h.max(1);
-            size.w = size.w.max(MIN.min(max_w)).min(max_w);
-            size.h = size.h.max(MIN.min(max_h)).min(max_h);
-            let max_x = zone.loc.x + (zone.size.w - size.w).max(0);
-            let max_y = zone.loc.y + (zone.size.h - size.h).max(0);
-            loc.x = loc.x.clamp(zone.loc.x, max_x.max(zone.loc.x));
-            loc.y = loc.y.clamp(zone.loc.y, max_y.max(zone.loc.y));
-            entry.loc = loc;
-            entry.rect = Rectangle::new(loc, size);
-            if let Some(toplevel) = entry.window.toplevel() {
-                toplevel.with_pending_state(|state| {
-                    state.size = Some(size);
-                });
-                toplevel.send_configure();
-            }
-        } else {
-            let mut loc = Point::from((
-                (pos.x - grab.offset.x).round() as i32,
-                (pos.y - grab.offset.y).round() as i32,
-            ));
-            let max_x = zone.loc.x + (zone.size.w - entry.rect.size.w).max(0);
-            let max_y = zone.loc.y + (zone.size.h - entry.rect.size.h).max(0);
-            loc.x = loc.x.clamp(zone.loc.x, max_x.max(zone.loc.x));
-            loc.y = loc.y.clamp(zone.loc.y, max_y.max(zone.loc.y));
-            entry.loc = loc;
-            entry.rect = Rectangle::new(loc, entry.rect.size);
-        }
-        // X11 clients place menus and scale input from their own idea of the
-        // geometry, so they need to hear about moves too.
-        if let Some(x11) = entry.window.x11_surface() {
-            let _ = x11.configure(Some(entry.rect));
-        }
-        entry.dirty = true;
-        self.full_damage = true;
-    }
-
     /// Moves the focused window of the active workspace to `index`.
     pub fn move_focused_to_workspace(&mut self, index: usize) {
         if let Some(id) = self.focused_window() {
@@ -2055,8 +1926,8 @@ impl Sora {
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
         self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
-        // A pointer drag already moves in small steps.
-        let animate = self.drag.is_none();
+        // What the pointer drags already moves in small steps.
+        let drag = self.drag.as_ref().map(|grab| (grab.kind, grab.window));
         let animations = self.config.animations;
         let apply_rect = |entry: &mut WindowEntry, mut rect: Rectangle<i32, Logical>| {
             // A 0 in a configure means "choose your own size".
@@ -2065,7 +1936,9 @@ impl Sora {
             let old_rect = entry.rect;
             entry.loc = rect.loc;
             entry.rect = rect;
-            if animate {
+            let dragged = drag
+                .is_some_and(|(kind, window)| kind == DragKind::TileEdges || window == entry.id);
+            if !dragged {
                 entry.animate_from(old_rect, &animations);
             }
             tracing::debug!(
@@ -2173,7 +2046,7 @@ pub fn below_fullscreen(layer: &DesktopLayerSurface) -> bool {
 /// Output area left over by exclusive layer surfaces. Clients choose their
 /// exclusive zones freely, so the raw smithay zone can have a zero or
 /// negative size; never let that reach the layout or a configure event.
-fn usable_zone(map: &LayerMap) -> Rectangle<i32, Logical> {
+pub(crate) fn usable_zone(map: &LayerMap) -> Rectangle<i32, Logical> {
     let mut zone = map.non_exclusive_zone();
     zone.size.w = zone.size.w.max(1);
     zone.size.h = zone.size.h.max(1);
@@ -3460,46 +3333,6 @@ mod tests {
     }
 
     #[test]
-    fn floating_drag_is_clamped_to_workarea() {
-        let mut server = TestServer::new();
-        server.layer(100, 100, false);
-        server.toplevel("term", "foot");
-        server.state.update_workarea();
-        let zone = server.state.tiling_zone();
-        server.state.toggle_floating(zone);
-        let id = server.state.windows[0].id;
-        let rect = server.state.windows[0].rect;
-        // Try to drag the window far past the bottom-right corner.
-        let inside = Point::from((rect.loc.x as f64 + 20.0, rect.loc.y as f64 + 20.0));
-        server.state.start_drag(id, false, inside);
-        let grab = server.state.drag.clone().expect("drag started");
-        server
-            .state
-            .apply_drag(&grab, Point::from((5000.0, 5000.0)));
-        let moved = server.state.windows[0].rect;
-        assert_eq!(
-            moved.loc.x + moved.size.w,
-            zone.loc.x + zone.size.w,
-            "window stays inside right edge"
-        );
-        assert_eq!(
-            moved.loc.y + moved.size.h,
-            zone.loc.y + zone.size.h,
-            "window stays inside bottom edge (above bars/docks)"
-        );
-        // And cannot be dragged above the top bar either.
-        server.state.drag = None;
-        server.state.start_drag(id, false, inside);
-        let grab = server.state.drag.clone().expect("drag started");
-        server
-            .state
-            .apply_drag(&grab, Point::from((-5000.0, -5000.0)));
-        let moved = server.state.windows[0].rect;
-        assert_eq!(moved.loc.x, zone.loc.x);
-        assert_eq!(moved.loc.y, zone.loc.y);
-    }
-
-    #[test]
     fn xdg_activation_focuses_switches_workspace_and_restores_minimized() {
         use smithay::utils::user_data::UserDataMap;
         use std::sync::Arc;
@@ -3633,27 +3466,6 @@ mod tests {
             .toplevel()
             .unwrap()
             .with_pending_state(|state| state.size)
-    }
-
-    #[test]
-    fn resizing_a_tiny_floating_window_does_not_panic() {
-        let mut server = TestServer::new();
-        server.toplevel("A", "app-a");
-        server.state.apply_layout(area());
-        server.state.toggle_floating(area());
-        let id = server.state.windows[0].id;
-        let rect = Rectangle::new((300, 300).into(), (30, 20).into());
-        server.state.windows[0].loc = rect.loc;
-        server.state.windows[0].rect = rect;
-        let start = Point::from((301.0, 301.0));
-        server.state.start_drag(id, true, start);
-        let grab = server.state.drag.clone().unwrap();
-        for pos in [(290.0, 290.0), (320.0, 320.0), (-500.0, -500.0)] {
-            server.state.apply_drag(&grab, Point::from(pos));
-            let rect = server.state.windows[0].rect;
-            assert!(rect.size.w >= 50 && rect.size.h >= 50, "{rect:?}");
-            assert!(rect.loc.x >= 0 && rect.loc.y >= 0, "{rect:?}");
-        }
     }
 
     #[test]

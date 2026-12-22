@@ -8,6 +8,7 @@ mod actions;
 mod anim;
 mod app;
 mod config;
+mod drag;
 mod drm;
 mod effects;
 mod idle_notify;
@@ -303,6 +304,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         last_pointer_focus: None,
         last_tiling_zone: None,
         drag: None,
+        swallowed_buttons: Vec::new(),
         popup_grab: None,
         ws_anim: None,
         closing: Vec::new(),

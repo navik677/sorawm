@@ -52,6 +52,7 @@
 - Three tiling layouts per workspace: spiral dwindle (default), master
   (large master + stacked column) and grid; switch via IPC or keybind
 - Workspaces/tags with a smooth switch animation (carousel slide)
+- Tiles can be dragged to a new place and resized with the mouse
 - Floating windows: toggle, pointer drag, edge resize, z-order and focus
 - Configurable appearance: inner/outer gaps, rounded corners, thin
   active/inactive borders, opacity and Dual Kawase background blur
@@ -137,6 +138,7 @@ crates/
     input.rs            pointer/keyboard input, keybinds, spawn
     actions.rs          directional focus/swap, resize, special workspace
     render.rs           GLES scene, corners, borders, shadows, blur
+    drag.rs             moving and resizing windows with the pointer
     state.rs            protocol handlers, window map, focus, layout glue
     layout.rs           pure layout engine: spiral/master/grid (no wayland deps)
     effects.rs          [animations] config, styles and curves (pure)
@@ -630,7 +632,7 @@ lets one config serve both cases: with
 nested_modifier = "alt"
 
 [input.mouse]
-drag_modifier = "super"   # move/resize floating windows (default: alt)
+drag_modifier = "super"   # move/resize windows with the mouse (default: alt)
 focus_follows_mouse = true # hovering a window focuses it (default: true)
 ```
 
@@ -640,7 +642,11 @@ focus_follows_mouse = true # hovering a window focuses it (default: true)
 
 - **Hover** a window: focus it, without raising it (`focus_follows_mouse`).
 - **Click** on a window: focus and raise it.
-- **alt + left-drag** on a floating window: move it.
+- **alt + left-drag** on a tile: lift it out of the layout. It is tiled again
+  where you drop it: left, right, above or below the tile under the pointer
+  (before or after it in `master` and `grid`).
+- **alt + right-drag** on a tile: move its nearest borders (`spiral` only).
+- **alt + left-drag** on a floating window: move it. It stays floating.
 - **alt + right-drag** on a floating window: resize it (near an edge the
   resize starts from that edge, otherwise from the bottom-right corner;
   minimum 50×50).

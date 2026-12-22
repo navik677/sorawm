@@ -955,6 +955,22 @@ wlcs gate (no binary on this machine).
   broken file, live colours of bar, borders, kitty, fuzzel, dunst, lock screen.
   Not verified: DRM, mouse input.
 
+## Dragging tiles (2026-12-22)
+
+Design: `docs/superpowers/specs/2026-12-22-tile-drag-design.md`.
+
+- `drag.rs` holds all pointer grabs (moved out of `state.rs`). A lifted tile is a
+  floating window until `end_drag` puts it back, so close, minimize, workspace
+  moves and the special workspace need no special case.
+- Every way a drag ends must go through `end_drag`; `drag = None` on a lifted
+  tile would leave it floating.
+- `swallowed_buttons` pairs releases with presses clients did not get.
+- Lifting drops the tile's split ratio: put back in the same place it gets 0.5.
+- Verified live in a headless cage: `zwlr_virtual_pointer_v1` and
+  `zwp_virtual_keyboard_v1` drive the nested sora, `grim` takes the pictures.
+  This is the way to test pointer input on a machine without ydotool/wlrctl.
+- Not run: the wlcs gate, a native DRM session.
+
 ## File map
 
 - `crates/sora-wallpaper/src/` — `main` (commands, swaybg), `library` (folder,
@@ -974,6 +990,7 @@ wlcs gate (no binary on this machine).
 - `crates/sora/src/xwayland.rs`, `screencopy.rs`, `idle_notify.rs` — protocols
 - `CHANGELOG.md` — changes per release; `docs/assets/` — README images
 - `crates/sora/src/render.rs` — GLES scene, rounded corners, borders, blur, winit frame
+- `crates/sora/src/drag.rs` — pointer grabs: lift/drop tiles, tile borders, floating move/resize
 - `crates/sora/src/state.rs` — compositor state, window map, protocol handlers, focus
 - `crates/sora/src/session_lock.rs` — ext-session-lock: ownership, crash handling, locker restart
 - `packaging/install.sh` — one-step installer; `packaging/sora-session.sh` — session wrapper

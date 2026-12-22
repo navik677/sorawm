@@ -5,8 +5,9 @@
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::{
+    drag::{DragGrab, DragKind},
     layout::{Direction, WindowId, neighbour},
-    state::{DragGrab, Sora},
+    state::Sora,
 };
 
 impl Sora {
@@ -67,7 +68,8 @@ impl Sora {
         if entry.floating {
             let grab = DragGrab {
                 window: id,
-                resize: true,
+                kind: DragKind::Resize,
+                button: 0,
                 edges: [false, true, false, true],
                 start_pointer: Point::from((0.0, 0.0)),
                 offset: Point::from((0.0, 0.0)),

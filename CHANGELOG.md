@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Dragging tiles**: `drag_modifier` + left button lifts a tile and tiles it
+  again where it is dropped; with the right button its nearest borders move
+  (`spiral`). Clicks with the modifier held no longer reach a tiled window.
 - **Wallpaper picker**, `sora-wallpaper pick`: a grid of thumbnails with search.
   The choice is restored at login; `random` and `set FILE` work from binds.
 - **Colours from the wallpaper**: borders, demo bar, OSD and lock screen follow the
@@ -17,6 +20,8 @@
 
 ### Fixed
 
+- A second mouse button pressed during a drag no longer ends it, and clients no
+  longer get button releases without a press. Only left and right buttons drag.
 - Reloading the config no longer resets the tiling mode or keyboard layout chosen
   at runtime, unless that setting itself was edited.
 - The lock screen starts in the first configured keyboard layout. Locking while

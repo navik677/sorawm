@@ -556,6 +556,7 @@ impl TestServer {
                 1000, 800,
             )))),
             drag: None,
+            swallowed_buttons: Vec::new(),
             popup_grab: None,
             ws_anim: None,
             closing: Vec::new(),

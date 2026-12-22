@@ -302,7 +302,10 @@ pub fn pointer_button(
         false
     };
     if button_state == ButtonState::Pressed {
-        if !swallow
+        if state.drag.is_some() {
+            // The pointer belongs to the drag until its button is released.
+            swallow = true;
+        } else if matches!(button, Some(MouseButton::Left | MouseButton::Right))
             && !grab_active
             && !state.locked
             && state.held_mods & drag_mods != 0
@@ -312,12 +315,25 @@ pub fn pointer_button(
         {
             let id = state.windows[index].id;
             state.focus_window(index, serial);
-            state.start_drag(id, button == Some(MouseButton::Right), state.pointer_pos);
+            let resize = button == Some(MouseButton::Right);
+            state.start_drag(id, resize, button_code, state.pointer_pos);
             swallow = state.drag.is_some();
         }
-    } else if state.drag.is_some() {
-        state.drag = None;
-        swallow = true;
+        if swallow && !state.swallowed_buttons.contains(&button_code) {
+            state.swallowed_buttons.push(button_code);
+        }
+    } else {
+        if state
+            .drag
+            .as_ref()
+            .is_some_and(|grab| grab.button == button_code)
+        {
+            state.end_drag();
+        }
+        // Clients get a release exactly when they got the press.
+        let held = state.swallowed_buttons.len();
+        state.swallowed_buttons.retain(|code| *code != button_code);
+        swallow = state.swallowed_buttons.len() != held;
     }
     if !swallow {
         if !grab_active

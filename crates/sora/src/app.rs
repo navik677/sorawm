@@ -121,11 +121,13 @@ impl App {
         self.state.cleanup_popup_grab();
         self.state.tick_idle_notify();
 
-        // Key releases are not delivered to an inactive session.
+        // Key and button releases are not delivered to an inactive session.
         if let RenderBackend::Drm(drm) = &self.backend
             && !drm.session.is_active()
         {
             self.state.key_repeat = None;
+            self.state.end_drag();
+            self.state.swallowed_buttons.clear();
         }
         crate::input::tick_key_repeat(&mut self.state);
 

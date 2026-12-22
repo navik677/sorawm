@@ -53,6 +53,7 @@ crates/
   sora/                 the compositor (core only — see philosophy below)
     main.rs               setup and calloop event sources
     app.rs                shared state, tick, config reload, autostart
+    drag.rs               pointer drags: lift/drop tiles, borders, floating windows
     drm.rs                native backend: DRM/KMS, libinput, libseat
     input.rs              pointer/keyboard input, keybind dispatch, spawn
     actions.rs            directional focus/swap, resize, special workspace

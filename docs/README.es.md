@@ -140,6 +140,7 @@ crates/
     input.rs            puntero/teclado, atajos, lanzamiento de comandos
     actions.rs          foco/intercambio direccional, tamaño, espacio especial
     render.rs           escena GLES, esquinas, bordes, sombras, blur
+    drag.rs             mover y redimensionar ventanas con el ratón
     state.rs            manejadores de protocolos, mapa de ventanas, foco
     layout.rs           motor puro de disposición: spiral/master/grid (sin wayland)
     effects.rs          configuración [animations], estilos y curvas (puro)
@@ -644,7 +645,7 @@ una sola configuración en ambos casos:
 nested_modifier = "alt"
 
 [input.mouse]
-drag_modifier = "super"   # mover/redimensionar flotantes (por defecto: alt)
+drag_modifier = "super"   # mover/redimensionar ventanas con el ratón (por defecto: alt)
 focus_follows_mouse = true # pasar el puntero sobre una ventana la enfoca (por defecto: true)
 ```
 
@@ -654,8 +655,14 @@ focus_follows_mouse = true # pasar el puntero sobre una ventana la enfoca (por d
 
 - **Puntero** sobre una ventana: le da el foco sin elevarla (`focus_follows_mouse`).
 - **Clic** sobre una ventana: la enfoca y la eleva.
+- **alt + arrastrar con el botón izquierdo** sobre un mosaico: sacarlo de la
+  disposición. Vuelve a ella donde se suelta: a la izquierda, a la derecha,
+  encima o debajo del mosaico bajo el puntero (antes o después de él en
+  `master` y `grid`).
+- **alt + arrastrar con el botón derecho** sobre un mosaico: mover sus bordes
+  más cercanos (solo `spiral`).
 - **alt + arrastrar con el botón izquierdo** sobre una ventana flotante:
-  moverla.
+  moverla. Sigue siendo flotante.
 - **alt + arrastrar con el botón derecho** sobre una ventana flotante:
   redimensionarla (cerca de un borde la redimensión empieza por ese borde,
   si no, por la esquina inferior derecha; mínimo 50×50).
