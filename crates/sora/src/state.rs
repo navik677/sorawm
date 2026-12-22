@@ -49,7 +49,7 @@ use smithay::{
             protocol::{wl_buffer, wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::{IsAlive, Logical, Point, Rectangle, Serial, Size},
+    utils::{Clock, IsAlive, Logical, Monotonic, Point, Rectangle, Serial, Size},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -568,6 +568,8 @@ pub struct Sora {
     pub popup_manager: PopupManager,
     /// Last pointer position in compositor-logical space.
     pub pointer_pos: Point<f64, Logical>,
+    /// What the pointer was last pointed at, see `refresh_pointer_focus`.
+    pub last_pointer_focus: Option<(WlSurface, Point<f64, Logical>)>,
     /// Tiling zone applied on the last layout pass; layer-surface commits
     /// compare against it to notice bar restyles (height/position changes).
     pub last_tiling_zone: Option<Rectangle<i32, Logical>>,
@@ -775,12 +777,49 @@ impl Sora {
         Some((surface, origin))
     }
 
+    /// Points the pointer at whatever is under it now. Windows, popups and
+    /// layers come, go and move under a resting pointer; without this, scroll
+    /// events keep going to the old surface until the pointer is moved.
+    pub fn refresh_pointer_focus(&mut self) {
+        if self.drag.is_some() {
+            return;
+        }
+        let focus = self.pointer_focus(self.pointer_pos);
+        if focus == self.last_pointer_focus {
+            return;
+        }
+        self.last_pointer_focus = focus.clone();
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        let event = MotionEvent {
+            location: self.pointer_pos,
+            serial: self.next_serial(),
+            // The clock libinput uses for real events.
+            time: Clock::<Monotonic>::new().now().as_millis(),
+        };
+        let focus = focus.map(|(surface, origin)| (PointerTargetFocus::Surface(surface), origin));
+        pointer.motion(self, focus, &event);
+        pointer.frame(self);
+    }
+
+    /// Whether a fullscreen window covers the active workspace.
+    pub fn fullscreen_active(&self) -> bool {
+        self.windows.iter().any(|entry| {
+            entry.workspace == self.active_workspace
+                && entry.fullscreen
+                && !entry.minimized
+                && !entry.utility
+        })
+    }
+
     /// Mapped layer surface under a compositor-space point, with the origin
     /// of that surface in compositor-logical space.
     pub fn layer_surface_at(
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let fullscreen = self.fullscreen_active();
         let map = layer_map_for_output(&self.output);
         // Topmost layer first (Overlay > Top > Bottom > Background), then
         // reverse mapping order within the layer (last mapped is on top).
@@ -795,6 +834,9 @@ impl Sora {
                 let Some(geom) = map.layer_geometry(layer) else {
                     continue;
                 };
+                if fullscreen && below_fullscreen(layer) {
+                    continue;
+                }
                 if pos.x < geom.loc.x as f64
                     || pos.y < geom.loc.y as f64
                     || pos.x >= (geom.loc.x + geom.size.w) as f64
@@ -1486,6 +1528,12 @@ impl Sora {
         if minimizing && self.focused == Some(id) {
             self.advance_focus_from(id);
         }
+        if changed && states.fullscreen && !states.minimized {
+            // Focus that follows the mouse does not raise, and neighbours
+            // must not stay on top of a fullscreen window.
+            let entry = self.windows.remove(index);
+            self.windows.push(entry);
+        }
     }
 
     /// Moves focus off `id` (for example after minimizing/unmapping it):
@@ -2094,6 +2142,13 @@ fn surface_origin(entry: &WindowEntry) -> Point<i32, Logical> {
 
 fn entry_local(entry: &WindowEntry, pos: Point<f64, Logical>) -> Point<f64, Logical> {
     pos - surface_origin(entry).to_f64()
+}
+
+/// Layers a fullscreen window covers: bars and the like. Overlays (OSD,
+/// notifications) stay, and so does a launcher that holds the keyboard.
+pub fn below_fullscreen(layer: &DesktopLayerSurface) -> bool {
+    layer.layer() != WlrLayer::Overlay
+        && layer.cached_state().keyboard_interactivity != KeyboardInteractivity::Exclusive
 }
 
 /// Output area left over by exclusive layer surfaces. Clients choose their
@@ -3612,6 +3667,63 @@ mod tests {
         keyboard.set_focus(&mut server.state, None, serial);
         server.toplevel("B", "app-b");
         assert!(keyboard.current_focus().is_none());
+    }
+
+    #[test]
+    fn fullscreen_covers_bars_and_neighbours() {
+        let mut server = TestServer::new();
+        server.toplevel_buffered("A", "app-a", 1000, 800);
+        server.toplevel_buffered("B", "app-b", 500, 800);
+        server.layer_buffered(40, false);
+        server.state.update_workarea();
+        let on_bar = Point::from((100.0, 10.0));
+        assert!(server.state.layer_surface_at(on_bar).is_some());
+
+        // Focused by hovering, so it is still below its neighbour.
+        let id = server.state.windows[0].id;
+        server.state.focus_in_place(0, 1.into());
+        server.state.toggle_fullscreen();
+        server.state.update_workarea();
+        assert_eq!(server.state.windows.last().unwrap().id, id);
+        assert!(server.state.layer_surface_at(on_bar).is_none());
+        let index = server.state.window_at(on_bar).unwrap();
+        assert_eq!(server.state.windows[index].id, id);
+
+        server.state.toggle_fullscreen();
+        assert!(server.state.layer_surface_at(on_bar).is_some());
+    }
+
+    #[test]
+    fn pointer_focus_follows_the_scene_without_pointer_motion() {
+        use crate::test_support::PointerEvent;
+        let mut server = TestServer::new();
+        server.toplevel_buffered("below", "app", 400, 400);
+        server.toplevel_buffered("above", "app", 400, 400);
+        for entry in &mut server.state.windows {
+            entry.loc = Point::from((0, 0));
+        }
+        let pointer = server.state.seat.get_pointer().unwrap();
+        let pos = Point::from((50.0, 60.0));
+        crate::input::pointer_motion(&mut server.state, &pointer, pos, 1);
+        server.state.refresh_pointer_focus();
+        server.pump_events();
+        server.take_pointer_events();
+
+        // Nothing changed: no made-up events.
+        server.state.refresh_pointer_focus();
+        server.pump_events();
+        assert_eq!(server.take_pointer_events(), []);
+
+        server.destroy_last_toplevel();
+        server.state.prune_dead();
+        server.state.windows[0].loc = Point::from((0, 0));
+        server.state.refresh_pointer_focus();
+        server.pump_events();
+        let events = server.take_pointer_events();
+        assert!(
+            events.contains(&PointerEvent::Enter { x: 50.0, y: 60.0 }),
+            "scrolling would go nowhere: {events:?}"
+        );
     }
 
     #[test]

@@ -66,6 +66,9 @@ pub(crate) enum PointerEvent {
         axis: wl_pointer::Axis,
         value: f64,
     },
+    AxisStop {
+        axis: wl_pointer::Axis,
+    },
     Frame,
 }
 
@@ -282,6 +285,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for ClientData {
                     return;
                 };
                 PointerEvent::Axis { axis, value }
+            }
+            wl_pointer::Event::AxisStop { axis, .. } => {
+                let Ok(axis) = axis.into_result() else {
+                    return;
+                };
+                PointerEvent::AxisStop { axis }
             }
             wl_pointer::Event::Frame => PointerEvent::Frame,
             _ => return,
@@ -542,6 +551,7 @@ impl TestServer {
             output_size: Size::from((1000, 800)),
             popup_manager: PopupManager::default(),
             pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
+            last_pointer_focus: None,
             last_tiling_zone: Some(smithay::utils::Rectangle::from_size(Size::from((
                 1000, 800,
             )))),

@@ -300,6 +300,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         output_size,
         popup_manager: PopupManager::default(),
         pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
+        last_pointer_focus: None,
         last_tiling_zone: None,
         drag: None,
         popup_grab: None,

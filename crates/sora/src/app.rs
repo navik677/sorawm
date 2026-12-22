@@ -157,6 +157,7 @@ impl App {
         }
 
         self.state.update_workarea();
+        self.state.refresh_pointer_focus();
         // The layout pass may have started new motions.
         self.animating = self.state.animating();
 

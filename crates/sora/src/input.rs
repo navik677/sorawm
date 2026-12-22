@@ -249,8 +249,9 @@ pub fn pointer_motion(
         if !pointer.is_grabbed() {
             state.focus_hovered();
         }
-        let focus = state
-            .pointer_focus(logical)
+        let focus = state.pointer_focus(logical);
+        state.last_pointer_focus = focus.clone();
+        let focus = focus
             .map(|(surface, origin)| (crate::state::PointerTargetFocus::Surface(surface), origin));
         let serial = state.next_serial();
         pointer.motion(
@@ -416,6 +417,16 @@ pub fn pointer_axis(state: &mut Sora, pointer: &PointerHandle<Sora>, input: Axis
             frame.v120.map(|v| v.1 as f64).unwrap_or(0.0) / 120.0 * step,
         );
     }
+    // libinput reports lifted fingers as a scroll by 0. Clients need it as
+    // `axis_stop`: without it browsers wait for the old gesture to go on.
+    if source != AxisSource::Wheel {
+        if amount_x == Some(0.0) {
+            frame = frame.stop(Axis::Horizontal);
+        }
+        if amount_y == Some(0.0) {
+            frame = frame.stop(Axis::Vertical);
+        }
+    }
     tracing::debug!(
         ?source,
         axis = ?frame.axis,
@@ -532,13 +543,13 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             let scale = Scale::from(crate::render::output_scale(&app.state));
             let pos = Point::<f64, Physical>::from((event.x(), event.y()));
             let logical = pos.to_logical(scale);
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let App { state, pointer, .. } = app;
             pointer_motion(state, pointer, logical, time);
         }
         WinitEvent::Input(InputEvent::PointerAxis { event }) => {
             let App { state, pointer, .. } = app;
-            let time = event.time() as u32;
+            let time = event.time_msec();
             pointer_axis(
                 state,
                 pointer,
@@ -553,7 +564,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             );
         }
         WinitEvent::Input(InputEvent::PointerButton { event }) => {
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let App { state, pointer, .. } = app;
             pointer_button(
                 state,
@@ -567,7 +578,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
         WinitEvent::Input(InputEvent::Keyboard { event }) => {
             let keycode = event.key_code();
             let key_state = event.state();
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let App {
                 state,
                 consumed_keys,
@@ -633,7 +644,7 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
         InputEvent::Keyboard { event } => {
             let keycode = event.key_code();
             let key_state = event.state();
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let App {
                 state,
                 consumed_keys,
@@ -644,7 +655,7 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
         InputEvent::PointerMotion { event } => {
             let delta = event.delta();
             let delta = Point::from((delta.x, delta.y));
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let touchpad = event.device().config_tap_finger_count() > 0;
             let accel = if touchpad {
                 app.state.config.input.touchpad.accel
@@ -661,12 +672,12 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
                 event.x_transformed(width as i32),
                 event.y_transformed(height as i32),
             ));
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let App { state, pointer, .. } = app;
             pointer_motion(state, pointer, logical, time);
         }
         InputEvent::PointerButton { event } => {
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let App { state, pointer, .. } = app;
             pointer_button(
                 state,
@@ -678,7 +689,7 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
             );
         }
         InputEvent::PointerAxis { event } => {
-            let time = event.time() as u32;
+            let time = event.time_msec();
             let App { state, pointer, .. } = app;
             pointer_axis(
                 state,
@@ -760,6 +771,38 @@ mod tests {
             }
             assert_eq!(server.state.held_mods, 0);
         }
+    }
+
+    #[test]
+    fn lifting_the_fingers_ends_the_scroll() {
+        use crate::test_support::PointerEvent;
+        use smithay::reexports::wayland_server::protocol::wl_pointer;
+        let mut server = TestServer::new();
+        server.toplevel_buffered("a", "app", 400, 400);
+        server.state.windows[0].loc = Point::from((0, 0));
+        let pointer = server.state.seat.get_pointer().unwrap();
+        pointer_motion(&mut server.state, &pointer, Point::from((9.0, 9.0)), 1);
+        let mut scroll = |amount| {
+            server.pump_events();
+            server.take_pointer_events();
+            let input = AxisInput {
+                source: AxisSource::Finger,
+                amount_x: None,
+                amount_y: Some(amount),
+                v120_x: None,
+                v120_y: None,
+                time: 2,
+            };
+            pointer_axis(&mut server.state, &pointer, input);
+            server.pump_events();
+            let events = server.take_pointer_events();
+            events
+                .iter()
+                .filter(|event| matches!(event, PointerEvent::AxisStop { axis } if *axis as u32 == wl_pointer::Axis::VerticalScroll as u32))
+                .count()
+        };
+        assert_eq!(scroll(5.0), 0);
+        assert_eq!(scroll(0.0), 1);
     }
 
     #[test]

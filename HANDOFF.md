@@ -923,6 +923,23 @@ wlcs gate (no binary on this machine).
   verified: the new build on DRM, a nested 120 Hz parent, the wlcs gate (no
   binary on this machine).
 
+## 120 Hz on DRM, fullscreen over bars, touchpad scrolling (2026-12-22)
+
+- `drm.rs` allowed only `Linear` scanout buffers: it compared the render node
+  with the primary node of the same GPU, which are never equal. On the owner's
+  machine compositing took about 9 ms of GPU time per frame (`drm-engine-render`
+  in `/proc/<pid>/fdinfo`), so every second vblank was missed: clients got 60
+  frame callbacks per second at 120 vblanks. The same scene in a 2880x1800
+  AB30 buffer: 3.0-3.3 ms linear, 0.6 ms tiled. The `frame_time` benchmark
+  renders into a texture and does not see this.
+- A fullscreen window is raised and hides all layers except overlay ones and
+  those with exclusive keyboard focus (`fullscreen_active`, `below_fullscreen`),
+  for drawing and for input.
+- Input times are milliseconds now (`time_msec`; `time()` is microseconds).
+  Lifted fingers are sent as `axis_stop`. `refresh_pointer_focus` runs every
+  tick, so scrolling works after the surface under a resting pointer changed.
+- Not verified: the new build on DRM, scrolling in a real browser.
+
 ## File map
 
 - `crates/sora/src/effects.rs` — animation config, styles, curves

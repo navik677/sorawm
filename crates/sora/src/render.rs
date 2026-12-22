@@ -805,6 +805,7 @@ pub fn build_scene(
     let mut layer_above: Vec<(u8, usize, Vec<SoraRenderElement>)> = Vec::new();
     // While locked only lock surfaces and the cursor may reach the screen (or
     // a screencopy client), even before the locker has drawn its first frame.
+    let fullscreen = state.fullscreen_active();
     if !locked {
         let map = layer_map_for_output(&output);
         for (index, layer) in map.layers().enumerate() {
@@ -848,7 +849,7 @@ pub fn build_scene(
             }
             if order <= 1 {
                 layer_below.push((order, index, layer_elements));
-            } else {
+            } else if !(fullscreen && crate::state::below_fullscreen(layer)) {
                 layer_above.push((order, index, layer_elements));
             }
         }
@@ -1837,6 +1838,30 @@ mod tests {
         }
         times.sort_by(f64::total_cmp);
         eprintln!("median {:.2} ms, p95 {:.2} ms", times[150], times[285]);
+    }
+
+    #[test]
+    fn fullscreen_hides_the_bar() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let mut server = crate::test_support::TestServer::new();
+        server.toplevel_buffered("a", "app", 1000, 800);
+        server.layer_buffered(40, false);
+        let mut overlay = |state: &mut Sora| {
+            state.update_workarea();
+            state.full_damage = true;
+            let size = Size::from((1000, 800));
+            build_scene(state, &mut renderer, size, Scale::from(1.0), false, false)
+                .unwrap()
+                .overlay
+                .len()
+        };
+        assert_eq!(overlay(&mut server.state), 1);
+        server.state.toggle_fullscreen();
+        assert_eq!(overlay(&mut server.state), 0);
+        server.state.toggle_fullscreen();
+        assert_eq!(overlay(&mut server.state), 1);
     }
 
     #[test]

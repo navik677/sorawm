@@ -91,6 +91,7 @@ impl Sora {
                 serial,
                 time: 0,
             };
+            self.last_pointer_focus = None;
             pointer.motion(self, None, &event);
             pointer.frame(self);
         }
