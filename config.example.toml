@@ -2,6 +2,8 @@
 # Copy to ~/.config/sora/config.toml — the file is hot-reloaded on save.
 
 [general]
+# `super` in binds means this modifier while sora runs nested.
+# nested_modifier = "alt"
 # Number of workspaces (0-based indices in binds and IPC).
 workspaces = 5
 # Gap between tiled windows and around the tiling zone, in logical pixels.
@@ -113,7 +115,7 @@ command = "swaylock"
 # swapprev, layoutnext, workspace (arg = index), movetoworkspace
 # (arg = index), spawn (command = shell command), lock, exit. Keys: a-z, 0-9,
 # enter, escape, tab, space, print, up/down/left/right, volumeup, volumedown,
-# mute, micmute, playpause, brightnessup, brightnessdown. keys = "" binds a key
+# mute, micmute, playpause, wheelup, wheeldown, brightnessup, brightnessdown. keys = "" binds a key
 # without modifiers.
 [[bind]]
 keys = "alt"

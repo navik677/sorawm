@@ -417,10 +417,13 @@ envió `app_id` y título).
 | Campo | Significado |
 | --- | --- |
 | `keys` | Modificadores separados por espacios: cualquiera de `super`, `shift`, `ctrl`, `alt` (predeterminado: `alt`) |
-| `key` | Nombre de tecla: letras `a`–`z`, dígitos `1`–`9`, `enter` |
+| `key` | Nombre de tecla: letras `a`–`z`, dígitos `1`–`9`, `enter`. También `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`; `keys = ""` asigna una tecla sin modificadores |
 | `action` | Acción (tabla más abajo) |
 | `arg` | Argumento numérico (índice de espacio, basado en 0) para `workspace` / `movetoworkspace` |
 | `command` | Comando de shell para `action = "spawn"` (obligatorio) |
+| `x`, `y` | Píxeles para `action = "resize"` (negativos reducen) |
+| `repeat` | `true`: se repite mientras se mantiene la tecla |
+| `locked` | `true`: un atajo `spawn` que también funciona en la pantalla de bloqueo |
 
 ### Acciones
 
@@ -433,6 +436,13 @@ envió `app_id` y título).
 | `toggleminimized` | — | Minimizar / restaurar |
 | `focusnext` / `focusprev` | — | Ciclo de foco |
 | `swapnext` / `swapprev` | — | Intercambia la ventana enfocada con su vecina |
+| `focusleft` / `focusright` / `focusup` / `focusdown` | — | Enfoca la ventana más cercana en esa dirección |
+| `swapleft` / `swapright` / `swapup` / `swapdown` | — | Intercambia mosaicos en esa dirección |
+| `resize` | `x`, `y` | Redimensiona: las flotantes crecen a la derecha/abajo, los mosaicos (`spiral`) mueven el borde contiguo |
+| `togglesplit` | — | Gira la división del mosaico enfocado (lado a lado / apilado) |
+| `togglepseudo` | — | Pseudomosaico: la ventana solo ocupa el centro de su mosaico |
+| `togglespecial` / `movetospecial` | — | Muestra/oculta el espacio especial (superpuesto) / envía allí la ventana |
+| `workspacenext` / `workspaceprev` | — | Espacio ocupado siguiente/anterior |
 | `layoutnext` | — | Cicla la disposición del espacio activo (`spiral` → `master` → `grid`) |
 | `workspace` / `tag` | `arg` | Cambia al espacio/etiqueta `arg` |
 | `movetoworkspace` / `movetotag` | `arg` | Mueve la ventana enfocada al espacio/etiqueta `arg` |
@@ -463,6 +473,19 @@ una sesión independiente mediante entradas `[[bind]]`.
 | `alt shift` + `k` / `l` | intercambia con la vecina siguiente |
 | `ctrl alt` + `l` | bloquea la sesión / reinicia un bloqueador caído |
 | `alt shift` + `q` | sale de sora |
+
+El compositor padre suele reservarse Super, así que `nested_modifier` permite usar
+una sola configuración en ambos casos:
+
+```toml
+[general]
+nested_modifier = "alt"
+
+[input.mouse]
+drag_modifier = "super"   # mover/redimensionar flotantes (por defecto: alt)
+```
+
+`super` en los atajos significa Alt en modo anidado y Super en una sesión nativa.
 
 ### Ratón
 

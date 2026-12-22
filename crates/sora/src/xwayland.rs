@@ -162,6 +162,8 @@ impl Sora {
             rules_applied: true,
             restore_rect: None,
             override_redirect,
+            special: None,
+            pseudo: None,
             dirty: true,
         });
         if !floating && !override_redirect {

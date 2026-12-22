@@ -83,6 +83,14 @@ impl App {
         self.state.cleanup_popup_grab();
         self.state.tick_idle_notify();
 
+        // Key releases are not delivered to an inactive session.
+        if let RenderBackend::Drm(drm) = &self.backend
+            && !drm.session.is_active()
+        {
+            self.state.key_repeat = None;
+        }
+        crate::input::tick_key_repeat(&mut self.state);
+
         self.state.lock_surfaces.retain(|surface| surface.alive());
 
         if let Some(vt) = self.state.pending_vt.take()

@@ -21,7 +21,7 @@
 
 use std::path::Path;
 
-use crate::layout::LayoutMode;
+use crate::layout::{Direction, LayoutMode};
 
 /// Key modifiers recognized in `keys`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +81,18 @@ pub enum Action {
     SwapPrev,
     /// Cycle the active workspace through spiral -> master -> grid.
     LayoutNext,
+    FocusDirection(Direction),
+    SwapDirection(Direction),
+    /// Grow/shrink the focused window by (`x`, `y`) logical pixels.
+    Resize(i32, i32),
+    ToggleSplit,
+    TogglePseudo,
+    /// Show or hide the special workspace.
+    ToggleSpecial,
+    MoveToSpecial,
+    /// Next/previous occupied workspace.
+    WorkspaceNext,
+    WorkspacePrev,
     /// Spawn a shell command (config field `command`) as a detached child
     /// pointed at sora's Wayland socket.
     Spawn(String),
@@ -95,7 +107,15 @@ pub struct Bind {
     pub mods: Vec<Modifier>,
     pub key: u32,
     pub action: Action,
+    /// Keep firing while the key is held.
+    pub repeat: bool,
+    /// `spawn` binds only: also works on the lock screen.
+    pub locked: bool,
 }
+
+/// Pseudo keycodes of the scroll wheel, outside the evdev range.
+pub const WHEEL_UP: u32 = 0x1_0000;
+pub const WHEEL_DOWN: u32 = 0x1_0001;
 
 /// Linear RGBA color parsed from `#rrggbb` or `#rrggbbaa`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -234,6 +254,8 @@ impl Default for TouchpadConfig {
 pub struct MouseConfig {
     pub natural_scroll: bool,
     pub accel: f64,
+    /// Modifier held to move/resize floating windows with the mouse.
+    pub drag_modifier: Modifier,
 }
 
 impl Default for MouseConfig {
@@ -241,6 +263,7 @@ impl Default for MouseConfig {
         Self {
             natural_scroll: false,
             accel: 1.0,
+            drag_modifier: Modifier::Alt,
         }
     }
 }
@@ -313,6 +336,9 @@ pub struct Config {
     pub window_rules: Vec<WindowRule>,
     /// Commands executed once at compositor startup.
     pub autostart: Vec<String>,
+    /// Stands in for `super` in every bind while sora runs nested, where the
+    /// parent compositor keeps Super for itself.
+    pub nested_modifier: Option<Modifier>,
     /// Shell command of the ext-session-lock client (`[lock] command`).
     pub lock_command: String,
     pub binds: Vec<Bind>,
@@ -407,6 +433,18 @@ const KEY_MAP: &[(&str, u32)] = &[
     ("brightnessdown", 224),
     ("brightnessup", 225),
     ("micmute", 248),
+    ("comma", 51),
+    ("period", 52),
+    ("slash", 53),
+    ("semicolon", 39),
+    ("minus", 12),
+    ("equal", 13),
+    ("nexttrack", 163),
+    ("prevtrack", 165),
+    ("pause", 201),
+    ("play", 207),
+    ("wheelup", WHEEL_UP),
+    ("wheeldown", WHEEL_DOWN),
 ];
 
 fn key_code(name: &str) -> Option<u32> {
@@ -444,6 +482,8 @@ pub fn default_binds() -> Vec<Bind> {
                 mods,
                 key: code,
                 action,
+                repeat: false,
+                locked: false,
             });
         }
     };
@@ -486,6 +526,7 @@ pub fn default_config() -> Config {
         layout: LayoutMode::Spiral,
         window_rules: Vec::new(),
         autostart: Vec::new(),
+        nested_modifier: None,
         lock_command: DEFAULT_LOCKER.to_string(),
         binds: default_binds(),
     }
@@ -510,6 +551,12 @@ pub fn load(path: &Path) -> Result<Config, String> {
         if let Some(gap) = general.get("gap").and_then(|g| g.as_integer()) {
             config.gap = gap.clamp(0, MAX_PIXELS) as i32;
             config.appearance.gaps_in = config.gap;
+        }
+        if let Some(name) = general.get("nested_modifier").and_then(|v| v.as_str()) {
+            config.nested_modifier = modifier(name);
+            if config.nested_modifier.is_none() {
+                tracing::warn!(name, "config: unknown nested_modifier");
+            }
         }
         if let Some(layout) = general.get("layout").and_then(|v| v.as_str()) {
             match LayoutMode::parse(layout) {
@@ -640,6 +687,12 @@ pub fn load(path: &Path) -> Result<Config, String> {
             {
                 config.input.mouse.accel = accel;
             }
+            if let Some(name) = mouse.get("drag_modifier").and_then(|v| v.as_str()) {
+                match modifier(name) {
+                    Some(value) => config.input.mouse.drag_modifier = value,
+                    None => tracing::warn!(name, "config: unknown drag_modifier"),
+                }
+            }
         }
         // Convenience aliases at the [input] level.
         if let Some(layout) = input.get("xkb_layout").and_then(|v| v.as_str()) {
@@ -713,6 +766,12 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 .unwrap_or("")
                 .to_string();
 
+            let flag = |name| table.get(name).and_then(|v| v.as_bool()).unwrap_or(false);
+            let pixels = |name| {
+                let value = table.get(name).and_then(|v| v.as_integer()).unwrap_or(0);
+                value.clamp(-10_000, 10_000) as i32
+            };
+
             let mut mods: Vec<Modifier> = Vec::new();
             let mut unknown_modifier = false;
             for token in keys.split_whitespace() {
@@ -750,6 +809,21 @@ pub fn load(path: &Path) -> Result<Config, String> {
                     Action::Spawn(command)
                 }
                 "lock" => Action::Lock,
+                "focusleft" => Action::FocusDirection(Direction::Left),
+                "focusright" => Action::FocusDirection(Direction::Right),
+                "focusup" => Action::FocusDirection(Direction::Up),
+                "focusdown" => Action::FocusDirection(Direction::Down),
+                "swapleft" => Action::SwapDirection(Direction::Left),
+                "swapright" => Action::SwapDirection(Direction::Right),
+                "swapup" => Action::SwapDirection(Direction::Up),
+                "swapdown" => Action::SwapDirection(Direction::Down),
+                "resize" => Action::Resize(pixels("x"), pixels("y")),
+                "togglesplit" => Action::ToggleSplit,
+                "togglepseudo" => Action::TogglePseudo,
+                "togglespecial" => Action::ToggleSpecial,
+                "movetospecial" => Action::MoveToSpecial,
+                "workspacenext" => Action::WorkspaceNext,
+                "workspaceprev" => Action::WorkspacePrev,
                 "exit" => Action::Exit,
                 "focusnext" => Action::FocusNext,
                 "focusprev" => Action::FocusPrev,
@@ -764,6 +838,8 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 mods,
                 key: code,
                 action,
+                repeat: flag("repeat"),
+                locked: flag("locked"),
             });
         }
         config.binds = binds;
@@ -1261,5 +1337,44 @@ mod tests {
         assert_eq!(config.monitors[0].scale, None);
         assert_eq!(config.monitors[0].width, Some(MAX_PIXELS as i32));
         assert_eq!(config.monitors[1].scale, Some(0.25));
+    }
+
+    #[test]
+    fn parses_extended_binds() {
+        let path = std::env::temp_dir().join("sora-extended-binds-test.toml");
+        std::fs::write(
+            &path,
+            r#"
+            [general]
+            nested_modifier = "alt"
+            [input.mouse]
+            drag_modifier = "super"
+            [[bind]]
+            keys = "super ctrl"
+            key = "left"
+            action = "resize"
+            x = -40
+            repeat = true
+            [[bind]]
+            keys = ""
+            key = "volumeup"
+            action = "spawn"
+            command = "true"
+            locked = true
+            [[bind]]
+            keys = "super"
+            key = "wheeldown"
+            action = "workspacenext"
+            "#,
+        )
+        .unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.nested_modifier, Some(Modifier::Alt));
+        assert_eq!(config.input.mouse.drag_modifier, Modifier::Super);
+        assert_eq!(config.binds[0].action, Action::Resize(-40, 0));
+        assert!(config.binds[0].repeat && !config.binds[0].locked);
+        assert!(config.binds[1].locked);
+        assert_eq!(config.binds[2].key, WHEEL_DOWN);
     }
 }

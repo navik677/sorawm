@@ -4,6 +4,7 @@
 //! dwindle tiling, animations, layer-shell, session lock, xdg-popup grabs,
 //! IPC and pointer/keyboard input.
 
+mod actions;
 mod anim;
 mod app;
 mod config;
@@ -238,6 +239,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         locked: false,
         lock_control: Default::default(),
         pending_vt: None,
+        nested: false,
+        group_mods: 0,
+        key_repeat: None,
+        last_wheel_bind: None,
+        special_return: None,
         output: output.clone(),
         shm_state: ShmState::new::<Sora>(&dh, vec![]),
         dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
@@ -300,6 +306,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         serial: 0,
     };
 
+    let mut state = state;
+    state.nested = matches!(backend, app::RenderBackend::Winit(_));
     let start = Instant::now();
     let mut app = App {
         state,
@@ -410,7 +418,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let timeout = if app.animating {
             Some(app::FRAME_INTERVAL)
         } else {
-            None
+            app.state
+                .key_repeat
+                .map(|(_, next)| next.saturating_duration_since(Instant::now()))
         };
         event_loop.dispatch(timeout, &mut app)?;
         if app.state.should_exit {

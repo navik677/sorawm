@@ -400,10 +400,13 @@ sent its `app_id` and title).
 | Field | Meaning |
 | --- | --- |
 | `keys` | Modifiers, space-separated: any of `super`, `shift`, `ctrl`, `alt` (default: `alt`) |
-| `key` | Key name: letters `a`–`z`, digits `0`–`9`, `enter`, `escape`, `tab`, `space`, `print`, arrows (`up`…), `volumeup`/`volumedown`/`mute`/`micmute`, `playpause`, `brightnessup`/`brightnessdown` |
+| `key` | Key name: letters `a`–`z`, digits `0`–`9`, `enter`, `escape`, `tab`, `space`, `print`, arrows (`up`…), `volumeup`/`volumedown`/`mute`/`micmute`, `playpause`, `brightnessup`/`brightnessdown`. Also `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`; `keys = ""` binds a key without modifiers |
 | `action` | See the action table below |
 | `arg` | Numeric argument (workspace index, 0-based) for `workspace` / `movetoworkspace` |
 | `command` | Shell command for `action = "spawn"` (required) |
+| `x`, `y` | Pixels for `action = "resize"` (negative shrinks) |
+| `repeat` | `true`: keep firing while the key is held |
+| `locked` | `true`: a `spawn` bind that also works on the lock screen |
 
 ### Actions
 
@@ -416,6 +419,13 @@ sent its `app_id` and title).
 | `toggleminimized` | — | Minimize / restore |
 | `focusnext` / `focusprev` | — | Cycle keyboard focus |
 | `swapnext` / `swapprev` | — | Swap the focused window with its neighbour |
+| `focusleft` / `focusright` / `focusup` / `focusdown` | — | Focus the nearest window in that direction |
+| `swapleft` / `swapright` / `swapup` / `swapdown` | — | Swap tiles in that direction |
+| `resize` | `x`, `y` | Resize: floating windows grow right/down, tiles (`spiral` layout) move the adjacent border |
+| `togglesplit` | — | Flip the split around the focused tile (side by side / stacked) |
+| `togglepseudo` | — | Pseudotile: the window only fills the middle of its tile |
+| `togglespecial` / `movetospecial` | — | Show/hide the special workspace (an overlay) / send the focused window there |
+| `workspacenext` / `workspaceprev` | — | Next/previous occupied workspace |
 | `layoutnext` | — | Cycle the active workspace layout (`spiral` → `master` → `grid`) |
 | `workspace` / `tag` | `arg` | Switch to workspace/tag `arg` |
 | `movetoworkspace` / `movetotag` | `arg` | Move the focused window to workspace/tag `arg` |
@@ -446,6 +456,19 @@ standalone session via `[[bind]]` entries.
 | `alt shift` + `k` / `l` | swap with next neighbour |
 | `ctrl alt` + `l` | lock the session / restart a crashed locker |
 | `alt shift` + `q` | exit sora |
+
+Because a parent compositor usually keeps Super for itself, `nested_modifier`
+lets one config serve both cases: with
+
+```toml
+[general]
+nested_modifier = "alt"
+
+[input.mouse]
+drag_modifier = "super"   # move/resize floating windows (default: alt)
+```
+
+`super` in binds means Alt while sora runs nested and Super in a native session.
 
 ### Mouse
 

@@ -838,8 +838,27 @@ Owner decision: a crashed locker keeps the session locked, per spec.
 Not verified: greetd/SDDM login, VT switching and DRM on real hardware; the
 wlcs gate (no binary on this machine).
 
+## Hyprland-parity binds (2026-12-22)
+
+- `actions.rs`: directional focus/swap, `resize`, `togglesplit`,
+  `togglepseudo`, special workspace, relative workspace switching. Geometry
+  decisions (`neighbour`, `resize`, `toggle_split`) are pure, in `layout.rs`.
+- The special workspace is not a real workspace index: members are floating
+  windows with `special = Some(was_floating)`, minimized while hidden and
+  moved to the active workspace when shown.
+- Binds take `repeat` (driven by `Sora::key_repeat` and the loop timeout) and
+  `locked` (only `spawn` runs on the lock screen; never an unlock path).
+- `nested_modifier` replaces `super` under a parent compositor.
+- With `grp:alt_shift_toggle` xkb turns the second key of Alt+Shift into
+  `ISO_Next_Group`, so it is not a modifier; `group_mods` restores it for
+  bind matching.
+- Natural scrolling is applied once, in `pointer_axis`. libinput's own setting
+  used to be enabled too, which cancelled it on DRM (not verified on hardware).
+- `zwlr_screencopy` is v3 (`buffer_done`); `wf-recorder` refuses older ones.
+
 ## File map
 
+- `crates/sora/src/actions.rs` — directional/resize/special workspace actions
 - `Cargo.toml` — workspace root
 - `crates/sora/src/main.rs` — entry, event loop, input routing, rendering
 - `crates/sora/src/render.rs` — GLES scene, rounded corners, borders, blur, winit frame

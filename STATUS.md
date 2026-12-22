@@ -9,7 +9,7 @@ below.
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 67/67 passed (layout, config, anim, state, ipc, xwayland,
+- `cargo test` — 77/77 passed (layout, config, anim, state, ipc, xwayland,
   session lock, and render pixel tests on a surfaceless EGL context; the
   latter skip themselves where EGL is unavailable)
 - `cargo build --release` — pass
@@ -228,6 +228,14 @@ below.
   with an empty home directory.
 - [ ] Not verified: a login through greetd/SDDM and VT switching on real
   hardware.
+
+## Hyprland-parity binds (2026-12-22)
+
+- [x] Directional focus/swap, keyboard resize, split toggle, pseudotiling,
+  special workspace, wheel binds, repeating and lock-screen binds,
+  `nested_modifier`, `drag_modifier`. Exercised with real key and wheel events
+  in a headless cage; 77 tests.
+- [ ] Touchpad workspace-swipe gestures.
 
 ## Remaining / future work
 

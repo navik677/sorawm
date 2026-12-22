@@ -394,10 +394,13 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | フィールド | 意味 |
 | --- | --- |
 | `keys` | 修飾キー（スペース区切り）: `super`、`shift`、`ctrl`、`alt` のいずれか（既定: `alt`） |
-| `key` | キー名: 英字 `a`〜`z`、数字 `1`〜`9`、`enter` |
+| `key` | キー名: 英字 `a`〜`z`、数字 `1`〜`9`、`enter`. ほかに `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`。`keys = ""` で修飾キーなし |
 | `action` | アクション（下の表） |
 | `arg` | `workspace` / `movetoworkspace` の数値引数（ワークスペースインデックス、0 始まり） |
 | `command` | `action = "spawn"` のシェルコマンド（必須） |
+| `x`, `y` | `action = "resize"` のピクセル数（負の値で縮小） |
+| `repeat` | `true`: キーを押している間繰り返す |
+| `locked` | `true`: `spawn` バインドをロック画面でも有効にする |
 
 ### アクション
 
@@ -410,6 +413,13 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | `toggleminimized` | — | 最小化/復元 |
 | `focusnext` / `focusprev` | — | フォーカス循環 |
 | `swapnext` / `swapprev` | — | フォーカス中ウィンドウと隣を交換 |
+| `focusleft` / `focusright` / `focusup` / `focusdown` | — | その方向の最も近いウィンドウへフォーカス |
+| `swapleft` / `swapright` / `swapup` / `swapdown` | — | その方向のタイルと交換 |
+| `resize` | `x`, `y` | リサイズ: フローティングは右/下へ拡大、タイル（`spiral`）は隣の境界を移動 |
+| `togglesplit` | — | フォーカス中タイルの分割方向を反転（左右／上下） |
+| `togglepseudo` | — | 疑似タイル: タイルの中央だけを使う |
+| `togglespecial` / `movetospecial` | — | special ワークスペース（オーバーレイ）の表示切替／ウィンドウを送る |
+| `workspacenext` / `workspaceprev` | — | 次／前の使用中ワークスペース |
 | `layoutnext` | — | アクティブワークスペースのレイアウトを循環（`spiral` → `master` → `grid`） |
 | `workspace` / `tag` | `arg` | ワークスペース／タグ `arg` へ切替 |
 | `movetoworkspace` / `movetotag` | `arg` | フォーカス中ウィンドウをワークスペース／タグ `arg` へ移動 |
@@ -440,6 +450,19 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | `alt shift` + `k` / `l` | 次の隣と交換 |
 | `ctrl alt` + `l` | セッションをロック／クラッシュしたロッカーを再起動 |
 | `alt shift` + `q` | sora を終了 |
+
+親コンポジターは通常 Super を自分で使うため、`nested_modifier` で一つの設定を
+両方の環境に使えます:
+
+```toml
+[general]
+nested_modifier = "alt"
+
+[input.mouse]
+drag_modifier = "super"   # フローティングの移動/リサイズ（既定: alt）
+```
+
+バインドの `super` はネスト時には Alt、ネイティブセッションでは Super になります。
 
 ### マウス
 

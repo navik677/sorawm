@@ -35,7 +35,7 @@ use crate::{
     state::Sora,
 };
 
-const MANAGER_VERSION: u32 = 2;
+const MANAGER_VERSION: u32 = 3;
 
 /// Pending capture request bound to a client `zwlr_screencopy_frame_v1`.
 pub struct PendingFrame {
@@ -132,6 +132,11 @@ fn send_buffer_event(frame: &ZwlrScreencopyFrameV1, crop: Rectangle<i32, Physica
         crop.size.h.max(0) as u32,
         (crop.size.w.max(0) * 4) as u32,
     );
+    // Version 3 clients wait for the end of the buffer type list; shm is the
+    // only entry.
+    if frame.version() >= zwlr_screencopy_frame_v1::EVT_BUFFER_DONE_SINCE {
+        frame.buffer_done();
+    }
 }
 
 impl GlobalDispatch<ZwlrScreencopyManagerV1, (), Sora> for ScreencopyState {

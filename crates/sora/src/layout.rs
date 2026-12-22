@@ -57,6 +57,61 @@ pub enum Orientation {
     Vertical,
 }
 
+/// Direction of a focus/swap request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Finds the window next to `from` in `direction`: the closest one beyond
+/// that edge, preferring windows that share the perpendicular span. Windows
+/// overlapping `from` (floating ones) count when nothing lies beyond it.
+pub fn neighbour(
+    rects: &[(WindowId, Rectangle<i32, Logical>)],
+    from: WindowId,
+    direction: Direction,
+) -> Option<WindowId> {
+    let origin = rects.iter().find(|(id, _)| *id == from)?.1;
+    // (start, end) along the direction, growing away from the origin, and
+    // (start, end) across it.
+    let spans = |r: Rectangle<i32, Logical>| {
+        let (x0, y0) = (r.loc.x, r.loc.y);
+        let (x1, y1) = (x0 + r.size.w, y0 + r.size.h);
+        match direction {
+            Direction::Left => ((-x1, -x0), (y0, y1)),
+            Direction::Right => ((x0, x1), (y0, y1)),
+            Direction::Up => ((-y1, -y0), (x0, x1)),
+            Direction::Down => ((y0, y1), (x0, x1)),
+        }
+    };
+    let (along, across) = spans(origin);
+    let score = |rect: Rectangle<i32, Logical>| {
+        let (a, c) = spans(rect);
+        let apart = (c.0 - across.1).max(across.0 - c.1).max(-1) >= 0;
+        let offset = ((c.0 + c.1) - (across.0 + across.1)).abs();
+        (apart, a.0 - along.1, offset)
+    };
+    let others = || rects.iter().filter(|(id, _)| *id != from);
+    others()
+        .filter(|(_, rect)| spans(*rect).0.0 >= along.1)
+        .min_by_key(|(_, rect)| score(*rect))
+        .or_else(|| {
+            others()
+                .filter(|(_, rect)| {
+                    let a = spans(*rect).0;
+                    rect.overlaps(origin) && a.0 + a.1 > along.0 + along.1
+                })
+                .min_by_key(|(_, rect)| {
+                    let a = spans(*rect).0;
+                    a.0 + a.1
+                })
+        })
+        .map(|(id, _)| *id)
+}
+
 /// A node of the layout tree.
 #[derive(Debug, Clone)]
 pub enum Node {
@@ -203,6 +258,36 @@ impl Layout {
         hit[0] && hit[1]
     }
 
+    /// Moves the split borders next to `window` by the given pixels: the one
+    /// after the window if there is one, otherwise the one before it. Only the
+    /// spiral layout has adjustable splits.
+    pub fn resize(&mut self, window: WindowId, dx: i32, dy: i32, area: Size<i32, Logical>) {
+        if self.mode != LayoutMode::Spiral {
+            return;
+        }
+        let outer = self.gap_outer * 2;
+        let Some(root) = &mut self.root else {
+            return;
+        };
+        for (axis, delta, span) in [
+            (Orientation::Horizontal, dx, area.w - outer),
+            (Orientation::Vertical, dy, area.h - outer),
+        ] {
+            if delta != 0 && span > 0 {
+                let (delta, span) = (delta as f32, span as f32);
+                let _ = resize_split(root, window, axis, span, delta, true)
+                    || resize_split(root, window, axis, span, delta, false);
+            }
+        }
+    }
+
+    /// Flips the orientation of the split directly holding `window`.
+    pub fn toggle_split(&mut self, window: WindowId) -> bool {
+        self.root
+            .as_mut()
+            .is_some_and(|root| flip_parent(root, window))
+    }
+
     /// Moves focus to the next/previous window in tree order (wrapping).
     ///
     /// `delta` is +1 for next, -1 for previous. Returns the new focus.
@@ -263,6 +348,55 @@ fn node_contains(node: &Node, window: WindowId) -> bool {
         Node::Leaf(id) => *id == window,
         Node::Split(s) => node_contains(&s.first, window) || node_contains(&s.second, window),
     }
+}
+
+/// Moves the border of the innermost split along `axis` that has `window` in
+/// its first (`in_first`) or second child. Returns whether one was found.
+fn resize_split(
+    node: &mut Node,
+    window: WindowId,
+    axis: Orientation,
+    span: f32,
+    delta: f32,
+    in_first: bool,
+) -> bool {
+    let Node::Split(s) = node else {
+        return false;
+    };
+    let first = node_contains(&s.first, window);
+    if !first && !node_contains(&s.second, window) {
+        return false;
+    }
+    let along = s.orientation == axis;
+    let child = if first { &mut s.first } else { &mut s.second };
+    let child_span = match (along, first) {
+        (false, _) => span,
+        (true, true) => span * s.ratio,
+        (true, false) => span * (1.0 - s.ratio),
+    };
+    if resize_split(child, window, axis, child_span, delta, in_first) {
+        return true;
+    }
+    if along && first == in_first && span > 0.0 {
+        s.ratio = (s.ratio + delta / span).clamp(0.1, 0.9);
+        return true;
+    }
+    false
+}
+
+fn flip_parent(node: &mut Node, window: WindowId) -> bool {
+    let Node::Split(s) = node else {
+        return false;
+    };
+    let holds = |child: &Node| matches!(child, Node::Leaf(id) if *id == window);
+    if holds(&s.first) || holds(&s.second) {
+        s.orientation = match s.orientation {
+            Orientation::Horizontal => Orientation::Vertical,
+            Orientation::Vertical => Orientation::Horizontal,
+        };
+        return true;
+    }
+    flip_parent(&mut s.first, window) || flip_parent(&mut s.second, window)
 }
 
 /// Wraps the leaf `focus` into a new split with `window` as the second child.
@@ -757,5 +891,63 @@ mod tests {
             rs[3].1,
             Rectangle::new(Point::from((50, 30)), Size::from((50, 30)))
         );
+    }
+
+    /// 1 on the left, 2 above 3 on the right.
+    fn three() -> Layout {
+        let mut layout = Layout::new();
+        layout.insert(1, None, Orientation::Horizontal);
+        layout.insert(2, Some(1), Orientation::Horizontal);
+        layout.insert(3, Some(2), Orientation::Vertical);
+        layout
+    }
+
+    fn tiles_of(layout: &Layout) -> Vec<(WindowId, Rectangle<i32, Logical>)> {
+        let mut out = Vec::new();
+        layout.for_each_window(Rectangle::from_size((1000, 800).into()), |id, rect| {
+            out.push((id, rect))
+        });
+        out
+    }
+
+    #[test]
+    fn neighbour_follows_geometry() {
+        let mut tiles = tiles_of(&three());
+        assert_eq!(neighbour(&tiles, 1, Direction::Right), Some(2));
+        assert_eq!(neighbour(&tiles, 1, Direction::Down), None);
+        assert_eq!(neighbour(&tiles, 2, Direction::Down), Some(3));
+        assert_eq!(neighbour(&tiles, 3, Direction::Up), Some(2));
+        assert_eq!(neighbour(&tiles, 3, Direction::Left), Some(1));
+        // A floating window over tile 1, left of its center.
+        tiles.push((4, Rectangle::new((50, 100).into(), (200, 200).into())));
+        assert_eq!(neighbour(&tiles, 1, Direction::Left), Some(4));
+        assert_eq!(neighbour(&tiles, 4, Direction::Right), Some(2));
+    }
+
+    #[test]
+    fn resize_moves_the_adjacent_border() {
+        let area = Size::from((1000, 800));
+        let mut layout = three();
+        layout.resize(1, 100, 0, area);
+        assert_eq!(tiles_of(&layout)[0].1.size.w, 600);
+        // The last column has no border after it, so the one before moves.
+        layout.resize(3, -100, 40, area);
+        let after = tiles_of(&layout);
+        assert_eq!(after[0].1.size.w, 500);
+        assert_eq!(after[1].1.size.h, 440);
+        for _ in 0..50 {
+            layout.resize(1, 100, 0, area);
+        }
+        assert_eq!(tiles_of(&layout)[0].1.size.w, 900);
+    }
+
+    #[test]
+    fn toggle_split_flips_only_the_parent() {
+        let mut layout = three();
+        assert!(layout.toggle_split(3));
+        let after = tiles_of(&layout);
+        assert_eq!(after[1].1.size, (250, 800).into());
+        assert_eq!(after[0].1.size, (500, 800).into());
+        assert!(!layout.toggle_split(9));
     }
 }

@@ -396,6 +396,11 @@ pub struct WindowEntry {
     /// X11 override-redirect surface (menus, tooltips): positioned by the
     /// X client, never tiled or focused.
     pub override_redirect: bool,
+    /// Member of the special workspace; the value remembers whether the
+    /// window floated before. Hidden special windows are minimized.
+    pub special: Option<bool>,
+    /// Pseudotiled: wanted size inside the tile.
+    pub pseudo: Option<Size<i32, Logical>>,
     pub dirty: bool,
 }
 
@@ -452,6 +457,16 @@ pub struct Sora {
     pub locked: bool,
     /// Who holds the session lock (see `session_lock.rs`).
     pub lock_control: crate::session_lock::LockControl,
+    /// True for the winit backend (sora inside another compositor).
+    pub nested: bool,
+    /// Modifiers held through keys xkb currently treats as layout switches.
+    pub group_mods: u8,
+    /// Held bind with `repeat = true`: keycode and next firing time.
+    pub key_repeat: Option<(u32, std::time::Instant)>,
+    /// Last scroll-wheel bind, to turn a burst of scroll events into one step.
+    pub last_wheel_bind: Option<std::time::Instant>,
+    /// Window to refocus when the special workspace is hidden.
+    pub special_return: Option<WindowId>,
     /// VT switch requested with ctrl+alt+Fn, executed by the DRM backend.
     pub pending_vt: Option<i32>,
     pub shm_state: ShmState,
@@ -1191,6 +1206,8 @@ impl Sora {
         let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
             return;
         };
+        entry.special = None;
+        entry.pseudo = None;
         if floating {
             let focus = self.layouts[workspace].focus();
             self.layouts[workspace].insert(id, focus, orientation);
@@ -1440,6 +1457,15 @@ impl Sora {
         }
     }
 
+    pub(crate) fn states_of(&self, id: WindowId) -> Option<WindowStates> {
+        let entry = self.windows.iter().find(|entry| entry.id == id)?;
+        Some(WindowStates {
+            maximized: entry.maximized,
+            fullscreen: entry.fullscreen,
+            minimized: entry.minimized,
+        })
+    }
+
     /// `(id, states)` of the focused window, if any.
     fn focused_states(&self) -> Option<(WindowId, WindowStates)> {
         let id = self.focused_window()?;
@@ -1571,6 +1597,9 @@ impl Sora {
     /// Moves the focused window of the active workspace to `index`.
     pub fn move_focused_to_workspace(&mut self, index: usize) {
         if let Some(id) = self.focused_window() {
+            if index < self.layouts.len() {
+                self.release_special(id);
+            }
             self.move_window_to_workspace(id, index);
         }
     }
@@ -1911,7 +1940,15 @@ impl Sora {
             // but does not override its tile geometry: clients that start
             // maximized (e.g. kitty restoring a cached window-state) must
             // still tile side by side instead of covering each other.
-            let rect = if entry.fullscreen { output_rect } else { rect };
+            let rect = match entry.pseudo {
+                _ if entry.fullscreen => output_rect,
+                Some(size) => {
+                    let (w, h) = (size.w.min(rect.size.w), size.h.min(rect.size.h));
+                    let offset = ((rect.size.w - w) / 2, (rect.size.h - h) / 2);
+                    Rectangle::new(rect.loc + Point::from(offset), Size::from((w, h)))
+                }
+                None => rect,
+            };
             apply_rect(entry, rect);
         }
         // Floating windows bypass the tree but still honour maximized /
@@ -2074,6 +2111,8 @@ impl XdgShellHandler for Sora {
             rules_applied: false,
             restore_rect: None,
             override_redirect: false,
+            special: None,
+            pseudo: None,
             dirty: true,
         });
         let focus = self.layouts[workspace].focus();

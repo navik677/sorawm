@@ -3,6 +3,7 @@
 use std::{
     collections::HashSet,
     process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 
 use smithay::{
@@ -29,6 +30,10 @@ use crate::{App, config, state::Sora};
 const KEY_ESC: u32 = 1;
 /// Linux evdev keycode for L (built-in ctrl+alt+l locker restart).
 const KEY_L: u32 = 38;
+/// `ISO_Next_Group`, `ISO_Prev_Group`, `ISO_First_Group`, `ISO_Last_Group`.
+const GROUP_KEYSYMS: [u32; 4] = [0xfe08, 0xfe0a, 0xfe0c, 0xfe0e];
+/// Minimum time between two scroll-wheel binds.
+const WHEEL_BIND_INTERVAL: Duration = Duration::from_millis(300);
 /// `XF86Switch_VT_1`..`XF86Switch_VT_12` keysyms.
 const SWITCH_VT: std::ops::RangeInclusive<u32> = 0x1008_fe01..=0x1008_fe0c;
 
@@ -50,37 +55,93 @@ fn mods_mask(mods: &ModifiersState) -> u8 {
     mask
 }
 
+fn arm_repeat(state: &mut Sora, bind: &config::Bind) {
+    let keyboard = &state.config.input.keyboard;
+    if bind.repeat && bind.key < config::WHEEL_UP && keyboard.repeat_rate > 0 {
+        let delay = Duration::from_millis(keyboard.repeat_delay.max(1) as u64);
+        state.key_repeat = Some((bind.key, Instant::now() + delay));
+    }
+}
+
 fn start_locker(state: &mut Sora) {
     if let Err(reason) = state.start_locker() {
         tracing::warn!(reason, "locker not started");
     }
 }
 
+/// Modifier printed on a key that can double as a layout switch.
+fn group_key_modifier(code: u32) -> u8 {
+    match code {
+        42 | 54 => config::MOD_SHIFT,
+        56 | 100 => config::MOD_ALT,
+        29 | 97 => config::MOD_CTRL,
+        _ => 0,
+    }
+}
+
+/// Modifier bit as configured, with `super` replaced while nested.
+fn effective_mods(state: &Sora, mods: &[config::Modifier]) -> u8 {
+    let mask = config::mods_mask(mods);
+    match state.config.nested_modifier {
+        Some(modifier) if state.nested && mask & config::MOD_SUPER != 0 => {
+            (mask & !config::MOD_SUPER) | config::mods_mask(&[modifier])
+        }
+        _ => mask,
+    }
+}
+
+fn find_bind(state: &Sora, code: u32) -> Option<config::Bind> {
+    state
+        .config
+        .binds
+        .iter()
+        .find(|bind| bind.key == code && effective_mods(state, &bind.mods) == state.held_mods)
+        .cloned()
+}
+
+/// Fires a held `repeat = true` bind again when its time has come.
+pub fn tick_key_repeat(state: &mut Sora) {
+    let now = Instant::now();
+    let Some((code, _)) = state.key_repeat.take_if(|(_, next)| *next <= now) else {
+        return;
+    };
+    // Releasing a modifier ends the repeat: the bind no longer matches.
+    handle_keybind(state, code);
+    let rate = state.config.input.keyboard.repeat_rate;
+    if let Some((_, next)) = &mut state.key_repeat {
+        *next = now + Duration::from_millis(1000 / rate.max(1) as u64);
+    }
+}
+
 /// Handles a key press against the config keymap. Returns true if consumed.
 fn handle_keybind(state: &mut Sora, code: u32) -> bool {
+    let bind = find_bind(state, code);
     if state.locked {
-        // The only thing the keyboard can do without a locker is start one.
+        // Volume, brightness and the like, if the user opted in.
+        if let Some(bind) = &bind
+            && bind.locked
+            && let config::Action::Spawn(command) = &bind.action
+        {
+            spawn_command(command, &state.wayland_display, state.x_display);
+            arm_repeat(state, bind);
+            return true;
+        }
+        // The only other thing the keyboard can do without a locker is start one.
         // ctrl+alt+l always works, whatever `[[bind]]` says.
         let wants_lock = (code == KEY_L && state.held_mods == config::MOD_CTRL | config::MOD_ALT)
-            || state.config.binds.iter().any(|bind| {
-                bind.action == config::Action::Lock
-                    && bind.key == code
-                    && config::mods_mask(&bind.mods) == state.held_mods
-            });
+            || bind
+                .as_ref()
+                .is_some_and(|bind| bind.action == config::Action::Lock);
         if !state.locker_lost() || !wants_lock {
             return false;
         }
         start_locker(state);
         return true;
     }
-    let Some(bind) = state
-        .config
-        .binds
-        .iter()
-        .find(|bind| bind.key == code && config::mods_mask(&bind.mods) == state.held_mods)
-    else {
+    let Some(bind) = bind else {
         return false;
     };
+    arm_repeat(state, &bind);
     tracing::debug!(action = ?bind.action, "keybind matched");
     match bind.action.clone() {
         config::Action::Close => state.close_focused(),
@@ -92,6 +153,15 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
         config::Action::ToggleFullscreen => state.toggle_fullscreen(),
         config::Action::ToggleMinimized => state.toggle_minimized(),
         config::Action::Exit => state.should_exit = true,
+        config::Action::FocusDirection(direction) => state.focus_direction(direction),
+        config::Action::SwapDirection(direction) => state.swap_direction(direction),
+        config::Action::Resize(dx, dy) => state.resize_focused(dx, dy),
+        config::Action::ToggleSplit => state.toggle_split(),
+        config::Action::TogglePseudo => state.toggle_pseudo(),
+        config::Action::ToggleSpecial => state.toggle_special(),
+        config::Action::MoveToSpecial => state.move_focused_to_special(),
+        config::Action::WorkspaceNext => state.switch_workspace_relative(1),
+        config::Action::WorkspacePrev => state.switch_workspace_relative(-1),
         config::Action::Lock => start_locker(state),
         config::Action::Workspace(index) => {
             let serial = state.next_serial();
@@ -219,6 +289,7 @@ pub fn pointer_button(
     state.mark_activity();
     let serial = state.next_serial();
     let mut swallow = false;
+    let drag_mods = effective_mods(state, &[state.config.input.mouse.drag_modifier]);
     let grab_active = !state.locked && state.popup_grab.as_ref().is_some_and(|g| !g.has_ended());
     let on_layer = if button_state == ButtonState::Pressed {
         state.layer_surface_at(state.pointer_pos).is_some()
@@ -229,7 +300,7 @@ pub fn pointer_button(
         if !swallow
             && !grab_active
             && !state.locked
-            && state.held_mods & config::MOD_ALT != 0
+            && state.held_mods & drag_mods != 0
             && !on_layer
             && let Some(index) = state.window_at(state.pointer_pos)
             && !state.windows[index].override_redirect
@@ -301,6 +372,25 @@ pub fn pointer_axis(state: &mut Sora, pointer: &PointerHandle<Sora>, input: Axis
         _ => state.config.input.mouse.natural_scroll,
     };
     let invert = |value: f64| if natural { -value } else { value };
+    let vertical = invert(amount_y.or(v120_y).unwrap_or(0.0));
+    if vertical != 0.0 && !state.locked {
+        let code = if vertical > 0.0 {
+            config::WHEEL_DOWN
+        } else {
+            config::WHEEL_UP
+        };
+        if find_bind(state, code).is_some() {
+            let now = Instant::now();
+            if state
+                .last_wheel_bind
+                .is_none_or(|last| now - last >= WHEEL_BIND_INTERVAL)
+            {
+                state.last_wheel_bind = Some(now);
+                handle_keybind(state, code);
+            }
+            return;
+        }
+    }
     let mut frame = AxisFrame::new(time).source(source);
     if let Some(x) = amount_x {
         frame.axis.0 = invert(x);
@@ -346,7 +436,19 @@ pub fn keyboard_input(
     let keyboard = state.keyboard.clone();
     let (consumed, mods_changed) =
         keyboard.input_intercept::<bool, _>(state, keycode, key_state, |state, mods, key| {
-            state.held_mods = mods_mask(mods);
+            // With `grp:alt_shift_toggle` the second key of Alt+Shift turns
+            // into a layout switch and is no modifier for xkb any more; binds
+            // still have to see it as held.
+            let bit = group_key_modifier(code);
+            if !pressed {
+                state.group_mods &= !bit;
+            } else if GROUP_KEYSYMS.contains(&key.modified_sym().raw()) {
+                state.group_mods |= bit;
+            }
+            state.held_mods = mods_mask(mods) | state.group_mods;
+            if pressed || state.key_repeat.is_some_and(|(held, _)| held == code) {
+                state.key_repeat = None;
+            }
             if pressed {
                 // Works while locked too: it only leads to another login.
                 let sym = key.modified_sym().raw();
@@ -408,6 +510,8 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
         }
         WinitEvent::Focus(false) => {
             app.state.held_mods = 0;
+            app.state.group_mods = 0;
+            app.state.key_repeat = None;
             app.state
                 .keyboard
                 .clone()
@@ -502,16 +606,14 @@ fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::inpu
             tracing::warn!(?err, "tap-to-click config failed");
         }
         let _ = device.config_tap_set_drag_enabled(cfg.tap_to_click);
-        let _ = device.config_scroll_set_natural_scroll_enabled(cfg.natural_scroll);
+        // Natural scrolling is applied in `pointer_axis` for every backend;
+        // enabling it in libinput as well would cancel it out.
         if device
             .config_scroll_methods()
             .contains(&ScrollMethod::TwoFinger)
         {
             let _ = device.config_scroll_set_method(ScrollMethod::TwoFinger);
         }
-    } else if device.has_capability(DeviceCapability::Pointer) {
-        let cfg = &state.config.input.mouse;
-        let _ = device.config_scroll_set_natural_scroll_enabled(cfg.natural_scroll);
     }
 }
 
@@ -588,5 +690,91 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
             );
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::Action, test_support::TestServer};
+
+    const ALT: u32 = 56;
+    const SHIFT: u32 = 42;
+    const KEY_Q: u32 = 16;
+
+    fn key(server: &mut TestServer, consumed: &mut HashSet<u32>, code: u32, pressed: bool) {
+        let state = if pressed {
+            KeyState::Pressed
+        } else {
+            KeyState::Released
+        };
+        keyboard_input(
+            &mut server.state,
+            consumed,
+            Keycode::new(code + 8),
+            state,
+            0,
+        );
+    }
+
+    fn bind(action: Action, repeat: bool, locked: bool) -> config::Bind {
+        config::Bind {
+            mods: vec![config::Modifier::Super, config::Modifier::Shift],
+            key: KEY_Q,
+            action,
+            repeat,
+            locked,
+        }
+    }
+
+    #[test]
+    fn nested_alt_shift_binds_work_with_the_alt_shift_layout_toggle() {
+        let mut server = TestServer::new();
+        let keyboard = server.state.keyboard.clone();
+        keyboard
+            .set_xkb_config(
+                &mut server.state,
+                smithay::input::keyboard::XkbConfig {
+                    layout: "us,ua",
+                    options: Some("grp:alt_shift_toggle".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        server.state.nested = true;
+        server.state.config.nested_modifier = Some(config::Modifier::Alt);
+        server.state.config.binds = vec![bind(Action::Exit, false, false)];
+        let mut consumed = HashSet::new();
+        for order in [[ALT, SHIFT], [SHIFT, ALT]] {
+            server.state.should_exit = false;
+            for code in [order[0], order[1], KEY_Q] {
+                key(&mut server, &mut consumed, code, true);
+            }
+            assert!(server.state.should_exit, "{order:?}");
+            for code in [KEY_Q, order[1], order[0]] {
+                key(&mut server, &mut consumed, code, false);
+            }
+            assert_eq!(server.state.held_mods, 0);
+        }
+    }
+
+    #[test]
+    fn held_bind_repeats_until_released_and_only_opted_in_binds_work_locked() {
+        let mut server = TestServer::new();
+        let mut consumed = HashSet::new();
+        server.state.held_mods = config::MOD_SUPER | config::MOD_SHIFT;
+        server.state.config.binds = vec![bind(Action::Spawn("true".into()), true, true)];
+        assert!(handle_keybind(&mut server.state, KEY_Q));
+        assert!(server.state.key_repeat.is_some());
+        key(&mut server, &mut consumed, KEY_Q, false);
+        assert!(server.state.key_repeat.is_none());
+
+        server.state.locked = true;
+        server.state.held_mods = config::MOD_SUPER | config::MOD_SHIFT;
+        assert!(handle_keybind(&mut server.state, KEY_Q));
+        // `locked` never lets anything but `spawn` through.
+        server.state.config.binds = vec![bind(Action::Exit, false, true)];
+        assert!(!handle_keybind(&mut server.state, KEY_Q));
+        assert!(!server.state.should_exit);
     }
 }
