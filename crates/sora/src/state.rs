@@ -85,8 +85,7 @@ pub struct WindowEntry {
     /// Helper surface (wl-clipboard & friends): maps a 1×1 window that
     /// would steal a dwindle slot; evicted from tiling/render/focus.
     pub utility: bool,
-    /// True once a non-zero-size configure has been sent to the client.
-    /// Map time, for the utility-eviction grace period.
+    /// Map time, used for the utility-eviction grace period.
     pub born: std::time::Instant,
     pub dirty: bool,
 }
@@ -187,7 +186,7 @@ pub struct Sora {
 
 impl Sora {
     pub fn next_serial(&mut self) -> Serial {
-        self.serial += 1;
+        self.serial = self.serial.wrapping_add(1);
         Serial::from(self.serial)
     }
 
@@ -333,38 +332,18 @@ impl Sora {
 
     /// Raises a window to the top and gives it keyboard focus plus activation.
     pub fn focus_window(&mut self, index: usize, serial: Serial) {
-        let entry = self.windows.remove(index);
+        let mut entry = self.windows.remove(index);
         let id = entry.id;
         let workspace = entry.workspace;
-        let rect = entry.rect;
-        self.windows.push(WindowEntry {
-            id,
-            window: entry.window.clone(),
-            alpha: entry.alpha.clone(),
-            title: entry.title,
-            app_id: entry.app_id,
-            foreign: entry.foreign.clone(),
-            zwlr: entry.zwlr.clone(),
-            loc: entry.loc,
-            rect,
-            workspace,
-            floating: entry.floating,
-            maximized: entry.maximized,
-            fullscreen: entry.fullscreen,
-            minimized: entry.minimized,
-            utility: entry.utility,
-            born: entry.born,
-            dirty: true,
-        });
+        entry.dirty = true;
+        let surface = entry.window.wl_surface().map(Cow::into_owned);
+        self.windows.push(entry);
         // Raising exposes pixels that belonged to the window underneath.
         self.full_damage = true;
         self.focused = Some(id);
         self.layouts[workspace].set_focus(id);
+        self.workspace_focus[workspace] = Some(id);
         let keyboard = self.keyboard.clone();
-        let surface = self
-            .windows
-            .last()
-            .and_then(|entry| entry.window.wl_surface().map(Cow::into_owned));
         if let Some(surface) = surface {
             keyboard.set_focus(self, Some(surface), serial);
         }
@@ -392,28 +371,54 @@ impl Sora {
             .then_some(id)
     }
 
-    /// Moves focus to the next/previous window of the active workspace,
-    /// cycling through all of them in z-order (tiled and floating;
-    /// minimized windows are skipped).
+    /// Moves focus to the next/previous window of the active workspace.
+    ///
+    /// The cycle follows a stable order — tiled windows in layout tree order
+    /// followed by floating windows ordered by id — so changing focus (which
+    /// raises the focused window in z-order) never reshuffles the cycle.
+    /// Minimized and utility windows are skipped.
     pub fn cycle_focus(&mut self, delta: i32, serial: Serial) {
-        let order: Vec<usize> = self
-            .active_indices()
+        let workspace = self.active_workspace;
+        let visible = |id: WindowId, windows: &[WindowEntry]| {
+            windows.iter().any(|entry| {
+                entry.id == id && entry.workspace == workspace && !entry.minimized && !entry.utility
+            })
+        };
+        let mut order: Vec<WindowId> = self.layouts[workspace]
+            .order()
             .into_iter()
-            .filter(|index| !self.windows[*index].minimized && !self.windows[*index].utility)
+            .filter(|id| visible(*id, &self.windows))
             .collect();
+        let mut floating: Vec<WindowId> = self
+            .windows
+            .iter()
+            .filter(|entry| {
+                entry.workspace == workspace && entry.floating && !entry.minimized && !entry.utility
+            })
+            .map(|entry| entry.id)
+            .collect();
+        floating.sort_unstable();
+        for id in floating {
+            if !order.contains(&id) {
+                order.push(id);
+            }
+        }
         if order.is_empty() {
             return;
         }
         let current = self
             .focused
-            .and_then(|id| order.iter().position(|index| self.windows[*index].id == id));
+            .and_then(|id| order.iter().position(|w| *w == id));
         let len = order.len() as i32;
         let idx = match current {
             Some(pos) => (pos as i32 + delta).rem_euclid(len) as usize,
             None if delta > 0 => 0,
             None => (len - 1) as usize,
         };
-        let index = order[idx];
+        let id = order[idx];
+        let Some(index) = self.windows.iter().position(|entry| entry.id == id) else {
+            return;
+        };
         self.focus_window(index, serial);
     }
 
@@ -462,10 +467,9 @@ impl Sora {
         // Restore the last focused window of the target workspace, if alive.
         let focus = self.workspace_focus[index];
         if let Some(id) = focus
-            && self
-                .windows
-                .iter()
-                .any(|entry| entry.id == id && entry.workspace == index)
+            && self.windows.iter().any(|entry| {
+                entry.id == id && entry.workspace == index && !entry.minimized && !entry.utility
+            })
         {
             self.focused = Some(id);
             let idx = self
@@ -985,8 +989,8 @@ impl XdgShellHandler for Sora {
     }
 
     fn new_popup(&mut self, popup: PopupSurface, _positioner: PositionerState) {
-        // Tracking lets the popup render above its parent; grab handling and
-        // proper geometry arrive with the tiling work in M2.
+        // Tracking lets the popup render above its parent. Grab handling and
+        // reposition requests are not implemented yet.
         let _ = self
             .popup_manager
             .track_popup(PopupKind::Xdg(popup.clone()));
