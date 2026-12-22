@@ -401,6 +401,11 @@ pub(crate) enum Command {
         exclusive: i32,
         bottom: bool,
     },
+    /// Attach a buffer of this size to the last layer surface.
+    DrawLastLayer {
+        width: i32,
+        height: i32,
+    },
     /// Roundtrip the client connection so it drains pending server events.
     Pump,
     Quit,
@@ -544,6 +549,8 @@ impl TestServer {
             popup_grab: None,
             ws_anim: None,
             closing: Vec::new(),
+            layer_fx: Vec::new(),
+            closing_layers: Vec::new(),
             keyboard_line: String::new(),
             full_damage: true,
             serial: 0,
@@ -711,6 +718,33 @@ impl TestServer {
                             data.layers.push(layer_surface);
                         }
                     }
+                    Command::DrawLastLayer { width, height } => {
+                        if let (Some(surface), Some(shm)) =
+                            (data.layer_surfaces.last(), data.shm.as_ref())
+                        {
+                            let size = width * 4 * height;
+                            let seq = BUFFER_SEQ.fetch_add(1, Ordering::Relaxed);
+                            let path = std::env::temp_dir()
+                                .join(format!("sora-test-{}-{seq}.buf", std::process::id()));
+                            let file = std::fs::OpenOptions::new()
+                                .read(true)
+                                .write(true)
+                                .create_new(true)
+                                .open(&path)
+                                .unwrap();
+                            file.set_len(size as u64).unwrap();
+                            let _ = std::fs::remove_file(&path);
+                            let pool = shm.create_pool(file.as_fd(), size, &qh, ());
+                            let format = wl_shm::Format::Argb8888;
+                            let buffer =
+                                pool.create_buffer(0, width, height, width * 4, format, &qh, ());
+                            surface.attach(Some(&buffer), 0, 0);
+                            surface.damage(0, 0, width, height);
+                            surface.commit();
+                            data.pools.push(pool);
+                            data.buffers.push(buffer);
+                        }
+                    }
                     Command::UnmapLastLayer => {
                         if let Some(layer) = data.layers.pop() {
                             layer.destroy();
@@ -798,6 +832,15 @@ impl TestServer {
             height,
             exclusive,
             bottom,
+        });
+    }
+
+    /// Maps a layer surface like `layer` and draws it, so it is visible.
+    pub(crate) fn layer_buffered(&mut self, height: i32, bottom: bool) {
+        self.layer(height, height, bottom);
+        self.call(Command::DrawLastLayer {
+            width: 1000,
+            height,
         });
     }
 

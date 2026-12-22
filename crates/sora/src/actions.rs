@@ -190,6 +190,7 @@ impl Sora {
         for (column, id) in order.into_iter().enumerate() {
             let workspace = self.active_workspace;
             if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) {
+                let old = (!entry.minimized).then_some(entry.rect);
                 entry.workspace = workspace;
                 entry.restore_rect = None;
                 entry.rect = Rectangle::<i32, Logical>::new(
@@ -197,6 +198,10 @@ impl Sora {
                     Size::from(((step - gap).max(1), (zone.size.h - 2 * my).max(1))),
                 );
                 entry.loc = entry.rect.loc;
+                if let Some(old) = old {
+                    entry.fx.next_motion = Some(crate::anim::MotionKind::Floating);
+                    entry.animate_from(old, &self.config.animations);
+                }
             }
             self.set_minimized(id, false);
         }

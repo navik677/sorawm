@@ -1,77 +1,136 @@
-//! Minimal animation engine: one critically damped spring per animated value.
+//! Runs the animations: springs and beziers per animated value, window
+//! motions, and the last pictures of things that are already gone.
 
-use smithay::utils::{Logical, Point, Rectangle, Size};
+use smithay::{
+    backend::renderer::utils::with_renderer_surface_state,
+    desktop::layer_map_for_output,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Point, Rectangle, Size},
+    wayland::shell::wlr_layer::Layer as WlrLayer,
+};
 
 use crate::{
-    render::WindowSnapshot,
+    effects::{Animation, AnimationsConfig, Timing, bezier},
+    layout::WindowId,
+    render::{LayerSnapshot, WindowSnapshot},
     state::{Sora, WindowEntry},
 };
 
-/// Angular frequencies: a spring covers 99% of its way in about 6.6 / omega
-/// seconds.
-const OPEN: f64 = 18.0;
-const CLOSE: f64 = 24.0;
-const MOVE: f64 = 18.0;
-const WORKSPACE: f64 = 16.0;
-
-/// Windows grow from this fraction of their size when they open and shrink
-/// back to it when they close.
-const ZOOM_FROM: f64 = 0.9;
-
-/// One animated scalar. Retargeting keeps the velocity, so an interrupted
-/// animation bends instead of restarting.
+/// One animated scalar. Retargeting a spring keeps the velocity, so an
+/// interrupted animation bends instead of restarting.
 #[derive(Debug, Clone)]
 pub struct Spring {
     pub value: f64,
     pub target: f64,
     pub velocity: f64,
-    omega: f64,
+    timing: Timing,
+    /// Where and how long ago a bezier started.
+    from: f64,
+    elapsed: f64,
     /// Distance from the target at which the spring counts as settled.
     epsilon: f64,
 }
 
 impl Spring {
-    fn new(value: f64, target: f64, omega: f64, epsilon: f64) -> Self {
+    pub fn new(value: f64, target: f64, timing: Timing, epsilon: f64) -> Self {
         Self {
             value,
             target,
             velocity: 0.0,
-            omega,
+            timing,
+            from: value,
+            elapsed: 0.0,
             epsilon,
         }
     }
 
-    /// Fade-in of a new window, 0 to 1.
-    pub fn open() -> Self {
-        Self::new(0.0, 1.0, OPEN, 0.002)
+    /// Visibility of something that appears. Without an animation it is
+    /// there at once.
+    pub fn appear(animation: &Animation) -> Self {
+        let value = if animation.enabled { 0.0 } else { 1.0 };
+        Self::new(value, 1.0, animation.timing(), 0.002)
     }
 
-    /// Workspace slide, 0 to 1 output widths.
-    pub fn workspace() -> Self {
-        Self::new(0.0, 1.0, WORKSPACE, 0.0002)
+    /// Workspace switch, 0 to 1 output widths.
+    pub fn workspace(animation: &Animation) -> Self {
+        Self::new(0.0, 1.0, animation.timing(), 0.0002)
+    }
+
+    /// Joins the way at `value` instead of its beginning.
+    pub fn start_at(&mut self, value: f64) {
+        self.value = value.clamp(0.0, 1.0);
+        self.from = self.value;
+    }
+
+    fn settled(&self) -> bool {
+        self.value == self.target && self.velocity == 0.0
+    }
+
+    /// Heads for `target`, or jumps there if `animation` is off.
+    fn head_for(&mut self, target: f64, animation: &Animation) {
+        if self.target != target {
+            self.retarget(target, animation.timing());
+        }
+        if !animation.enabled {
+            self.value = target;
+            self.velocity = 0.0;
+        }
+    }
+
+    fn retarget(&mut self, target: f64, timing: Timing) {
+        self.target = target;
+        self.timing = timing;
+        self.from = self.value;
+        self.elapsed = 0.0;
     }
 
     /// Advances the spring by `dt` seconds. Returns true while animating.
     pub fn step(&mut self, dt: f64) -> bool {
-        // Exact solution, so the curve does not depend on the frame rate.
-        let offset = self.value - self.target;
-        let slope = self.velocity + self.omega * offset;
-        let decay = (-self.omega * dt).exp();
-        let offset = (offset + slope * dt) * decay;
-        self.velocity = slope * decay - self.omega * offset;
-        self.value = self.target + offset;
-        if offset.abs() < self.epsilon && self.velocity.abs() < self.epsilon * self.omega {
-            self.value = self.target;
-            self.velocity = 0.0;
+        if self.settled() {
             return false;
         }
-        true
+        let done = match self.timing {
+            Timing::Spring { omega, damping } => {
+                self.step_spring(dt, omega, damping);
+                (self.value - self.target).abs() < self.epsilon
+                    && self.velocity.abs() < self.epsilon * omega
+            }
+            Timing::Bezier { points, seconds } => {
+                self.elapsed += dt;
+                let progress = bezier(points, (self.elapsed / seconds).min(1.0));
+                let before = self.value;
+                self.value = self.from + (self.target - self.from) * progress;
+                if dt > 0.0 {
+                    self.velocity = (self.value - before) / dt;
+                }
+                self.elapsed >= seconds
+            }
+        };
+        if done {
+            self.value = self.target;
+            self.velocity = 0.0;
+        }
+        !done
     }
-}
 
-/// Scale of a window that is `progress` (0..1) open.
-pub fn zoom(progress: f64) -> f64 {
-    ZOOM_FROM + (1.0 - ZOOM_FROM) * progress
+    /// Exact solution, so the curve does not depend on the frame rate.
+    fn step_spring(&mut self, dt: f64, omega: f64, damping: f64) {
+        let offset = self.value - self.target;
+        let decay = (-damping * omega * dt).exp();
+        if damping >= 1.0 {
+            let slope = self.velocity + omega * offset;
+            let offset = (offset + slope * dt) * decay;
+            self.velocity = slope * decay - omega * offset;
+            self.value = self.target + offset;
+        } else {
+            let wave = omega * (1.0 - damping * damping).sqrt();
+            let (sin, cos) = (wave * dt).sin_cos();
+            let slope = (self.velocity + damping * omega * offset) / wave;
+            let pull = (damping * omega * self.velocity + omega * omega * offset) / wave;
+            self.velocity = decay * (self.velocity * cos - pull * sin);
+            self.value = self.target + decay * (offset * cos + slope * sin);
+        }
+    }
 }
 
 /// A window travelling to a new layout rect. Only the picture moves: input and
@@ -88,17 +147,19 @@ fn components(rect: Rectangle<i32, Logical>) -> [f64; 4] {
 }
 
 impl RectMotion {
-    fn new(from: Rectangle<i32, Logical>) -> Self {
+    fn new(from: Rectangle<i32, Logical>, timing: Timing) -> Self {
         Self {
             target: from,
-            springs: components(from).map(|value| Spring::new(value, value, MOVE, 0.1)),
+            springs: components(from).map(|value| Spring::new(value, value, timing, 0.1)),
         }
     }
 
-    fn retarget(&mut self, target: Rectangle<i32, Logical>) {
+    fn retarget(&mut self, target: Rectangle<i32, Logical>, timing: Timing) {
         self.target = target;
         for (spring, value) in self.springs.iter_mut().zip(components(target)) {
-            spring.target = value;
+            if spring.target != value {
+                spring.retarget(value, timing);
+            }
         }
     }
 
@@ -115,6 +176,93 @@ impl RectMotion {
     }
 }
 
+/// Why a window is about to get a new rect, if not for a plain relayout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MotionKind {
+    Fullscreen,
+    Floating,
+}
+
+/// Animation state of a window besides its visibility and motion.
+#[derive(Debug, Clone)]
+pub struct WindowFx {
+    /// How the window appears: opened, restored or shown as a special one.
+    pub appear: Animation,
+    pub next_motion: Option<MotionKind>,
+    /// 0 = inactive border, 1 = active.
+    focus: Spring,
+    /// Darkness of an inactive window.
+    dim: Spring,
+    /// Runs from 1 to 0 when the window gets the focus.
+    pulse: Spring,
+}
+
+impl WindowFx {
+    pub fn new(config: &AnimationsConfig) -> Self {
+        let rest = |animation: &Animation| Spring::new(0.0, 0.0, animation.timing(), 0.002);
+        Self {
+            appear: config.window_open,
+            next_motion: None,
+            focus: rest(&config.border),
+            dim: rest(&config.dim),
+            pulse: rest(&config.pulse),
+        }
+    }
+
+    /// Share of the active border colour.
+    pub fn border_mix(&self, focused: bool, config: &AnimationsConfig) -> f32 {
+        if config.border.enabled {
+            self.focus.value.clamp(0.0, 1.0) as f32
+        } else if focused {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    pub fn dim(&self) -> f32 {
+        self.dim.value.clamp(0.0, 1.0) as f32
+    }
+
+    /// Extra scale of the focus pulse.
+    pub fn pulse(&self, config: &AnimationsConfig) -> f64 {
+        let progress = self.pulse.value.clamp(0.0, 1.0);
+        1.0 + config.pulse.strength * 4.0 * progress * (1.0 - progress)
+    }
+
+    /// Targets of the focus and dim springs.
+    fn targets(focused: bool, config: &AnimationsConfig) -> (f64, f64) {
+        let dim = if config.dim.enabled && !focused {
+            config.dim.strength
+        } else {
+            0.0
+        };
+        (if focused { 1.0 } else { 0.0 }, dim)
+    }
+
+    /// Follows the focus. Returns true if the picture changed.
+    fn step(&mut self, dt: f64, focused: bool, can_pulse: bool, config: &AnimationsConfig) -> bool {
+        let before = (self.focus.value, self.dim.value, self.pulse.value);
+        let (focus, dim) = Self::targets(focused, config);
+        if focus > self.focus.target && can_pulse && config.pulse.enabled {
+            self.pulse = Spring::new(1.0, 0.0, config.pulse.timing(), 0.002);
+        }
+        self.focus.head_for(focus, &config.border);
+        self.dim.head_for(dim, &config.dim);
+        for spring in [&mut self.focus, &mut self.dim, &mut self.pulse] {
+            spring.step(dt);
+        }
+        before != (self.focus.value, self.dim.value, self.pulse.value)
+    }
+
+    fn animating(&self, focused: bool, config: &AnimationsConfig) -> bool {
+        (self.focus.target, self.dim.target) != Self::targets(focused, config)
+            || [&self.focus, &self.dim, &self.pulse]
+                .iter()
+                .any(|spring| !spring.settled())
+    }
+}
+
 impl WindowEntry {
     /// The running motion. Anything that places the window directly (a pointer
     /// drag, an X11 client) changes `rect` and thereby ends it.
@@ -125,57 +273,183 @@ impl WindowEntry {
     }
 
     /// Animates the change from `old` to the current `rect`.
-    pub fn animate_from(&mut self, old: Rectangle<i32, Logical>) {
+    pub fn animate_from(&mut self, old: Rectangle<i32, Logical>, config: &AnimationsConfig) {
+        let animation = match self.fx.next_motion.take() {
+            Some(MotionKind::Fullscreen) => &config.fullscreen,
+            Some(MotionKind::Floating) => &config.floating,
+            None => &config.window_move,
+        };
         if old == self.rect {
             return;
         }
         let running = self.motion.take().filter(|motion| motion.target == old);
         // Nothing to animate before the first layout or the first buffer.
-        if old.size.w <= 0 || old.size.h <= 0 || self.alpha.value <= 0.0 {
+        if !animation.enabled || old.size.w <= 0 || old.size.h <= 0 || self.alpha.value <= 0.0 {
             return;
         }
-        let mut motion = running.unwrap_or_else(|| RectMotion::new(old));
-        motion.retarget(self.rect);
+        let timing = animation.timing();
+        let mut motion = running.unwrap_or_else(|| RectMotion::new(old, timing));
+        motion.retarget(self.rect, timing);
         self.motion = Some(motion);
+    }
+
+    /// Slow clients map long before they draw; appearing waits for their
+    /// first buffer.
+    fn appearing(&self) -> bool {
+        let size = self.window.geometry().size;
+        !self.alpha.settled() && size.w > 0 && size.h > 0
     }
 }
 
-/// The last picture of a window that is gone, fading out.
+/// The last picture of a window that is closed or hidden, disappearing.
 pub struct ClosingWindow {
+    pub id: WindowId,
     pub workspace: usize,
     pub snapshot: WindowSnapshot,
     pub progress: Spring,
+    pub animation: Animation,
+}
+
+/// Visibility of a mapped top or overlay layer surface.
+pub struct LayerFx {
+    pub surface: WlSurface,
+    pub progress: Spring,
+    pub animation: Animation,
+    pub snapshot: Option<LayerSnapshot>,
+}
+
+/// The last picture of an unmapped layer surface, disappearing.
+pub struct ClosingLayer {
+    pub snapshot: LayerSnapshot,
+    pub progress: Spring,
+    pub animation: Animation,
+}
+
+fn disappear(from: f64, animation: &Animation) -> Spring {
+    Spring::new(from, 0.0, animation.timing(), 0.005)
+}
+
+/// Advances a disappearing picture; false once it is gone. A bouncy spring
+/// must not bring it back after it passed zero.
+fn still_visible(progress: &mut Spring, dt: f64) -> bool {
+    progress.step(dt) && progress.value > 0.0
 }
 
 impl Sora {
     /// Keeps the picture of a removed window for its closing animation.
-    pub fn animate_close(&mut self, entry: WindowEntry) {
-        if self.locked
+    pub fn animate_close(&mut self, mut entry: WindowEntry) {
+        let animation = self.config.animations.window_close;
+        if !entry.minimized {
+            self.keep_picture(&mut entry, animation);
+        }
+    }
+
+    fn keep_picture(&mut self, entry: &mut WindowEntry, animation: Animation) {
+        let snapshot = entry.snapshot.take();
+        if !animation.enabled
+            || self.locked
             || entry.workspace != self.active_workspace
-            || entry.minimized
             || entry.utility
             // Menus and tooltips.
             || entry.override_redirect
         {
             return;
         }
-        if let Some(snapshot) = entry.snapshot {
+        if let Some(snapshot) = snapshot {
             self.closing.push(ClosingWindow {
+                id: entry.id,
                 workspace: entry.workspace,
                 snapshot,
-                progress: Spring::new(entry.alpha.value, 0.0, CLOSE, 0.005),
+                progress: disappear(entry.alpha.value, &animation),
+                animation,
             });
+        }
+    }
+
+    /// Animates a window that was just minimized (or hidden with the special
+    /// workspace).
+    pub fn animate_hide(&mut self, index: usize) {
+        let animations = &self.config.animations;
+        let animation = if self.windows[index].special.is_some() {
+            animations.special
+        } else {
+            animations.minimize
+        };
+        // Out of the list for a moment, to borrow both.
+        let mut entry = self.windows.remove(index);
+        self.keep_picture(&mut entry, animation);
+        self.windows.insert(index, entry);
+    }
+
+    /// Animates a window that was just restored.
+    pub fn animate_show(&mut self, index: usize) {
+        let animations = &self.config.animations;
+        let entry = &mut self.windows[index];
+        let animation = if entry.special.is_some() {
+            animations.special
+        } else {
+            animations.restore
+        };
+        entry.fx.appear = animation;
+        entry.alpha = Spring::appear(&animation);
+        // Still on its way out: turn around instead of starting over.
+        let id = entry.id;
+        if let Some(at) = self.closing.iter().position(|closing| closing.id == id) {
+            let closing = self.closing.remove(at);
+            if animation.enabled {
+                entry.alpha.start_at(closing.progress.value);
+            }
+        }
+    }
+
+    /// Notices mapped and unmapped layer surfaces. Background and bottom
+    /// layers stay out of it: they are baked into the cached backdrop.
+    fn track_layers(&mut self) {
+        let animations = self.config.animations;
+        let mapped: Vec<WlSurface> = layer_map_for_output(&self.output)
+            .layers()
+            .filter(|layer| matches!(layer.layer(), WlrLayer::Top | WlrLayer::Overlay))
+            .map(|layer| layer.wl_surface().clone())
+            .filter(|surface| {
+                with_renderer_surface_state(surface, |state| state.buffer().is_some())
+                    .unwrap_or(false)
+            })
+            .collect();
+        let gone: Vec<LayerFx> = self
+            .layer_fx
+            .extract_if(.., |fx| !mapped.contains(&fx.surface))
+            .collect();
+        for fx in gone {
+            if let Some(snapshot) = fx.snapshot
+                && animations.layer_close.enabled
+                && !self.locked
+            {
+                self.closing_layers.push(ClosingLayer {
+                    snapshot,
+                    progress: disappear(fx.progress.value, &animations.layer_close),
+                    animation: animations.layer_close,
+                });
+            }
+        }
+        for surface in mapped {
+            if !self.layer_fx.iter().any(|fx| fx.surface == surface) {
+                self.layer_fx.push(LayerFx {
+                    surface,
+                    progress: Spring::appear(&animations.layer_open),
+                    animation: animations.layer_open,
+                    snapshot: None,
+                });
+            }
         }
     }
 
     /// Advances all animations by `dt` seconds.
     pub fn step_animations(&mut self, dt: f64) {
         let mut changed = false;
+        let animations = self.config.animations;
+        let focused = self.focused;
         for entry in &mut self.windows {
-            // Slow clients map long before they draw; the fade-in waits for
-            // their first buffer.
-            let size = entry.window.geometry().size;
-            if entry.alpha.value != entry.alpha.target && size.w > 0 && size.h > 0 {
+            if entry.appearing() {
                 entry.alpha.step(dt);
                 changed = true;
             }
@@ -185,6 +459,10 @@ impl Sora {
                     entry.motion = Some(motion);
                 }
             }
+            // Menus never get the focus and must not look disabled.
+            let active = focused == Some(entry.id) || entry.override_redirect;
+            let can_pulse = !entry.fullscreen && entry.alpha.settled();
+            changed |= entry.fx.step(dt, active, can_pulse, &animations);
         }
         if let Some(anim) = &mut self.ws_anim {
             changed = true;
@@ -192,23 +470,36 @@ impl Sora {
                 self.ws_anim = None;
             }
         }
-        if !self.closing.is_empty() {
+        self.track_layers();
+        for layer in &mut self.layer_fx {
+            if !layer.progress.settled() {
+                layer.progress.step(dt);
+                changed = true;
+            }
+        }
+        if !self.closing.is_empty() || !self.closing_layers.is_empty() {
             changed = true;
             let locked = self.locked;
             self.closing
-                .retain_mut(|closing| !locked && closing.progress.step(dt));
+                .retain_mut(|closing| !locked && still_visible(&mut closing.progress, dt));
+            self.closing_layers
+                .retain_mut(|closing| !locked && still_visible(&mut closing.progress, dt));
         }
         self.full_damage |= changed;
     }
 
     /// True while another frame is needed without any outside event.
     pub fn animating(&self) -> bool {
+        let animations = &self.config.animations;
         self.ws_anim.is_some()
             || !self.closing.is_empty()
+            || !self.closing_layers.is_empty()
+            || self.layer_fx.iter().any(|layer| !layer.progress.settled())
             || self.windows.iter().any(|entry| {
-                let size = entry.window.geometry().size;
+                let active = self.focused == Some(entry.id) || entry.override_redirect;
                 entry.motion.is_some()
-                    || (entry.alpha.value != entry.alpha.target && size.w > 0 && size.h > 0)
+                    || entry.appearing()
+                    || entry.fx.animating(active, animations)
             })
     }
 }
@@ -220,9 +511,133 @@ mod tests {
 
     const FRAME: f64 = 1.0 / 60.0;
 
+    fn open() -> Spring {
+        Spring::appear(&AnimationsConfig::default().window_open)
+    }
+
+    fn all_on(server: &mut TestServer) {
+        let text = "[animations]\n[animations.minimize]\n[animations.restore]\n\
+            [animations.special]\n[animations.layer_open]\n[animations.layer_close]\n\
+            [animations.border]\n[animations.pulse]\n[animations.dim]\n";
+        let doc = text.parse::<toml_edit::DocumentMut>().unwrap();
+        server.state.config.animations =
+            AnimationsConfig::parse(doc["animations"].as_table_like().unwrap());
+    }
+
+    fn settle(server: &mut TestServer) {
+        for _ in 0..240 {
+            server.state.step_animations(FRAME);
+        }
+        assert!(!server.state.animating());
+    }
+
+    #[test]
+    fn bouncy_springs_overshoot_and_settle_at_any_frame_rate() {
+        let timing = Timing::Spring {
+            omega: 18.0,
+            damping: 0.5,
+        };
+        let run = |dt: f64, steps: usize| {
+            let mut spring = Spring::new(0.0, 1.0, timing, 0.002);
+            let mut top: f64 = 0.0;
+            for _ in 0..steps {
+                spring.step(dt);
+                top = top.max(spring.value);
+            }
+            (spring, top)
+        };
+        let (at_60, _) = run(1.0 / 60.0, 12);
+        let (at_120, _) = run(1.0 / 120.0, 24);
+        assert!((at_60.value - at_120.value).abs() < 1e-9);
+        assert!((at_60.velocity - at_120.velocity).abs() < 1e-9);
+        let (done, top) = run(1.0 / 120.0, 240);
+        assert!(top > 1.1 && top < 1.3, "{top}");
+        assert!(done.settled());
+    }
+
+    #[test]
+    fn beziers_take_their_time_and_restart_from_where_they_are() {
+        let timing = Timing::Bezier {
+            points: [0.0, 0.0, 1.0, 1.0],
+            seconds: 0.2,
+        };
+        let mut spring = Spring::new(0.0, 1.0, timing, 0.002);
+        assert!(spring.step(0.1));
+        assert!((spring.value - 0.5).abs() < 1e-3);
+        spring.retarget(0.0, timing);
+        assert!(spring.step(0.1));
+        assert!((spring.value - 0.25).abs() < 1e-3);
+        assert!(!spring.step(0.11));
+        assert_eq!(spring.value, 0.0);
+    }
+
+    #[test]
+    fn focus_blends_the_border_and_dims_the_rest() {
+        let mut server = TestServer::new();
+        all_on(&mut server);
+        server.toplevel_buffered("a", "app", 200, 200);
+        server.toplevel_buffered("b", "app", 200, 200);
+        settle(&mut server);
+        let animations = server.state.config.animations;
+        let look = |server: &TestServer, index: usize| {
+            let entry = &server.state.windows[index];
+            let focused = server.state.focused == Some(entry.id);
+            (entry.fx.border_mix(focused, &animations), entry.fx.dim())
+        };
+        assert_eq!(look(&server, 0), (0.0, 0.15));
+        assert_eq!(look(&server, 1), (1.0, 0.0));
+
+        let id = server.state.windows[0].id;
+        server.state.focused = Some(id);
+        assert!(server.state.animating());
+        server.state.step_animations(FRAME);
+        server.state.step_animations(FRAME);
+        let (mix, dim) = look(&server, 0);
+        assert!(mix > 0.0 && mix < 1.0 && dim > 0.0 && dim < 0.15);
+        assert!(server.state.windows[0].fx.pulse(&animations) > 1.0);
+        settle(&mut server);
+        assert_eq!(look(&server, 0), (1.0, 0.0));
+        assert_eq!(server.state.windows[0].fx.pulse(&animations), 1.0);
+    }
+
+    #[test]
+    fn disabled_animations_are_instant() {
+        let mut server = TestServer::new();
+        let doc = "[animations]\nenabled = false"
+            .parse::<toml_edit::DocumentMut>()
+            .unwrap();
+        server.state.config.animations =
+            AnimationsConfig::parse(doc["animations"].as_table_like().unwrap());
+        server.toplevel_buffered("a", "app", 200, 200);
+        let area = Rectangle::from_size(Size::from((1000, 800)));
+        server.state.apply_layout(area);
+        assert_eq!(server.state.windows[0].alpha.value, 1.0);
+        server
+            .state
+            .apply_layout(Rectangle::from_size(Size::from((500, 400))));
+        assert!(server.state.windows[0].motion().is_none());
+        server.state.step_animations(FRAME);
+        assert!(!server.state.animating());
+    }
+
+    #[test]
+    fn layers_appear_once_and_only_when_enabled() {
+        let mut server = TestServer::new();
+        all_on(&mut server);
+        server.layer_buffered(30, false);
+        server.state.step_animations(FRAME);
+        assert_eq!(server.state.layer_fx.len(), 1);
+        assert!(server.state.animating());
+        settle(&mut server);
+        assert_eq!(server.state.layer_fx.len(), 1);
+        server.destroy_last_layer();
+        settle(&mut server);
+        assert!(server.state.layer_fx.is_empty());
+    }
+
     #[test]
     fn spring_settles_without_overshoot() {
-        let mut spring = Spring::open();
+        let mut spring = open();
         let mut last = 0.0;
         let mut frames = 0;
         while spring.step(FRAME) {
@@ -238,8 +653,8 @@ mod tests {
 
     #[test]
     fn spring_does_not_depend_on_the_frame_rate() {
-        let mut slow = Spring::open();
-        let mut fast = Spring::open();
+        let mut slow = open();
+        let mut fast = open();
         for _ in 0..5 {
             slow.step(0.03);
         }
@@ -251,7 +666,7 @@ mod tests {
 
     #[test]
     fn spring_starts_gently() {
-        let mut spring = Spring::workspace();
+        let mut spring = Spring::workspace(&AnimationsConfig::default().workspace);
         spring.step(FRAME);
         assert!(spring.value > 0.0 && spring.value < 0.05);
     }

@@ -138,7 +138,8 @@ impl Sora {
         self.windows.push(WindowEntry {
             id,
             window,
-            alpha: crate::anim::Spring::open(),
+            alpha: crate::anim::Spring::appear(&self.config.animations.window_open),
+            fx: crate::anim::WindowFx::new(&self.config.animations),
             motion: None,
             snapshot: None,
             title,

@@ -9,6 +9,7 @@ mod anim;
 mod app;
 mod config;
 mod drm;
+mod effects;
 mod idle_notify;
 mod input;
 mod ipc;
@@ -304,6 +305,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         popup_grab: None,
         ws_anim: None,
         closing: Vec::new(),
+        layer_fx: Vec::new(),
+        closing_layers: Vec::new(),
         keyboard_line: String::new(),
         full_damage: true,
         serial: 0,

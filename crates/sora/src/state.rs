@@ -363,8 +363,9 @@ impl KeyboardTarget<Sora> for FocusTarget {
 pub struct WindowEntry {
     /// Stable id used by the layout engine.
     pub id: WindowId,
-    /// Map fade-in alpha spring (M4 effects).
+    /// How far the window has appeared, 0 to 1.
     pub alpha: crate::anim::Spring,
+    pub fx: crate::anim::WindowFx,
     /// Motion towards `rect`; read it through `motion()`.
     pub motion: Option<crate::anim::RectMotion>,
     /// What the window looked like in the last frame. Its surfaces are gone
@@ -442,8 +443,8 @@ pub struct DragGrab {
     pub start: Rectangle<i32, Logical>,
 }
 
-/// Hyprland-style workspace-switch carousel: while `spring` runs 0→1 the
-/// previous workspace slides out and the incoming one slides in.
+/// Workspace switch: while `spring` runs 0→1 the previous workspace leaves
+/// and the incoming one arrives (see `effects::workspace_pose`).
 pub struct WsAnim {
     pub prev: usize,
     /// +1 when moving to a higher index (incoming enters from the right).
@@ -578,6 +579,9 @@ pub struct Sora {
     pub ws_anim: Option<WsAnim>,
     /// Closed windows that are still fading out.
     pub closing: Vec<crate::anim::ClosingWindow>,
+    /// Visibility of the mapped top/overlay layer surfaces.
+    pub layer_fx: Vec<crate::anim::LayerFx>,
+    pub closing_layers: Vec<crate::anim::ClosingLayer>,
     /// Active keyboard layout and Caps Lock as reported over IPC.
     pub keyboard_line: String,
     /// Set when the whole frame must be repainted (startup, structural changes).
@@ -1229,10 +1233,18 @@ impl Sora {
         self.active_workspace = index;
         // Hyprland-style carousel: the incoming workspace slides in from
         // the direction of travel while the outgoing one slides out.
-        self.ws_anim = Some(WsAnim {
+        let animation = &self.config.animations.workspace;
+        let mut spring = crate::anim::Spring::workspace(animation);
+        // Back again before the switch was over: turn around half-way.
+        if let Some(running) = &self.ws_anim
+            && running.prev == index
+        {
+            spring.start_at(1.0 - running.spring.value);
+        }
+        self.ws_anim = animation.enabled.then(|| WsAnim {
             prev: old,
             dir: if index > old { 1.0 } else { -1.0 },
-            spring: crate::anim::Spring::workspace(),
+            spring,
         });
         self.layout_dirty = true;
         self.full_damage = true;
@@ -1290,6 +1302,7 @@ impl Sora {
         };
         entry.special = None;
         entry.pseudo = None;
+        entry.fx.next_motion = Some(crate::anim::MotionKind::Floating);
         if floating {
             let focus = self.layouts[workspace].focus();
             self.layouts[workspace].insert(id, focus, orientation);
@@ -1299,12 +1312,14 @@ impl Sora {
             self.layouts[workspace].remove(id);
             entry.floating = true;
             entry.restore_rect = None;
+            let old_rect = entry.rect;
             let size = Size::from((800.min(area.size.w.max(1)), 600.min(area.size.h.max(1))));
             entry.loc = Point::from((
                 area.loc.x + (area.size.w - size.w) / 2,
                 area.loc.y + (area.size.h - size.h) / 2,
             ));
             entry.rect = Rectangle::new(entry.loc, size);
+            entry.animate_from(old_rect, &self.config.animations);
             if let Some(toplevel) = entry.window.toplevel() {
                 toplevel.with_pending_state(|state| {
                     state.size = Some(size);
@@ -1402,6 +1417,9 @@ impl Sora {
                 || entry.fullscreen != states.fullscreen
                 || entry.minimized != states.minimized;
             let was_minimized = entry.minimized;
+            if (entry.maximized, entry.fullscreen) != (states.maximized, states.fullscreen) {
+                entry.fx.next_motion = Some(crate::anim::MotionKind::Fullscreen);
+            }
             entry.maximized = states.maximized;
             entry.fullscreen = states.fullscreen;
             entry.minimized = states.minimized;
@@ -1445,6 +1463,11 @@ impl Sora {
         };
         let minimizing = !was_minimized && states.minimized;
         let restoring = was_minimized && !states.minimized;
+        if minimizing {
+            self.animate_hide(index);
+        } else if restoring {
+            self.animate_show(index);
+        }
         if !floating {
             if minimizing {
                 // A minimized tiled window gives up its tile so the other
@@ -1967,6 +1990,7 @@ impl Sora {
 
         // A pointer drag already moves in small steps.
         let animate = self.drag.is_none();
+        let animations = self.config.animations;
         let apply_rect = |entry: &mut WindowEntry, mut rect: Rectangle<i32, Logical>| {
             // A 0 in a configure means "choose your own size".
             rect.size.w = rect.size.w.max(1);
@@ -1975,7 +1999,7 @@ impl Sora {
             entry.loc = rect.loc;
             entry.rect = rect;
             if animate {
-                entry.animate_from(old_rect);
+                entry.animate_from(old_rect, &animations);
             }
             tracing::debug!(
                 id = entry.id,
@@ -2173,7 +2197,8 @@ impl XdgShellHandler for Sora {
         self.windows.push(WindowEntry {
             id,
             window: Window::new_wayland_window(surface),
-            alpha: crate::anim::Spring::open(),
+            alpha: crate::anim::Spring::appear(&self.config.animations.window_open),
+            fx: crate::anim::WindowFx::new(&self.config.animations),
             motion: None,
             snapshot: None,
             title,

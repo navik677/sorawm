@@ -21,6 +21,7 @@
 
 use std::path::Path;
 
+use crate::effects::AnimationsConfig;
 use crate::layout::{Direction, LayoutMode};
 
 /// Key modifiers recognized in `keys`.
@@ -334,6 +335,7 @@ pub struct Config {
     pub monitors: Vec<MonitorConfig>,
     pub decoration: DecorationConfig,
     pub appearance: AppearanceConfig,
+    pub animations: AnimationsConfig,
     /// Default tiling algorithm for newly created workspaces.
     pub layout: LayoutMode,
     pub window_rules: Vec<WindowRule>,
@@ -526,6 +528,7 @@ pub fn default_config() -> Config {
         monitors: Vec::new(),
         decoration: DecorationConfig::default(),
         appearance: AppearanceConfig::default(),
+        animations: AnimationsConfig::default(),
         layout: LayoutMode::Spiral,
         window_rules: Vec::new(),
         autostart: Vec::new(),
@@ -642,6 +645,10 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 *field = value.clamp(0, MAX_PIXELS) as i32;
             }
         }
+    }
+
+    if let Some(animations) = doc.get("animations").and_then(|a| a.as_table_like()) {
+        config.animations = AnimationsConfig::parse(animations);
     }
 
     if let Some(input) = doc.get("input").and_then(|i| i.as_table()) {
