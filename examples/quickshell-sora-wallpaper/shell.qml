@@ -328,7 +328,7 @@ ShellRoot {
                         width: Math.min(implicitWidth, parent.width - 24)
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: item.picture.name
+                        text: (/\.(mp4|webm|mkv|mov|gif)$/i.test(item.modelData) ? "▶ " : "") + item.picture.name
                         // The wallpaper in use.
                         color: item.modelData === root.current ? theme.accent : item.selected ? theme.foreground : theme.muted
                         font { family: root.font; pixelSize: 13; bold: true }

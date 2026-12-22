@@ -1,6 +1,6 @@
 //! sora-wallpaper: sets the wallpaper and makes the colours follow it.
 //!
-//! swaybg draws the picture. The compositor only sees `theme.toml`, a file with
+//! swaybg draws the picture, a small Quickshell program the video above it. The compositor only sees `theme.toml`, a file with
 //! colours that it reads on top of its own config.
 
 mod library;
@@ -23,7 +23,7 @@ use palette::Palette;
 
 const USAGE: &str = "usage: sora-wallpaper COMMAND
   pick       choose a wallpaper from a carousel of thumbnails
-  set FILE   use this picture
+  set FILE   use this picture or video
   random     use another picture from the folder
   restore    use the last chosen picture again (for [autostart])
   current    print the picture in use
@@ -252,8 +252,13 @@ impl Setup {
 
     fn palette(&self, picture: &Path) -> Result<Palette> {
         let error = |what: &str| format!("{}: {what}", picture.display());
-        let thumbnail = library::thumbnail(&self.cache, picture)
-            .ok_or_else(|| error("not a readable JPEG, PNG or WebP picture"))?;
+        let thumbnail = library::thumbnail(&self.cache, picture).ok_or_else(|| {
+            error(if library::is_video(picture) {
+                "not a readable video (this needs ffmpeg)"
+            } else {
+                "not a readable JPEG, PNG or WebP picture"
+            })
+        })?;
         let pixels = library::open(&thumbnail).map_err(|err| error(&err.to_string()))?;
         Ok(Palette::from_picture(&pixels))
     }
@@ -266,7 +271,9 @@ impl Setup {
 
         // Not every system has a WebP loader for swaybg.
         let mut drawn = picture.to_path_buf();
-        if picture
+        if library::is_video(picture) {
+            drawn = library::still(&self.cache, picture).ok_or_else(|| error("unreadable"))?;
+        } else if picture
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("webp"))
         {
@@ -279,7 +286,8 @@ impl Setup {
             }
         }
 
-        let old = session_processes("swaybg");
+        let mut old = session_processes("swaybg", None);
+        old.extend(session_processes("quickshell", Some(VIDEO)));
         let mut swaybg = Command::new("swaybg")
             .args(["-m", "fill", "-i"])
             .arg(&drawn)
@@ -291,11 +299,17 @@ impl Setup {
             .map_err(|err| format!("cannot start swaybg: {err}"))?;
 
         if self.options.theme {
-            let files = theme::files(&palette, picture);
+            // The lock screen shows a picture, not a video.
+            let still = if library::is_video(picture) {
+                &drawn
+            } else {
+                picture
+            };
+            let files = theme::files(&palette, still);
             let changed = theme::write(&self.config, &files)
                 .map_err(|err| format!("{}: {err}", self.config.display()))?;
             if changed {
-                for kitty in session_processes("kitty") {
+                for kitty in session_processes("kitty", None) {
                     signal(kitty, libc::SIGUSR1);
                 }
             }
@@ -319,22 +333,49 @@ impl Setup {
         for process in old {
             signal(process, libc::SIGTERM);
         }
+        if library::is_video(picture) {
+            // After swaybg, or it would be below the still picture.
+            play(picture)?;
+        }
         Ok(())
     }
+}
+
+/// Marks the process that plays a video, among all others called quickshell.
+const VIDEO: &str = "SORA_WALLPAPER_VIDEO";
+
+fn quickshell_program(name: &str) -> Result<PathBuf> {
+    let exe = env::current_exe().map_err(|err| err.to_string())?;
+    let bin = exe.parent().unwrap_or(Path::new("/"));
+    [
+        // Installed, or built in a checkout.
+        bin.join("../share/sora/quickshell").join(name),
+        bin.join("../../examples")
+            .join(format!("quickshell-{name}")),
+    ]
+    .into_iter()
+    .find_map(|dir| fs::canonicalize(dir).ok())
+    .ok_or_else(|| format!("{name} is not installed; run packaging/install.sh"))
+}
+
+fn play(video: &Path) -> Result<()> {
+    Command::new("quickshell")
+        .arg("-p")
+        .arg(quickshell_program("sora-wallpaper-video")?)
+        .env(VIDEO, video)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map(drop)
+        .map_err(|err| format!("cannot start quickshell: {err}"))
 }
 
 /// Replaces this process with the picker. A second one is not started.
 fn pick(options: &Options) -> Result<()> {
     let exe = env::current_exe().map_err(|err| err.to_string())?;
-    let bin = exe.parent().unwrap_or(Path::new("/"));
-    let picker = [
-        // Installed, or built in a checkout.
-        bin.join("../share/sora/quickshell/sora-wallpaper"),
-        bin.join("../../examples/quickshell-sora-wallpaper"),
-    ]
-    .into_iter()
-    .find_map(|dir| fs::canonicalize(dir).ok())
-    .ok_or("the picker is not installed; run packaging/install.sh")?;
+    let picker = quickshell_program("sora-wallpaper")?;
     let err = Command::new("quickshell")
         .args(["--no-duplicate", "-p"])
         .arg(picker)
@@ -371,7 +412,8 @@ fn signal(process: i32, signal: i32) {
 
 /// Processes with this name that show their windows on our compositor. The user
 /// may be logged in to other sessions whose programs are none of our business.
-fn session_processes(name: &str) -> Vec<i32> {
+/// With `variable` only those that have it in their environment.
+fn session_processes(name: &str, variable: Option<&str>) -> Vec<i32> {
     let ours = |variable: &str| {
         let mut entry = format!("{variable}=").into_bytes();
         entry.extend_from_slice(env::var_os(variable)?.as_bytes());
@@ -393,7 +435,12 @@ fn session_processes(name: &str) -> Vec<i32> {
             }
             let environment = fs::read(entry.path().join("environ")).ok()?;
             let has = |entry: &[u8]| environment.split(|b| *b == 0).any(|item| item == entry);
-            (has(&display) && has(&runtime)).then_some(process)
+            let marked = variable.is_none_or(|variable| {
+                environment
+                    .split(|b| *b == 0)
+                    .any(|item| item.starts_with(format!("{variable}=").as_bytes()))
+            });
+            (has(&display) && has(&runtime) && marked).then_some(process)
         })
         .collect()
 }

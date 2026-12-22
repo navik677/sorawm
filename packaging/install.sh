@@ -57,6 +57,7 @@ if [ "$uninstall" = 1 ]; then
         "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
         "$share/sora/quickshell/sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Theme.qml" \
         "$share/sora/quickshell/sora-wallpaper/shell.qml" "$share/sora/quickshell/sora-wallpaper/Theme.qml" \
+        "$share/sora/quickshell/sora-wallpaper-video/shell.qml" \
         "$share/sora/quickshell/sora-shell/"*.qml "$share/sora/quickshell/sora-shell/emoji.txt" \
         "$share/sora/quickshell/sora-shell/ai-usage"
     echo "sora removed. Your configuration in ~/.config/sora was kept."
@@ -97,6 +98,7 @@ put 644 "$repo/examples/quickshell-sora-demo/Theme.qml" "$share/sora/quickshell/
 for name in shell Theme; do
     put 644 "$repo/examples/quickshell-sora-wallpaper/$name.qml" "$share/sora/quickshell/sora-wallpaper/$name.qml"
 done
+put 644 "$repo/examples/quickshell-sora-wallpaper-video/shell.qml" "$share/sora/quickshell/sora-wallpaper-video/shell.qml"
 put 755 "$repo/shell/sora-shell" "$bin/sora-shell"
 for file in "$repo"/shell/*.qml "$repo/shell/emoji.txt" "$repo/shell/ai-usage"; do
     put 644 "$file" "$share/sora/quickshell/sora-shell/${file##*/}"
@@ -117,6 +119,7 @@ have kitty foot alacritty wezterm xterm || missing "a terminal (kitty or foot): 
 have fuzzel wofi rofi || missing "a launcher (fuzzel): alt+d"
 have Xwayland || missing "Xwayland: X11 applications"
 have swaybg || missing "swaybg: wallpaper (sora-wallpaper needs it)"
+have ffmpeg || missing "ffmpeg, and Qt 6 Multimedia for Quickshell: videos as wallpaper"
 have grim || missing "grim: screenshots"
 have cliphist || missing "cliphist, wl-clipboard: clipboard history in sora-shell"
 have wf-recorder || missing "wf-recorder: screen recording in sora-shell"

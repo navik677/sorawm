@@ -1008,6 +1008,12 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   shell. The stand did not show it, because `layer_open` is off by default: test
   the shell with these animations on as well. Restarting or reloading is not needed
   for the rule, it is read when a surface appears.
+- Video wallpaper: `examples/quickshell-sora-wallpaper-video`, a process of its own above
+  swaybg with the still picture, found again by `SORA_WALLPAPER_VIDEO` in its
+  environment. Measured in cage at 1080p30 on Meteor Lake, share of one core: VP9 and AV1
+  10 % (VA-API), GIF 5 %, H.264 25 % (this driver has no H.264). Nested sora has no
+  dmabuf: there clients draw on the CPU, numbers from it mean nothing. Not measured: the
+  GPU cost of redrawing backdrop and blur for every video frame on the real screen.
 - Lyrics: `Media.qml` picks the player, `Lyrics.qml` finds and follows, `Karaoke.qml`
   shows. Checked with lrclib.net (a J-pop song) and a local file. LRCLIB has most
   Falcom Sound Team jdk songs without synchronised lyrics. QML has no `matchAll`.

@@ -11,6 +11,9 @@
   past notifications on the right. Everything moves softly and turns around in the
   middle of a movement without a jerk. An AI card shows a local model server, today's tokens of Claude Code and
   opencode, and the OpenRouter balance. Look and colours follow your windows and wallpaper. Needs Quickshell.
+- **Videos as wallpaper**: `sora-wallpaper` and `[wallpaper] default` take mp4, webm,
+  mkv, mov and gif. Decoded by the graphics card where the driver has the codec, paused
+  behind fullscreen windows.
 - **Lyrics** in the top panel of `sora-shell`: the line being sung is lit up, a click
   jumps to a line. From a `.lrc` file beside the song, or from lrclib.net with
   `[shell] lyrics = true`.
