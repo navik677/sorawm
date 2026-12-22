@@ -6,7 +6,28 @@
 workspaces = 5
 # Gap between tiled windows and around the tiling zone, in logical pixels.
 gap = 6
+# Default tiling layout: spiral (dwindle) | master | grid. Switch at runtime
+# with `sora-cli layout next` or the layoutnext keybind.
+layout = "spiral"
 
+[appearance]
+# Rounded corners, thin borders, global opacity and Dual Kawase blur.
+border_width = 2
+border_radius = 10
+active_border_color = "#4c8cff"
+inactive_border_color = "#40404d"
+# Global window opacity multiplier (0.0..=1.0).
+opacity = 1.0
+# Blur the wallpaper/background layer behind translucent windows.
+blur_enabled = false
+blur_radius = 12
+blur_passes = 3
+# Inner gaps between windows and outer gaps around the tiling area.
+gaps_in = 6
+gaps_out = 0
+
+# Legacy decoration keys remain supported; see [appearance] for the new
+# full set (colors, opacity, blur, radius, gaps).
 [decoration]
 # Border thickness in logical pixels (0 disables borders).
 border_width = 2
@@ -83,8 +104,8 @@ exec-once = [
 # Key bindings: keys = modifier list (alt, super, shift, ctrl),
 # key = key name, action = one of close, togglefloating, togglemaximized,
 # togglefullscreen, toggleminimized, focusnext, focusprev, swapnext,
-# swapprev, workspace (arg = index), movetoworkspace (arg = index),
-# spawn (command = shell command), exit.
+# swapprev, layoutnext, workspace (arg = index), movetoworkspace
+# (arg = index), spawn (command = shell command), exit.
 [[bind]]
 keys = "alt"
 key = "q"
@@ -109,6 +130,11 @@ action = "toggleminimized"
 keys = "alt shift"
 key = "m"
 action = "togglemaximized"
+
+[[bind]]
+keys = "alt"
+key = "r"
+action = "layoutnext"
 
 [[bind]]
 keys = "alt shift"

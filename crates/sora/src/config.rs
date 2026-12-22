@@ -996,6 +996,23 @@ mod tests {
     }
 
     #[test]
+    fn gruvbox_example_config_parses() {
+        let path = std::env::temp_dir().join("sora-gruvbox-config-test.toml");
+        std::fs::write(&path, include_str!("../../../examples/config.gruvbox.toml")).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.workspaces, 5);
+        assert_eq!(config.layout, LayoutMode::Spiral);
+        assert_eq!(config.appearance.border_radius, 12);
+        assert_eq!(config.appearance.border_width, 2);
+        assert!((config.appearance.active_border_color.r - 250.0 / 255.0).abs() < 0.01);
+        assert!(config.appearance.blur_enabled);
+        assert_eq!(config.gaps(), (8, 12));
+        assert!(config.binds.iter().any(|b| b.action == Action::LayoutNext));
+        assert!(!config.autostart.is_empty());
+    }
+
+    #[test]
     fn parses_colors() {
         let c = Rgba::parse("#ff8000").unwrap();
         assert!((c.r - 1.0).abs() < 0.01);

@@ -1,40 +1,75 @@
-// Minimal external sora shell: a clean bar driven by sora's IPC event
-// stream (`sora-cli subscribe`), with clickable workspaces, a taskbar
-// backed by zwlr-foreign-toplevel-management, active window title, battery
-// status and clock.
+// Minimal external sora shell: a warm Gruvbox/amber bottom bar driven by
+// sora's IPC event stream (`sora-cli subscribe`).
 //
-// Lives outside the compositor on purpose: the shell is a separate module.
-// The only coupling to sora is the control socket reached through `sora-cli`.
+// Layout: tags on the left (active highlighted, occupied dimmed amber),
+// date/time in the center (`04 Nov   23:20`), and system stats on the right
+// (CPU, MEM, BRI, VOL, WLAN).
+//
+// Lives outside the compositor on purpose: the only coupling to sora is
+// the control socket reached through `sora-cli` (override with SORA_CLI).
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland._ToplevelManagement
+import Quickshell.Wayland
 import QtQuick
 
 ShellRoot {
     PanelWindow {
         id: bar
         anchors {
-            top: true
+            bottom: true
             left: true
             right: true
         }
-        exclusiveZone: 36
-        implicitHeight: 36
-        color: "#cc1e1e2e"
+        exclusiveZone: 34
+        implicitHeight: 34
+        color: "#e61d2021"
 
         // Override with SORA_CLI=... if sora-cli lives elsewhere.
         readonly property string soraCli: {
             const env = Quickshell.env("SORA_CLI");
             return env && env.length > 0 ? env : "sora-cli";
         }
+
+        // Gruvbox + amber palette.
+        readonly property color bg: "#1d2021"
+        readonly property color surface: "#3c3836"
+        readonly property color surfaceHover: "#504945"
+        readonly property color fg: "#ebdbb2"
+        readonly property color muted: "#a89984"
+        readonly property color amber: "#fabd2f"
+        readonly property color orange: "#fe8019"
+        readonly property color red: "#fb4934"
+        readonly property string monoFont: "JetBrains Mono, Iosevka, monospace"
+
         property int workspaceCount: 0
         property int activeWorkspace: 0
-        property string activeTitle: ""
-        property string batteryPercent: ""
-        readonly property color fg: "#cdd6f4"
-        readonly property color accent: "#89b4fa"
-        readonly property color surface: "#313244"
-        readonly property color surfaceHover: "#585b70"
+        property var occupiedTags: []
+        property string layoutName: "spiral"
+
+        property int cpuPercent: 0
+        property real prevCpuTotal: -1
+        property real prevCpuIdle: -1
+        property string memPercent: "--"
+        property string briPercent: "--"
+        property string volText: "--"
+        property string wlanSsid: "--"
+
+        property string dateTimeText: ""
+
+        function updateClock() {
+            const now = new Date();
+            const months = [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+            ];
+            const dd = String(now.getDate()).padStart(2, "0");
+            const mon = months[now.getMonth()];
+            const hh = String(now.getHours()).padStart(2, "0");
+            const mm = String(now.getMinutes()).padStart(2, "0");
+            bar.dateTimeText = dd + " " + mon + "   " + hh + ":" + mm;
+        }
+
+        Component.onCompleted: updateClock()
 
         function handleLine(rawLine) {
             const line = String(rawLine).trim();
@@ -46,18 +81,62 @@ ShellRoot {
                 }
                 return;
             }
-            if (line.startsWith("activewindow ")) {
-                const rest = line.slice("activewindow ".length);
-                if (rest === "none" || rest.length === 0) {
-                    bar.activeTitle = "";
-                } else {
-                    // Drop the trailing " WxH" geometry.
-                    bar.activeTitle = rest.replace(/\s+\d+x\d+$/, "");
+            if (line.startsWith("tags ")) {
+                const m = line.match(
+                    /active=(\d+)\s+occupied=(\S*)\s+layout=(\S+)\s+count=(\d+)/
+                );
+                if (m) {
+                    bar.activeWorkspace = Number(m[1]);
+                    bar.occupiedTags = m[2].length > 0
+                        ? m[2].split(",").map(Number)
+                        : [];
+                    bar.layoutName = m[3];
+                    bar.workspaceCount = Number(m[4]);
+                }
+                return;
+            }
+        }
+
+        function handleStats(text) {
+            const lines = String(text).trim().split("\n");
+            for (const raw of lines) {
+                const idx = raw.indexOf("=");
+                if (idx < 0) continue;
+                const key = raw.slice(0, idx);
+                const value = raw.slice(idx + 1).trim();
+                if (key === "cpu") {
+                    const parts = value.split(/\s+/);
+                    const total = Number(parts[0] || 0);
+                    const idle = Number(parts[1] || 0);
+                    if (bar.prevCpuTotal >= 0 && total > bar.prevCpuTotal) {
+                        const dt = total - bar.prevCpuTotal;
+                        const di = idle - bar.prevCpuIdle;
+                        bar.cpuPercent = Math.max(
+                            0,
+                            Math.min(100, Math.round(((dt - di) / dt) * 100))
+                        );
+                    }
+                    bar.prevCpuTotal = total;
+                    bar.prevCpuIdle = idle;
+                } else if (key === "mem") {
+                    bar.memPercent = value.length > 0 ? value + "%" : "--";
+                } else if (key === "bri") {
+                    bar.briPercent = value.length > 0 ? value + "%" : "--";
+                } else if (key === "vol") {
+                    if (value.length === 0) {
+                        bar.volText = "--";
+                    } else if (value.endsWith("M")) {
+                        bar.volText = "muted";
+                    } else {
+                        bar.volText = value + "%";
+                    }
+                } else if (key === "wlan") {
+                    bar.wlanSsid = value.length > 0 ? value : "--";
                 }
             }
         }
 
-        // Event stream: workspace/active-window updates without polling.
+        // Event stream: workspace/tags updates without polling.
         Process {
             id: subscribe
             command: [bar.soraCli, "subscribe"]
@@ -74,66 +153,108 @@ ShellRoot {
             onTriggered: subscribe.running = true
         }
 
-        // Minimal battery status (hidden on machines without a battery).
+        // System stats polled every 2 seconds via a single shell script.
         Process {
-            id: batteryProc
+            id: statsProc
+            running: false
             command: [
                 "sh",
                 "-c",
-                "cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1"
+                `
+pcpu=$(awk '/^cpu /{t=$2+$3+$4+$5+$6+$7+$8; i=$5+$6; printf "%s %s", t, i; exit}' /proc/stat 2>/dev/null)
+set -- $pcpu
+mem=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if(t>0) printf "%d", (t-a)*100/t}' /proc/meminfo 2>/dev/null)
+bri=""
+for b in /sys/class/backlight/*/brightness; do
+  [ -r "$b" ] || continue
+  max=$(cat "\${b%/*}/max_brightness" 2>/dev/null)
+  cur=$(cat "$b" 2>/dev/null)
+  if [ -n "$max" ] && [ "$max" -gt 0 ] 2>/dev/null; then
+    bri=$((cur * 100 / max))
+    break
+  fi
+done
+vol=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{v=int($2*100+0.5); if ($3 ~ /MUTED/) print v "M"; else print v}')
+if [ -z "$vol" ]; then
+  vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | awk 'match($0, /[0-9]+%/) {print substr($0, RSTART, RLENGTH-1); exit}')
+fi
+wlan=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | awk -F: '$1=="yes" {print $2; exit}')
+if [ -z "$wlan" ]; then wlan=$(iwgetid -r 2>/dev/null); fi
+if [ -z "$wlan" ]; then wlan=$(iw dev 2>/dev/null | awk '$1=="ssid"{print substr($0, index($0,$2)); exit}'); fi
+printf 'cpu=%s\\nmem=%s\\nbri=%s\\nvol=%s\\nwlan=%s\\n' "\${1:-0} \${2:-0}" "$mem" "$bri" "$vol" "$wlan"
+`
             ]
             stdout: StdioCollector {
-                onStreamFinished: bar.batteryPercent = String(text).trim()
+                onStreamFinished: bar.handleStats(text)
             }
         }
         Timer {
-            interval: 30000
+            interval: 2000
             running: true
             repeat: true
             triggeredOnStart: true
             onTriggered: {
-                batteryProc.running = false;
-                batteryProc.running = true;
+                statsProc.running = false;
+                statsProc.running = true;
             }
         }
 
-        // Left: workspace pills.
+        // Minute-precise clock: update every second so the displayed time is
+        // always current after suspend/resume.
+        Timer {
+            interval: 1000
+            running: true
+            repeat: true
+            triggeredOnStart: true
+            onTriggered: bar.updateClock()
+        }
+
+        Rectangle {
+            anchors.top: parent.top
+            width: parent.width
+            height: 1
+            color: bar.surface
+        }
+
+        // Left: tags (1-based labels, 0-based IPC indices).
         Row {
             anchors.left: parent.left
-            anchors.leftMargin: 8
+            anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-
-            Text {
-                text: "sora"
-                color: bar.fg
-                font.pixelSize: 13
-                font.bold: true
-                anchors.verticalCenter: parent.verticalCenter
-            }
 
             Repeater {
                 model: bar.workspaceCount
                 delegate: Rectangle {
-                    width: 26
-                    height: 24
-                    radius: 6
+                    readonly property bool isActive: bar.activeWorkspace === modelData
+                    readonly property bool isOccupied: bar.occupiedTags.indexOf(modelData) >= 0
+                    width: 24
+                    height: 22
+                    radius: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    color:
-                        bar.activeWorkspace === modelData
-                        ? bar.accent
-                        : mouseArea.pressed
+                    color: isActive
+                        ? bar.amber
+                        : mouseArea.containsMouse
                           ? bar.surfaceHover
-                          : bar.surface
+                          : isOccupied
+                            ? bar.surface
+                            : "transparent"
                     Text {
                         anchors.centerIn: parent
                         text: modelData + 1
-                        color: bar.activeWorkspace === modelData ? "#1e1e2e" : bar.fg
+                        color: isActive
+                            ? bar.bg
+                            : isOccupied
+                              ? bar.amber
+                              : bar.muted
+                        font.family: bar.monoFont
                         font.pixelSize: 12
+                        font.bold: isActive
                     }
                     MouseArea {
                         id: mouseArea
                         anchors.fill: parent
+                        hoverEnabled: true
                         onClicked:
                             Quickshell.execDetached([
                                 bar.soraCli,
@@ -145,83 +266,117 @@ ShellRoot {
             }
         }
 
-        // Center: active window title.
+        // Center: date and time (`04 Nov   23:20`).
         Text {
             anchors.centerIn: parent
-            width: Math.min(parent.width * 0.35, 420)
-            text: bar.activeTitle
+            text: bar.dateTimeText
             color: bar.fg
-            font.pixelSize: 13
-            elide: Text.ElideRight
-            horizontalAlignment: Text.AlignHCenter
+            font.family: bar.monoFont
+            font.pixelSize: 12
+            font.letterSpacing: 0.3
         }
 
-        // Right: taskbar + battery + clock.
+        // Right: CPU, MEM, BRI, VOL, WLAN.
         Row {
             anchors.right: parent.right
-            anchors.rightMargin: 8
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+            spacing: 14
 
-            Repeater {
-                model: ToplevelManager.toplevels
-                delegate: Rectangle {
-                    width: Math.min(taskTitle.implicitWidth + 16, 140)
-                    height: 24
-                    radius: 6
+            Row {
+                spacing: 4
+                anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    text: "CPU"
+                    color: bar.amber
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
                     anchors.verticalCenter: parent.verticalCenter
-                    color: modelData.activated ? bar.accent : bar.surface
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: mouse => {
-                            if (mouse.button === Qt.RightButton) {
-                                modelData.close();
-                            } else {
-                                modelData.activate();
-                            }
-                        }
-                    }
-                    Text {
-                        id: taskTitle
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        text:
-                            modelData.title.length > 0
-                            ? modelData.title
-                            : modelData.appId
-                        color: modelData.activated ? "#1e1e2e" : bar.fg
-                        font.pixelSize: 12
-                    }
+                }
+                Text {
+                    text: bar.cpuPercent + "%"
+                    color: bar.fg
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
                 }
             }
 
-            Text {
-                visible: bar.batteryPercent.length > 0
-                text: bar.batteryPercent + "%"
-                color: bar.fg
-                font.pixelSize: 12
+            Row {
+                spacing: 4
                 anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    text: "MEM"
+                    color: bar.amber
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: bar.memPercent
+                    color: bar.fg
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                }
             }
 
-            Text {
-                id: clock
-                color: bar.fg
-                font.pixelSize: 13
+            Row {
+                spacing: 4
                 anchors.verticalCenter: parent.verticalCenter
-                Timer {
-                    interval: 1000
-                    running: true
-                    repeat: true
-                    triggeredOnStart: true
-                    onTriggered:
-                        clock.text = new Date().toLocaleTimeString(
-                            Qt.locale(),
-                            "HH:mm"
-                        )
+                Text {
+                    text: "BRI"
+                    color: bar.amber
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: bar.briPercent
+                    color: bar.fg
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            Row {
+                spacing: 4
+                anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    text: "VOL"
+                    color: bar.amber
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: bar.volText
+                    color: bar.volText === "muted" ? bar.red : bar.fg
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            Row {
+                spacing: 4
+                anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    text: "WLAN"
+                    color: bar.amber
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: bar.wlanSsid
+                    color: bar.fg
+                    font.family: bar.monoFont
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                    width: Math.min(implicitWidth, 110)
+                    anchors.verticalCenter: parent.verticalCenter
                 }
             }
         }

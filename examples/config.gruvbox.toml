@@ -1,0 +1,211 @@
+# sora warm Gruvbox + amber configuration example.
+# Copy to ~/.config/sora/config.toml — everything is hot-reloaded on save.
+#
+# Pairs with examples/quickshell-sora-demo/shell.qml (the warm bottom bar):
+#   cp -r examples/quickshell-sora-demo ~/.config/quickshell/sora-demo
+#   quickshell -c sora-demo
+
+[general]
+# Number of tags/workspaces (0-based indices in binds and IPC).
+workspaces = 5
+# Default tiling layout: spiral | master | grid. Switch at runtime with
+# `sora-cli layout next` or alt+r.
+layout = "spiral"
+
+[appearance]
+# Thin amber active border, warm muted inactive border.
+border_width = 2
+border_radius = 12
+active_border_color = "#fabd2f"
+inactive_border_color = "#3c3836"
+# Translucent windows over a blurred wallpaper (Dual Kawase blur).
+opacity = 0.86
+blur_enabled = true
+blur_radius = 18
+blur_passes = 3
+# Inner gaps between windows and outer gaps around the tiling area.
+gaps_in = 8
+gaps_out = 12
+
+[decoration]
+# Legacy keys still work; background is the clear/wallpaper fallback color.
+background = "#1d2021"
+
+[input.keyboard]
+# US + Ukrainian; Alt+Space switches layouts.
+layout = "us,ua"
+variant = ""
+options = "grp:alt_space_toggle"
+repeat_rate = 25
+repeat_delay = 600
+
+[input.touchpad]
+natural_scroll = true
+tap_to_click = true
+accel = 1.0
+
+[input.mouse]
+natural_scroll = false
+accel = 1.0
+
+[[monitor]]
+name = "*"
+width = 1280
+height = 800
+refresh = 60
+scale = 1.0
+x = 0
+y = 0
+
+[[window_rule]]
+app_id = "kitty"
+title = "scratch"
+floating = true
+width = 900
+height = 600
+opacity = 0.95
+
+[[window_rule]]
+app_id = "pavucontrol"
+floating = true
+
+[[window_rule]]
+app_id = "mpv"
+workspace = 3
+
+[autostart]
+exec-once = [
+  "quickshell -c sora-demo",
+  "swaybg -i ~/Pictures/wallpaper.png",
+  "wl-paste --watch cliphist store",
+  "mako",
+]
+
+[[bind]]
+keys = "alt"
+key = "q"
+action = "close"
+
+[[bind]]
+keys = "alt"
+key = "v"
+action = "togglefloating"
+
+[[bind]]
+keys = "alt"
+key = "f"
+action = "togglefullscreen"
+
+[[bind]]
+keys = "alt"
+key = "m"
+action = "toggleminimized"
+
+[[bind]]
+keys = "alt shift"
+key = "m"
+action = "togglemaximized"
+
+[[bind]]
+keys = "alt"
+key = "r"
+action = "layoutnext"
+
+[[bind]]
+keys = "alt shift"
+key = "q"
+action = "exit"
+
+[[bind]]
+keys = "alt"
+key = "enter"
+action = "spawn"
+command = "kitty"
+
+[[bind]]
+keys = "alt"
+key = "1"
+action = "workspace"
+arg = 0
+
+[[bind]]
+keys = "alt"
+key = "2"
+action = "workspace"
+arg = 1
+
+[[bind]]
+keys = "alt"
+key = "3"
+action = "workspace"
+arg = 2
+
+[[bind]]
+keys = "alt"
+key = "4"
+action = "workspace"
+arg = 3
+
+[[bind]]
+keys = "alt shift"
+key = "1"
+action = "movetoworkspace"
+arg = 0
+
+[[bind]]
+keys = "alt shift"
+key = "2"
+action = "movetoworkspace"
+arg = 1
+
+[[bind]]
+keys = "alt shift"
+key = "3"
+action = "movetoworkspace"
+arg = 2
+
+[[bind]]
+keys = "alt shift"
+key = "4"
+action = "movetoworkspace"
+arg = 3
+
+[[bind]]
+keys = "alt"
+key = "h"
+action = "focusprev"
+
+[[bind]]
+keys = "alt"
+key = "j"
+action = "focusprev"
+
+[[bind]]
+keys = "alt"
+key = "k"
+action = "focusnext"
+
+[[bind]]
+keys = "alt"
+key = "l"
+action = "focusnext"
+
+[[bind]]
+keys = "alt shift"
+key = "h"
+action = "swapprev"
+
+[[bind]]
+keys = "alt shift"
+key = "j"
+action = "swapprev"
+
+[[bind]]
+keys = "alt shift"
+key = "k"
+action = "swapnext"
+
+[[bind]]
+keys = "alt shift"
+key = "l"
+action = "swapnext"
