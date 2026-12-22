@@ -165,6 +165,24 @@ WAYLAND_DISPLAY=sora-0 kitty
 ネスト試用用のデスクトップエントリが `packaging/sora.desktop` に
 同梱されています。
 
+### ネイティブセッション（DRM/KMS + libinput）
+
+```sh
+sora --drm            # または SORA_BACKEND=drm sora
+```
+
+アクティブな TTY ログイン（またはディスプレイマネージャー）から起動します。
+既存のグラフィカルセッション内からは起動しないでください。
+
+```sh
+packaging/sora-session.sh
+sudo install -m644 packaging/sora-session.desktop \
+  /usr/share/wayland-sessions/sora.desktop
+```
+
+現状は単一 GPU・単一出力で、ホットプラグ、multi-GPU、dmabuf/EGL は未実装
+（クライアントは `wl_shm` を使用）です。
+
 ### シェル付き（Quickshell デモバー）
 
 ```sh

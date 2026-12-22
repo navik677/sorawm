@@ -164,6 +164,24 @@ WAYLAND_DISPLAY=sora-0 kitty
 
 Desktop-запис для вкладених пробних запусків є у `packaging/sora.desktop`.
 
+### Нативна сесія (DRM/KMS + libinput)
+
+```sh
+sora --drm            # або SORA_BACKEND=drm sora
+```
+
+Запускається з активного TTY-логіну (або через display manager), не зсередини
+графічної сесії. Для входу через display manager:
+
+```sh
+packaging/sora-session.sh
+sudo install -m644 packaging/sora-session.desktop \
+  /usr/share/wayland-sessions/sora.desktop
+```
+
+Наразі один GPU/один вихід, без hotplug, multi-GPU і dmabuf/EGL у нативному
+бекенді (клієнти йдуть через `wl_shm`).
+
 ### Із оболонкою (демо-бар Quickshell)
 
 ```sh
