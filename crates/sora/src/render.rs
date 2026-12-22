@@ -185,166 +185,9 @@ where
 
     let mut solid_cache = std::mem::take(&mut state.solid_cache);
     let focused = state.focused;
+    // Both consumers (`draw_render_elements` and `DrmOutput::render_frame`)
+    // expect elements in front-to-back order (topmost first).
     let mut elements: Vec<SoraRenderElement<R>> = Vec::new();
-
-    // Layer surfaces below windows (Background/Bottom), bottom to top.
-    let mut layer_below: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
-    let mut layer_above: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
-    {
-        let map = layer_map_for_output(&output);
-        for (index, layer) in map.layers().enumerate() {
-            let Some(geom) = map.layer_geometry(layer) else {
-                continue;
-            };
-            if geom.size.w <= 0 || geom.size.h <= 0 {
-                continue;
-            }
-            let loc = geom.loc.to_physical_precise_round(scale);
-            let layer_elements: Vec<SoraRenderElement<R>> =
-                AsRenderElements::render_elements(layer, renderer, loc, scale, 1.0);
-            let order = match layer.layer() {
-                WlrLayer::Background => 0,
-                WlrLayer::Bottom => 1,
-                WlrLayer::Top => 2,
-                WlrLayer::Overlay => 3,
-            };
-            if order <= 1 {
-                layer_below.push((order, index, layer_elements));
-            } else {
-                layer_above.push((order, index, layer_elements));
-            }
-        }
-    }
-    layer_below.sort_by_key(|(order, index, _)| (*order, *index));
-    for (_, _, layer_elements) in layer_below {
-        elements.extend(layer_elements);
-    }
-
-    // Windows in z-order (back to front), each shadow -> content -> border.
-    let mut prepared: Vec<(crate::layout::WindowId, Vec<SoraRenderElement<R>>)> = Vec::new();
-    for entry in state
-        .windows
-        .iter()
-        .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
-    {
-        if render_debug && let Some(surface) = entry.window.wl_surface() {
-            use smithay::backend::renderer::utils::with_renderer_surface_state;
-            use smithay::reexports::wayland_server::Resource as _;
-            let info = with_renderer_surface_state(surface.as_ref(), |state| {
-                (
-                    state.buffer().map(|buffer| format!("{:?}", buffer.id())),
-                    state.buffer_size(),
-                    state.view().map(|view| format!("{:?}", view)),
-                )
-            });
-            tracing::debug!(geometry = ?entry.window.geometry(), ?info, "render window state");
-        }
-        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
-            .to_physical_precise_round(scale);
-        let surface_elements: Vec<SoraRenderElement<R>> = AsRenderElements::render_elements(
-            &entry.window,
-            renderer,
-            loc,
-            scale,
-            (entry.alpha.value * entry.opacity as f64) as f32,
-        );
-        prepared.push((entry.id, surface_elements));
-    }
-    for (id, surface_elements) in prepared {
-        let Some(entry) = state.windows.iter().find(|entry| entry.id == id) else {
-            continue;
-        };
-        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
-            .to_physical_precise_round(scale);
-        let win_size = entry
-            .window
-            .geometry()
-            .size
-            .to_physical_precise_round(scale);
-        let outer = Rectangle::new(loc, win_size);
-        let visible = outer.size.w > 0 && outer.size.h > 0;
-
-        if visible && entry.floating {
-            for (slot, (off, alpha)) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)]
-                .into_iter()
-                .enumerate()
-            {
-                let rect = Rectangle::new(
-                    Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
-                    win_size,
-                );
-                elements.push(cached_solid(
-                    &mut solid_cache,
-                    (id, slot as u8),
-                    rect,
-                    Color32F::new(0.0, 0.0, 0.0, alpha * entry.opacity),
-                    scale,
-                ));
-            }
-        }
-        elements.extend(surface_elements);
-        if !visible || border_width <= 0 {
-            continue;
-        }
-        let bw = (scale.x * border_width as f64).round().max(0.0) as i32;
-        if bw <= 0 {
-            continue;
-        }
-        let border_color = if focused == Some(id) {
-            border_active
-        } else {
-            border_inactive
-        };
-        let bars = [
-            Rectangle::new(outer.loc, Size::from((outer.size.w, bw))),
-            Rectangle::new(
-                Point::<i32, Physical>::from((outer.loc.x, outer.loc.y + outer.size.h - bw)),
-                Size::from((outer.size.w, bw)),
-            ),
-            Rectangle::new(outer.loc, Size::from((bw, outer.size.h))),
-            Rectangle::new(
-                Point::<i32, Physical>::from((outer.loc.x + outer.size.w - bw, outer.loc.y)),
-                Size::from((bw, outer.size.h)),
-            ),
-        ];
-        for (slot, bar) in bars.into_iter().enumerate() {
-            elements.push(cached_solid(
-                &mut solid_cache,
-                (id, 2 + slot as u8),
-                bar,
-                border_color,
-                scale,
-            ));
-        }
-    }
-
-    // Top/Overlay layer surfaces (bars, launchers) above windows.
-    layer_above.sort_by_key(|(order, index, _)| (*order, *index));
-    for (_, _, layer_elements) in layer_above {
-        elements.extend(layer_elements);
-    }
-
-    // Session lock covers everything, including overlay layers.
-    if state.locked {
-        for lock_surface in state.lock_surfaces.iter() {
-            let surface = lock_surface.wl_surface().clone();
-            let element = with_states(&surface, |states| {
-                WaylandSurfaceRenderElement::from_surface(
-                    renderer,
-                    &surface,
-                    states,
-                    Point::<f64, Physical>::from((0.0, 0.0)),
-                    1.0,
-                    Kind::Unspecified,
-                )
-            });
-            match element {
-                Ok(Some(el)) => elements.push(SoraRenderElement::Surface(el)),
-                Ok(None) => {}
-                Err(err) => tracing::warn!(error = ?err, "lock surface render failed"),
-            }
-        }
-    }
 
     // Software cursor on top of everything (DRM native backend; winit has
     // the host compositor cursor).
@@ -409,8 +252,178 @@ where
         }
     }
 
-    // Both consumers expect front-to-back elements.
-    elements.reverse();
+    // Session lock covers everything except the cursor.
+    if state.locked {
+        for lock_surface in state.lock_surfaces.iter().rev() {
+            let surface = lock_surface.wl_surface().clone();
+            let element = with_states(&surface, |states| {
+                WaylandSurfaceRenderElement::from_surface(
+                    renderer,
+                    &surface,
+                    states,
+                    Point::<f64, Physical>::from((0.0, 0.0)),
+                    1.0,
+                    Kind::Unspecified,
+                )
+            });
+            match element {
+                Ok(Some(el)) => elements.push(SoraRenderElement::Surface(el)),
+                Ok(None) => {}
+                Err(err) => tracing::warn!(error = ?err, "lock surface render failed"),
+            }
+        }
+    }
+
+    // Layer surfaces, collected with their stacking order. Within a single
+    // layer surface smithay already returns elements front-to-back.
+    let mut layer_below: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
+    let mut layer_above: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
+    {
+        let map = layer_map_for_output(&output);
+        for (index, layer) in map.layers().enumerate() {
+            let Some(geom) = map.layer_geometry(layer) else {
+                continue;
+            };
+            if geom.size.w <= 0 || geom.size.h <= 0 {
+                continue;
+            }
+            let loc = geom.loc.to_physical_precise_round(scale);
+            let layer_elements: Vec<SoraRenderElement<R>> =
+                AsRenderElements::render_elements(layer, renderer, loc, scale, 1.0);
+            let order = match layer.layer() {
+                WlrLayer::Background => 0,
+                WlrLayer::Bottom => 1,
+                WlrLayer::Top => 2,
+                WlrLayer::Overlay => 3,
+            };
+            if order <= 1 {
+                layer_below.push((order, index, layer_elements));
+            } else {
+                layer_above.push((order, index, layer_elements));
+            }
+        }
+    }
+
+    // Top/Overlay layer surfaces (bars, launchers) in front of windows.
+    layer_above
+        .sort_by_key(|(order, index, _)| (std::cmp::Reverse(*order), std::cmp::Reverse(*index)));
+    for (_, _, layer_elements) in layer_above {
+        elements.extend(layer_elements);
+    }
+
+    // Windows from front to back. `AsRenderElements` for a window returns
+    // its whole surface tree (subsurfaces, popups, toplevel) already
+    // front-to-back; keep that order intact. Borders go above the content,
+    // shadows below it.
+    let mut prepared: Vec<(crate::layout::WindowId, Vec<SoraRenderElement<R>>)> = Vec::new();
+    for entry in state
+        .windows
+        .iter()
+        .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
+    {
+        if render_debug && let Some(surface) = entry.window.wl_surface() {
+            use smithay::backend::renderer::utils::with_renderer_surface_state;
+            use smithay::reexports::wayland_server::Resource as _;
+            let info = with_renderer_surface_state(surface.as_ref(), |state| {
+                (
+                    state.buffer().map(|buffer| format!("{:?}", buffer.id())),
+                    state.buffer_size(),
+                    state.view().map(|view| format!("{:?}", view)),
+                )
+            });
+            tracing::debug!(geometry = ?entry.window.geometry(), ?info, "render window state");
+        }
+        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
+            .to_physical_precise_round(scale);
+        let surface_elements: Vec<SoraRenderElement<R>> = AsRenderElements::render_elements(
+            &entry.window,
+            renderer,
+            loc,
+            scale,
+            (entry.alpha.value * entry.opacity as f64) as f32,
+        );
+        prepared.push((entry.id, surface_elements));
+    }
+    for (id, surface_elements) in prepared.into_iter().rev() {
+        let Some(entry) = state.windows.iter().find(|entry| entry.id == id) else {
+            continue;
+        };
+        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
+            .to_physical_precise_round(scale);
+        let win_size = entry
+            .window
+            .geometry()
+            .size
+            .to_physical_precise_round(scale);
+        let outer = Rectangle::new(loc, win_size);
+        let visible = outer.size.w > 0 && outer.size.h > 0;
+
+        if visible && border_width > 0 {
+            let bw = (scale.x * border_width as f64).round().max(0.0) as i32;
+            if bw > 0 {
+                let border_color = if focused == Some(id) {
+                    border_active
+                } else {
+                    border_inactive
+                };
+                let bars = [
+                    Rectangle::new(outer.loc, Size::from((outer.size.w, bw))),
+                    Rectangle::new(
+                        Point::<i32, Physical>::from((
+                            outer.loc.x,
+                            outer.loc.y + outer.size.h - bw,
+                        )),
+                        Size::from((outer.size.w, bw)),
+                    ),
+                    Rectangle::new(outer.loc, Size::from((bw, outer.size.h))),
+                    Rectangle::new(
+                        Point::<i32, Physical>::from((
+                            outer.loc.x + outer.size.w - bw,
+                            outer.loc.y,
+                        )),
+                        Size::from((bw, outer.size.h)),
+                    ),
+                ];
+                for (slot, bar) in bars.into_iter().enumerate() {
+                    elements.push(cached_solid(
+                        &mut solid_cache,
+                        (id, 2 + slot as u8),
+                        bar,
+                        border_color,
+                        scale,
+                    ));
+                }
+            }
+        }
+        elements.extend(surface_elements);
+        if visible && entry.floating {
+            for (slot, (off, alpha)) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)]
+                .into_iter()
+                .enumerate()
+                .rev()
+            {
+                let rect = Rectangle::new(
+                    Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
+                    win_size,
+                );
+                elements.push(cached_solid(
+                    &mut solid_cache,
+                    (id, slot as u8),
+                    rect,
+                    Color32F::new(0.0, 0.0, 0.0, alpha * entry.opacity),
+                    scale,
+                ));
+            }
+        }
+    }
+
+    // Layer surfaces below windows (Background/Bottom), frontmost first.
+    layer_below
+        .sort_by_key(|(order, index, _)| (std::cmp::Reverse(*order), std::cmp::Reverse(*index)));
+    for (_, _, layer_elements) in layer_below {
+        elements.extend(layer_elements);
+    }
+
     state.solid_cache = solid_cache;
     Some(Scene {
         elements,

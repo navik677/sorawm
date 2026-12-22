@@ -247,6 +247,7 @@ impl TestServer {
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_global: None,
             dmabuf_node: None,
+            dmabuf_formats: None,
             solid_cache: std::collections::HashMap::new(),
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             cursor_cache: std::collections::HashMap::new(),

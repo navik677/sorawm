@@ -302,7 +302,7 @@ impl DrmBackend {
                 .map_err(|err| format!("dmabuf renderer init: {err:?}"))?;
             renderer.dmabuf_formats()
         };
-        let feedback = DmabufFeedbackBuilder::new(self.render_node.dev_id(), formats)
+        let feedback = DmabufFeedbackBuilder::new(self.render_node.dev_id(), formats.clone())
             .build()
             .map_err(|err| format!("dmabuf feedback: {err}"))?;
         let global = state
@@ -310,6 +310,7 @@ impl DrmBackend {
             .create_global_with_default_feedback::<Sora>(dh, &feedback);
         state.dmabuf_global = Some(global);
         state.dmabuf_node = Some(self.render_node);
+        state.dmabuf_formats = Some(formats);
         tracing::info!("linux-dmabuf global created (GPU client buffers enabled)");
         Ok(())
     }

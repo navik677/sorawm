@@ -5,7 +5,7 @@ use std::{borrow::Cow, collections::HashMap, os::unix::io::OwnedFd};
 use crate::layout::{Layout, Orientation, WindowId};
 use smithay::{
     backend::{
-        allocator::dmabuf::Dmabuf,
+        allocator::{Buffer as _, dmabuf::Dmabuf, format::FormatSet},
         drm::DrmNode,
         renderer::{
             element::{memory::MemoryRenderBuffer, solid::SolidColorBuffer},
@@ -169,6 +169,8 @@ pub struct Sora {
     pub dmabuf_state: DmabufState,
     pub dmabuf_global: Option<DmabufGlobal>,
     pub dmabuf_node: Option<DrmNode>,
+    /// Formats the active renderer can import via linux-dmabuf.
+    pub dmabuf_formats: Option<FormatSet>,
     /// Persistent solid-color buffers so damage tracking sees stable ids.
     pub solid_cache: HashMap<(WindowId, u8), SolidColorBuffer>,
     /// Client-requested pointer cursor (named theme icon or surface).
@@ -1938,9 +1940,18 @@ impl DmabufHandler for Sora {
         dmabuf: Dmabuf,
         notifier: ImportNotifier,
     ) {
+        let format = dmabuf.format();
+        if let Some(formats) = &self.dmabuf_formats
+            && !formats.contains(&format)
+        {
+            tracing::warn!(?format, "linux-dmabuf import rejected: unsupported format");
+            notifier.failed();
+            return;
+        }
         if let Some(node) = self.dmabuf_node {
             dmabuf.set_node(node);
         }
+        tracing::debug!(?format, "linux-dmabuf buffer imported");
         let _ = notifier.successful::<Sora>();
     }
 }

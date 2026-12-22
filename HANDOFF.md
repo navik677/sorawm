@@ -474,6 +474,22 @@ file map. The roadmap (milestones M0–M6) lives in
   (must be started from active TTY or display manager; do not launch from the
   nested session as it would compete for DRM master).
 
+- Firefox black-screen fix (2026-12-22): `build_scene` built a mixed list
+  and reversed the whole scene at the end. Smithay's
+  `AsRenderElements::render_elements` already returns a surface tree
+  front-to-back, so reversing flipped each window's internal order: the
+  toplevel surface was treated as in front of its subsurfaces. Firefox
+  renders its UI into a desync subsurface (#19) and sets an opaque region on
+  the transparent toplevel parent, so `draw_render_elements` hid the
+  subsurface behind the parent's opaque claim and the window showed only the
+  clear color. `build_scene` now emits elements front-to-back directly
+  (cursor, lock, overlay/top layers, windows with border -> tree -> shadow,
+  bottom/background layers) without a final reverse. Verified with a nested
+  headless-cage screenshot: Firefox renders its full white UI inside sora
+  (foot still renders correctly). Also validate linux-dmabuf imports against
+  the renderer's supported `FormatSet` and log/reject unsupported formats
+  instead of blindly accepting them.
+
 ## Next
 
 - Test native DRM session from a real TTY; remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor
