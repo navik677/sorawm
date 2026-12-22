@@ -127,17 +127,7 @@ impl App {
             self.state.layout_dirty = true;
         }
 
-        if self.state.layout_dirty {
-            self.state.layout_dirty = false;
-            let output = self.state.output.clone();
-            let mut map = smithay::desktop::layer_map_for_output(&output);
-            map.arrange();
-            let zone = map.non_exclusive_zone();
-            tracing::debug!(?zone, "tiling zone");
-            self.state.last_tiling_zone = Some(zone);
-            self.state
-                .apply_layout(smithay::utils::Rectangle::new(zone.loc, zone.size));
-        }
+        self.state.update_workarea();
 
         match &mut self.backend {
             RenderBackend::Winit(backend) => {

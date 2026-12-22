@@ -509,6 +509,22 @@ file map. The roadmap (milestones M0–M6) lives in
   real wl_shm toplevel + wl_pointer client and checks local enter/motion,
   button/axis delivery and frame events (38 tests).
 
+- Workarea auto-scale (2026-12-22): centralized workarea sync in
+  `Sora::update_workarea()` (called from `App::tick`): arranges layer
+  surfaces every tick, detects any change of the non-exclusive zone and
+  re-applies the layout automatically, so bars/docks (waybar, Quickshell)
+  mapping, restyling, unmapping or changing exclusive zone scale the tiled
+  area dynamically. Floating windows now auto-fit the workarea in
+  `apply_layout` (aspect-preserving scale-down when larger than the zone
+  plus position clamp, on every workspace, including restored
+  maximize/fullscreen rects); floating drag/resize is clamped to the
+  workarea so windows cannot be lost behind bars or off-screen. Verified
+  with nested headless-cage screenshots using real waybar and Quickshell
+  demo bar (foot shrinks below the bar and expands back when waybar exits);
+  +2 tests (40 total): `workarea_change_auto_scales_tiled_and_floating_windows`
+  and `floating_drag_is_clamped_to_workarea` (test harness now can destroy
+  layer surfaces).
+
 ## Next
 
 - Test native DRM session from a real TTY; remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor

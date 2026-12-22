@@ -78,6 +78,7 @@ struct ClientData {
     xdg_surfaces: Vec<xdg_surface::XdgSurface>,
     toplevels: Vec<xdg_toplevel::XdgToplevel>,
     layers: Vec<ZwlrLayerSurfaceV1>,
+    layer_surfaces: Vec<wl_surface::WlSurface>,
     pools: Vec<wl_shm_pool::WlShmPool>,
     buffers: Vec<wl_buffer::WlBuffer>,
     pointer_events: Arc<Mutex<Vec<PointerEvent>>>,
@@ -333,6 +334,7 @@ pub(crate) enum Command {
         height: i32,
     },
     DestroyLastToplevel,
+    DestroyLastLayer,
     Layer {
         height: i32,
         exclusive: i32,
@@ -550,8 +552,16 @@ impl TestServer {
                             layer_surface.set_size(0, height.max(0) as u32);
                             layer_surface.set_exclusive_zone(exclusive);
                             surface.commit();
-                            data.surfaces.push(surface);
+                            data.layer_surfaces.push(surface);
                             data.layers.push(layer_surface);
+                        }
+                    }
+                    Command::DestroyLastLayer => {
+                        if let Some(layer) = data.layers.pop() {
+                            layer.destroy();
+                        }
+                        if let Some(surface) = data.layer_surfaces.pop() {
+                            surface.destroy();
                         }
                     }
                     Command::Pump => {}
@@ -628,6 +638,10 @@ impl TestServer {
 
     pub(crate) fn destroy_last_toplevel(&mut self) {
         self.call(Command::DestroyLastToplevel);
+    }
+
+    pub(crate) fn destroy_last_layer(&mut self) {
+        self.call(Command::DestroyLastLayer);
     }
 }
 

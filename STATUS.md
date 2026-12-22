@@ -9,10 +9,11 @@ below.
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 31/31 passed:
-  - `layout`: 13, `config`: 7, `anim`: 2, `zwlr_toplevel`: 2,
-  - `state`: 4 (focus cycle, workspace move/floating, window rules,
-    layer-shell exclusive zones + maximized/fullscreen geometry),
+- `cargo test` — 40/40 passed:
+  - `layout`: 14, `config`: 8, `anim`: 2, `zwlr_toplevel`: 2,
+  - `state`: 12 (focus cycle, workspace move/floating, window rules,
+    layer-shell exclusive zones + maximized/fullscreen geometry, pointer
+    local coordinates, workarea auto-scale, floating drag clamping),
   - `ipc`: 2 (commands, subscribe lines/broadcast)
 - `unsafe` blocks in sora code — 0 (smithay/wayland crates encapsulate theirs)
 - Test harness: `crates/sora/src/test_support.rs` connects a real

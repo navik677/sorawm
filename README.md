@@ -46,8 +46,10 @@ The name *sora* (空) means "sky" in Japanese.
 
 ### Shells & integration
 - Layer-shell (`zwlr_layer_shell_v1`) with exclusive zones — multiple
-  bars/docks reserve space without overlapping and the tiling zone re-flows
-  around them; keyboard interactivity (`Exclusive`/`OnDemand`) supported
+  bars/docks reserve space without overlapping; the workarea re-flows around
+  them dynamically when a bar maps, restyles or exits, scaling/clamping
+  tiled and floating windows to fit; keyboard interactivity
+  (`Exclusive`/`OnDemand`) supported
 - Foreign toplevels, both variants: `ext_foreign_toplevel_list_v1` and
   `zwlr_foreign_toplevel_manager_v1` (wlroots-style shells like Quickshell)
 - Output management: `wl_output` v4 + `zxdg_output_manager_v1` v3,

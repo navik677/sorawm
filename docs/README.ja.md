@@ -201,7 +201,9 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 
 - **そのまま動作するもの**:
   - `zwlr_layer_shell_v1` 経由のバー・パネル・壁紙（`exclusiveZone` と
-    `wl_surface.frame` コールバックに対応）。
+    `wl_surface.frame` コールバックに対応; バーの表示・サイズ変更・終了に
+    合わせて作業領域が動的に再計算され、タイル／フローティング両ウィンドウが
+    自動で収まります）。
   - `ToplevelManager`（`zwlr_foreign_toplevel_manager_v1` v3）経由の
     タスクバー／ウィンドウ一覧（title、app id、アクティブ状態、各種
     状態、activate/close 要求）。

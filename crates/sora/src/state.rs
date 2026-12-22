@@ -710,6 +710,27 @@ impl Sora {
         map.non_exclusive_zone()
     }
 
+    /// Re-arranges layer surfaces and re-applies window geometry whenever the
+    /// usable workarea changed (a bar mapped/destroyed/restyled, output
+    /// resized) or a layout change is pending. Called once per compositor
+    /// tick so every panel/dock automatically scales the window layout.
+    pub fn update_workarea(&mut self) {
+        let output = self.output.clone();
+        let mut map = layer_map_for_output(&output);
+        map.arrange();
+        let zone = map.non_exclusive_zone();
+        drop(map);
+        let zone_changed = self
+            .last_tiling_zone
+            .is_none_or(|z| z.loc != zone.loc || z.size != zone.size);
+        if self.layout_dirty || zone_changed {
+            self.layout_dirty = false;
+            tracing::debug!(?zone, "tiling zone");
+            self.last_tiling_zone = Some(zone);
+            self.apply_layout(zone);
+        }
+    }
+
     /// Switches the displayed workspace and refocuses its windows.
     pub fn switch_workspace(&mut self, index: usize, serial: Serial) {
         if index >= self.layouts.len() || index == self.active_workspace {
@@ -1047,6 +1068,7 @@ impl Sora {
     /// client with the new size.
     pub fn apply_drag(&mut self, grab: &DragGrab, pos: Point<f64, Logical>) {
         const MIN: i32 = 50;
+        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
         let Some(entry) = self
             .windows
             .iter_mut()
@@ -1076,6 +1098,16 @@ impl Sora {
             if grab.edges[1] {
                 size.h = (grab.start.size.h + dy).max(MIN);
             }
+            // Keep the resized window inside the usable workarea (never
+            // behind bars/docks or off-screen).
+            let max_w = zone.size.w.max(1);
+            let max_h = zone.size.h.max(1);
+            size.w = size.w.max(MIN.min(max_w)).min(max_w);
+            size.h = size.h.max(MIN.min(max_h)).min(max_h);
+            let max_x = zone.loc.x + (zone.size.w - size.w).max(0);
+            let max_y = zone.loc.y + (zone.size.h - size.h).max(0);
+            loc.x = loc.x.clamp(zone.loc.x, max_x.max(zone.loc.x));
+            loc.y = loc.y.clamp(zone.loc.y, max_y.max(zone.loc.y));
             entry.loc = loc;
             entry.rect = Rectangle::new(loc, size);
             if let Some(toplevel) = entry.window.toplevel() {
@@ -1085,10 +1117,14 @@ impl Sora {
                 toplevel.send_configure();
             }
         } else {
-            let loc = Point::from((
+            let mut loc = Point::from((
                 (pos.x - grab.offset.x).round() as i32,
                 (pos.y - grab.offset.y).round() as i32,
             ));
+            let max_x = zone.loc.x + (zone.size.w - entry.rect.size.w).max(0);
+            let max_y = zone.loc.y + (zone.size.h - entry.rect.size.h).max(0);
+            loc.x = loc.x.clamp(zone.loc.x, max_x.max(zone.loc.x));
+            loc.y = loc.y.clamp(zone.loc.y, max_y.max(zone.loc.y));
             entry.loc = loc;
             entry.rect = Rectangle::new(loc, entry.rect.size);
         }
@@ -1416,19 +1452,19 @@ impl Sora {
             apply_rect(entry, rect);
         }
         // Floating windows bypass the tree but still honour maximized /
-        // fullscreen: remember their floating rect and restore it afterwards.
-        for entry in self
-            .windows
-            .iter_mut()
-            .filter(|entry| entry.workspace == workspace && entry.floating && !entry.minimized)
-        {
+        // fullscreen and auto-fit the current workarea: when a bar maps,
+        // disappears or changes height, floating windows are scaled down
+        // (aspect-preserving) and clamped back inside the usable zone.
+        for entry in self.windows.iter_mut().filter(|entry| entry.floating) {
             if entry.fullscreen || entry.maximized {
                 if entry.restore_rect.is_none() {
                     entry.restore_rect = Some(entry.rect);
                 }
                 let rect = if entry.fullscreen { output_rect } else { area };
                 apply_rect(entry, rect);
-            } else if let Some(rect) = entry.restore_rect.take() {
+            } else {
+                let base = entry.restore_rect.take().unwrap_or(entry.rect);
+                let rect = fit_floating_rect(base, area);
                 apply_rect(entry, rect);
             }
         }
@@ -1439,6 +1475,32 @@ impl Sora {
 
 fn entry_local(entry: &WindowEntry, pos: Point<f64, Logical>) -> Point<f64, Logical> {
     Point::from((pos.x - entry.loc.x as f64, pos.y - entry.loc.y as f64))
+}
+
+/// Scales a floating window rect down (preserving aspect ratio) and clamps
+/// its position so it stays fully inside the usable workarea.
+fn fit_floating_rect(
+    rect: Rectangle<i32, Logical>,
+    area: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    if rect.size.w <= 0 || rect.size.h <= 0 || area.size.w <= 0 || area.size.h <= 0 {
+        return rect;
+    }
+    let mut size = rect.size;
+    if size.w > area.size.w || size.h > area.size.h {
+        let scale = (area.size.w as f64 / size.w as f64)
+            .min(area.size.h as f64 / size.h as f64)
+            .min(1.0);
+        size.w = ((size.w as f64 * scale).round() as i32).clamp(1, area.size.w);
+        size.h = ((size.h as f64 * scale).round() as i32).clamp(1, area.size.h);
+    }
+    let max_x = area.loc.x + area.size.w - size.w;
+    let max_y = area.loc.y + area.size.h - size.h;
+    let loc = Point::from((
+        rect.loc.x.clamp(area.loc.x, max_x.max(area.loc.x)),
+        rect.loc.y.clamp(area.loc.y, max_y.max(area.loc.y)),
+    ));
+    Rectangle::new(loc, size)
 }
 
 /// Sends pending frame callbacks to a surface tree.
@@ -2407,6 +2469,114 @@ mod tests {
             ),
             "axis event was not delivered: {events:?}"
         );
+    }
+
+    #[test]
+    fn workarea_change_auto_scales_tiled_and_floating_windows() {
+        let mut server = TestServer::new();
+        server.toplevel("term", "foot");
+        let id = server.state.windows[0].id;
+        server.state.update_workarea();
+        let full = Rectangle::from_size(Size::from((1000, 800)));
+        assert_eq!(server.state.windows[0].rect, full);
+
+        // A bar mapping after the window shrinks the tiled area automatically.
+        server.layer(120, 120, false);
+        server.state.update_workarea();
+        let zone = server.state.tiling_zone();
+        assert_eq!(
+            zone,
+            Rectangle::new(Point::from((0, 120)), Size::from((1000, 680)))
+        );
+        let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(entry.loc, Point::from((0, 120)));
+        assert_eq!(entry.rect, zone);
+
+        // Floating windows are centered in the bar-aware workarea.
+        server.state.toggle_floating(zone);
+        let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(entry.rect.size, Size::from((800, 600)));
+        assert_eq!(entry.loc, Point::from((100, 160)));
+
+        // A taller bar shrinks the workarea below the floating size: the
+        // window is scaled down (aspect ratio preserved) and clamped in.
+        {
+            let entry = server
+                .state
+                .windows
+                .iter_mut()
+                .find(|e| e.id == id)
+                .unwrap();
+            entry.loc = Point::from((40, 130));
+            entry.rect = Rectangle::new(Point::from((40, 130)), Size::from((900, 700)));
+        }
+        server.destroy_last_layer();
+        server.layer(150, 150, false);
+        server.state.update_workarea();
+        let zone = server.state.tiling_zone();
+        assert_eq!(
+            zone,
+            Rectangle::new(Point::from((0, 150)), Size::from((1000, 650)))
+        );
+        let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(entry.rect.size, Size::from((836, 650)));
+        assert_eq!(entry.loc, Point::from((40, 150)));
+        assert!(
+            entry.rect.loc.x >= zone.loc.x
+                && entry.rect.loc.y >= zone.loc.y
+                && entry.rect.loc.x + entry.rect.size.w <= zone.loc.x + zone.size.w
+                && entry.rect.loc.y + entry.rect.size.h <= zone.loc.y + zone.size.h
+        );
+
+        // Removing the bar gives the whole output back.
+        server.destroy_last_layer();
+        server.state.update_workarea();
+        let zone = server.state.tiling_zone();
+        assert_eq!(zone, full);
+        // Toggling the floating window back to tiled fills the restored zone.
+        server.state.toggle_floating(zone);
+        server.state.update_workarea();
+        assert_eq!(server.state.windows[0].rect, full);
+    }
+
+    #[test]
+    fn floating_drag_is_clamped_to_workarea() {
+        let mut server = TestServer::new();
+        server.layer(100, 100, false);
+        server.toplevel("term", "foot");
+        server.state.update_workarea();
+        let zone = server.state.tiling_zone();
+        server.state.toggle_floating(zone);
+        let id = server.state.windows[0].id;
+        let rect = server.state.windows[0].rect;
+        // Try to drag the window far past the bottom-right corner.
+        let inside = Point::from((rect.loc.x as f64 + 20.0, rect.loc.y as f64 + 20.0));
+        server.state.start_drag(id, false, inside);
+        let grab = server.state.drag.clone().expect("drag started");
+        server
+            .state
+            .apply_drag(&grab, Point::from((5000.0, 5000.0)));
+        let moved = server.state.windows[0].rect;
+        assert_eq!(
+            moved.loc.x + moved.size.w,
+            zone.loc.x + zone.size.w,
+            "window stays inside right edge"
+        );
+        assert_eq!(
+            moved.loc.y + moved.size.h,
+            zone.loc.y + zone.size.h,
+            "window stays inside bottom edge (above bars/docks)"
+        );
+        // And cannot be dragged above the top bar either.
+        server.state.drag = None;
+        server.state.start_drag(id, false, inside);
+        let grab = server.state.drag.clone().expect("drag started");
+        server
+            .state
+            .apply_drag(&grab, Point::from((-5000.0, -5000.0)));
+        let moved = server.state.windows[0].rect;
+        assert_eq!(moved.loc.x, zone.loc.x);
+        assert_eq!(moved.loc.y, zone.loc.y);
     }
 
     #[test]

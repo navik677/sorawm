@@ -53,7 +53,9 @@ El nombre *sora* (空) significa «cielo» en japonés.
 
 ### Shells e integración
 - Layer-shell (`zwlr_layer_shell_v1`) con zonas exclusivas (las barras
-  reservan espacio; la zona de mosaico se recalcula a su alrededor)
+  reservan espacio; el área útil se recalcula dinámicamente cuando una barra
+  aparece, cambia de tamaño o se cierra, escalando y ajustando las ventanas
+  en mosaico y flotantes)
 - Top levels externos de ambas variantes:
   `ext_foreign_toplevel_list_v1` y
   `zwlr_foreign_toplevel_manager_v1` (shells estilo wlroots como
