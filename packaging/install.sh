@@ -50,22 +50,23 @@ portals=$destdir/usr/share/xdg-desktop-portal
 units=$destdir$prefix/lib/systemd/user
 
 if [ "$uninstall" = 1 ]; then
-    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-session" \
+    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-session" \
         "$destdir/etc/pam.d/sora-lock" \
         "$share/applications/sora.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
         "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
-        "$share/sora/quickshell/sora-demo/Osd.qml"
+        "$share/sora/quickshell/sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Theme.qml" \
+        "$share/sora/quickshell/sora-wallpaper/shell.qml" "$share/sora/quickshell/sora-wallpaper/Theme.qml"
     echo "sora removed. Your configuration in ~/.config/sora was kept."
     exit 0
 fi
 
 if [ "$build" = 1 ]; then
     command -v cargo >/dev/null || { echo "install.sh: cargo not found; install Rust from https://rustup.rs" >&2; exit 1; }
-    (cd "$repo" && cargo build --release --locked -p sora -p sora-cli -p sora-lock)
+    (cd "$repo" && cargo build --release --locked -p sora -p sora-cli -p sora-lock -p sora-wallpaper)
 fi
 target=${CARGO_TARGET_DIR:-$repo/target}/release
-for name in sora sora-cli sora-lock; do
+for name in sora sora-cli sora-lock sora-wallpaper; do
     [ -x "$target/$name" ] || { echo "install.sh: $target/$name is missing; run without --no-build." >&2; exit 1; }
 done
 
@@ -79,6 +80,7 @@ put() { "${as_root[@]}" install -Dm"$1" "$2" "$3"; }
 put 755 "$target/sora" "$bin/sora"
 put 755 "$target/sora-cli" "$bin/sora-cli"
 put 755 "$target/sora-lock" "$bin/sora-lock"
+put 755 "$target/sora-wallpaper" "$bin/sora-wallpaper"
 # PAM only reads the system directories. A changed file is the admin's.
 [ -e "$destdir/etc/pam.d/sora-lock" ] || put 644 "$repo/packaging/sora-lock.pam" "$destdir/etc/pam.d/sora-lock"
 put 755 "$repo/packaging/sora-session.sh" "$bin/sora-session"
@@ -89,6 +91,10 @@ put 644 "$repo/packaging/systemd-user/sora-session.target" "$units/sora-session.
 put 644 "$repo/examples/config.gruvbox.toml" "$share/sora/config.toml"
 put 644 "$repo/examples/quickshell-sora-demo/shell.qml" "$share/sora/quickshell/sora-demo/shell.qml"
 put 644 "$repo/examples/quickshell-sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Osd.qml"
+put 644 "$repo/examples/quickshell-sora-demo/Theme.qml" "$share/sora/quickshell/sora-demo/Theme.qml"
+for name in shell Theme; do
+    put 644 "$repo/examples/quickshell-sora-wallpaper/$name.qml" "$share/sora/quickshell/sora-wallpaper/$name.qml"
+done
 
 [ -n "$destdir" ] && exit 0
 
@@ -100,11 +106,11 @@ echo
 echo "sora is installed. Log out and pick \"sora\" in your login manager,"
 echo "or run sora-session from a TTY."
 echo "Optional programs that are not installed:"
-have quickshell || missing "quickshell: the bar"
+have quickshell || missing "quickshell: the bar and the wallpaper picker"
 have kitty foot alacritty wezterm xterm || missing "a terminal (kitty or foot): alt+enter"
 have fuzzel wofi rofi || missing "a launcher (fuzzel): alt+d"
 have Xwayland || missing "Xwayland: X11 applications"
-have swaybg || missing "swaybg: wallpaper"
+have swaybg || missing "swaybg: wallpaper (sora-wallpaper needs it)"
 have grim || missing "grim: screenshots"
 have wpctl || missing "wpctl (wireplumber): volume keys"
 have brightnessctl || missing "brightnessctl: brightness keys"

@@ -40,6 +40,8 @@ pub struct Settings {
     /// Drawn alone, or until `picture` is loaded.
     pub background: Color,
     pub picture: Option<PathBuf>,
+    /// `background` is set in the config.
+    pub own_background: bool,
     pub text_color: Color,
     pub input_color: Color,
     pub accent_color: Color,
@@ -61,6 +63,7 @@ impl Default for Settings {
             show_status: true,
             background: Color::new(0x14, 0x16, 0x1c, 255),
             picture: None,
+            own_background: false,
             text_color: Color::new(0xf2, 0xf2, 0xf5, 255),
             input_color: Color::new(0x0c, 0x0e, 0x12, 0xb8),
             accent_color: Color::new(0x4c, 0x8c, 0xff, 255),
@@ -79,10 +82,38 @@ impl Settings {
             .map(PathBuf::from)
             .or_else(|| home.as_ref().map(|home| home.join(".config")))
             .map(|base| base.join("sora/config.toml"));
-        let text = path
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .unwrap_or_default();
-        Self::parse(&text, home.as_deref())
+        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+        let theme = path.as_ref().map(|path| path.with_file_name("theme.toml"));
+        let text = path.map(read).unwrap_or_default();
+        let mut settings = Self::parse(&text, home.as_deref());
+        settings.apply_theme(&theme.map(read).unwrap_or_default());
+        settings
+    }
+
+    /// Takes over the colours of the wallpaper, and the wallpaper itself unless
+    /// the config asks for another background.
+    fn apply_theme(&mut self, theme: &str) {
+        let Ok(theme) = theme.parse::<toml_edit::DocumentMut>() else {
+            eprintln!("sora-lock: theme ignored");
+            return;
+        };
+        let string = |section: &str, key: &str| theme.get(section)?.get(key)?.as_str();
+        for (key, target) in [
+            ("text_color", &mut self.text_color),
+            ("input_color", &mut self.input_color),
+            ("accent_color", &mut self.accent_color),
+            ("error_color", &mut self.error_color),
+        ] {
+            if let Some(color) = string("lock", key).and_then(Color::parse) {
+                *target = color;
+            }
+        }
+        if !self.own_background {
+            if let Some(color) = string("decoration", "background").and_then(Color::parse) {
+                self.background = Color { a: 255, ..color };
+            }
+            self.picture = string("lock", "background").map(PathBuf::from);
+        }
     }
 
     pub fn parse(text: &str, home: Option<&Path>) -> Self {
@@ -142,10 +173,14 @@ impl Settings {
             if background.starts_with('#') {
                 match Color::parse(background) {
                     // Nothing may shine through a lock screen.
-                    Some(color) => settings.background = Color { a: 255, ..color },
+                    Some(color) => {
+                        settings.background = Color { a: 255, ..color };
+                        settings.own_background = true;
+                    }
                     None => eprintln!("sora-lock: invalid background colour"),
                 }
             } else {
+                settings.own_background = true;
                 settings.picture = Some(match (background.strip_prefix("~/"), home) {
                     (Some(rest), Some(home)) => home.join(rest),
                     _ => PathBuf::from(background),
@@ -220,6 +255,33 @@ mod tests {
         assert_eq!(color.picture, None);
         let picture = parse("[lock]\nbackground = \"~/wall.jpg\"");
         assert_eq!(picture.picture, Some(PathBuf::from("/home/me/wall.jpg")));
+    }
+
+    #[test]
+    fn theme_gives_colours_and_the_default_background() {
+        let theme = "[decoration]\nbackground = \"#010203\"\n[lock]\nbackground = \"/w.png\"\n\
+                     accent_color = \"#aabbcc\"\ntext_color = \"bad\"\nshow_clock = false";
+        let themed = |config: &str| {
+            let mut settings = parse(config);
+            settings.apply_theme(theme);
+            settings
+        };
+        let plain = themed("");
+        assert_eq!(plain.picture, Some(PathBuf::from("/w.png")));
+        assert_eq!(plain.background, Color::new(1, 2, 3, 255));
+        assert_eq!(plain.accent_color, Color::new(0xaa, 0xbb, 0xcc, 255));
+        assert_eq!(plain.text_color, Settings::default().text_color);
+        assert!(plain.show_clock);
+
+        let own = themed("[lock]\nbackground = \"#ffffff\"");
+        assert_eq!((own.picture, own.background.r), (None, 255));
+        let own = themed("[lock]\nbackground = \"/mine.png\"");
+        assert_eq!(own.picture, Some(PathBuf::from("/mine.png")));
+
+        let mut broken = parse("");
+        broken.apply_theme("[lock");
+        broken.apply_theme("");
+        assert_eq!(broken, Settings::default());
     }
 
     #[test]

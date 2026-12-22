@@ -141,11 +141,13 @@ crates/
     test_support.rs     テスト用 headless Wayland クライアント
   sora-cli/             薄い IPC クライアント（`sora-cli workspaces` 等）
   sora-lock/            ロック画面（独立した ext-session-lock クライアント）
+  sora-wallpaper/       壁紙の切替と、画像からの配色テーマ生成
   sora-wlcs/            wlcs 互換性ゲートのハーネス
   test-client/          プロトコルプローブ: --lock, --toplevels, --inhibit
 packaging/              インストーラー、ログインセッション、ポータル設定
 examples/
   quickshell-sora-demo/ Gruvbox/amber のボトムバーと OSD（Quickshell）
+  quickshell-sora-wallpaper/ 壁紙の選択画面（`sora-wallpaper pick`）
   config.gruvbox.toml   対応する設定例（既定でインストール）
 ```
 
@@ -202,7 +204,7 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | `swaylock` | `sora-lock` の代わりのロック画面（または `hyprlock`、`gtklock`、`waylock`） |
 | `kitty` / `foot` | ターミナル、`alt+enter`（または `alacritty`、`wezterm`、`xterm`） |
 | `fuzzel` | ランチャー、`alt+d`（または `wofi`、`rofi`） |
-| `swaybg` | 壁紙 |
+| `swaybg` | 壁紙（`sora-wallpaper`） |
 | `grim` | スクリーンショット、`print` |
 | `wpctl` (WirePlumber) | 音量キーとバー |
 | `brightnessctl` | 輝度キー |
@@ -225,7 +227,7 @@ packaging/install.sh
 ```
 
 これ一つで、release バイナリをビルドし、`sora`・`sora-cli`・`sora-lock`・
-`sora-session` を `/usr/local/bin` にインストール（`sudo` を使用）、PAM サービス
+`sora-wallpaper`・`sora-session` を `/usr/local/bin` にインストール（`sudo` を使用）、PAM サービス
 `/etc/pam.d/sora-lock` を追加し、ログインマネージャー（SDDM、
 GDM、greetd フロントエンド）に **sora** セッションを登録し、既定の
 Gruvbox/amber 設定とバーを `~/.config` に作成します。既存のファイルは決して
@@ -296,7 +298,7 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 | `show_layout` | 欄の横の配列表示 |
 | `show_status` | 状態表示 |
 | `language` | `en`、`uk`、`es`、`ja`、`de`、`fr`、`pl`。既定はシステムの言語 |
-| `background` | 画像（PNG、JPEG、WebP）または色 |
+| `background` | 画像（PNG、JPEG、WebP）または色。既定は壁紙 |
 | `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` または `"#rrggbbaa"` |
 | `font` | フォント名 |
 | `command` | 別の `ext-session-lock-v1` クライアントを使う（上のキーは無効になります）。`""` でロックを無効化 |
@@ -315,6 +317,42 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 （この状態ではバインドに無くても常に有効）。別の TTY や SSH から
 `sora-cli lock` を実行することもできます。ロックを解除できるのはロッカーだけ
 です。
+
+### 壁紙と配色テーマ
+
+```sh
+sora-wallpaper pick        # 検索付きのサムネイル一覧
+sora-wallpaper set FILE
+sora-wallpaper random
+sora-wallpaper restore     # 最後に選んだ壁紙（[autostart] 用）
+```
+
+一覧では文字入力で検索、矢印キーかマウスで移動、`Enter` かクリックで適用、
+`Ctrl+R` でランダム、`Esc` で閉じます。付属の設定では `alt+w`（選択）と
+`alt+shift+w`（ランダム）です。JPEG、PNG、WebP に対応し、描画は `swaybg`、
+一覧は `quickshell` が行います。
+
+デスクトップの配色は画像に従います。対象はウィンドウの枠、デモバー、OSD、
+`sora-lock` です。`[lock] background` が無ければ `sora-lock` も壁紙を表示します。
+テーマは常に暗色で、どの画像でも文字が読めます。
+
+```toml
+[wallpaper]
+directory = "~/Pictures/Wallpapers"
+default = "~/Pictures/wallpaper.png"   # 選択するまで
+theme = true                           # false: 画像だけを変更
+on_change = "dunstctl reload"          # 任意。$WALLPAPER は画像
+```
+
+生成されるファイル（変更のたびに上書き）:
+
+| ファイル | 用途 |
+| --- | --- |
+| `~/.config/sora/theme.toml` | sora と `sora-lock` が `config.toml` の上に重ねて読む色。削除すると元の色に戻ります |
+| `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`。開いているウィンドウにもすぐ反映 |
+| `~/.config/sora/theme/fuzzel.ini` | `fuzzel.ini` の先頭に `include=~/.config/sora/theme/fuzzel.ini`（独自の `[colors]` は不可） |
+| `~/.config/sora/theme/dunstrc` | `on_change` で `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` |
+| `~/.config/sora/theme/colors.json` | バーやスクリプト用 |
 
 ### シェル付き（Quickshell デモバー）
 
@@ -471,7 +509,7 @@ show_date = false          # 各要素を非表示にできます
 [autostart]
 exec-once = [
   "quickshell -c sora-demo",
-  "swaybg -i ~/Pictures/wallpaper.png",
+  "sora-wallpaper restore",
   "wl-paste --watch cliphist store",
   "mako",
 ]

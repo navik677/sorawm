@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Wallpaper picker**, `sora-wallpaper pick`: a grid of thumbnails with search.
+  The choice is restored at login; `random` and `set FILE` work from binds.
+- **Colours from the wallpaper**: borders, demo bar, OSD and lock screen follow the
+  picture, with include files for kitty, fuzzel and dunst. sora reads
+  `theme.toml` next to `config.toml` and takes only colours from it.
 - **Built-in lock screen**, `sora-lock`: clock, date, a visible password field,
   the active keyboard layout, wrong-password and Caps Lock messages, in seven
   languages. Elements, colours, font and background are set in `[lock]`.
@@ -12,6 +17,8 @@
 
 ### Fixed
 
+- Reloading the config no longer resets the tiling mode or keyboard layout chosen
+  at runtime, unless that setting itself was edited.
 - The lock screen starts in the first configured keyboard layout. Locking while
   e.g. a Cyrillic layout was active made the locker reject the right password.
   The previous layout returns on unlock.

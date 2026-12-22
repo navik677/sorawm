@@ -13,7 +13,16 @@ import Quickshell.Wayland
 import QtQuick
 
 ShellRoot {
-    Osd { id: osd }
+    Theme { id: theme }
+
+    Osd {
+        id: osd
+        background: Qt.alpha(theme.background, 0.94)
+        frame: theme.outline
+        foreground: theme.foreground
+        accent: theme.accent
+        alert: theme.alert
+    }
 
     PanelWindow {
         id: bar
@@ -24,7 +33,7 @@ ShellRoot {
         }
         exclusiveZone: 34
         implicitHeight: 34
-        color: "#e61d2021"
+        color: Qt.alpha(theme.background, 0.9)
 
         // Override with SORA_CLI=... if sora-cli lives elsewhere.
         readonly property string soraCli: {
@@ -32,15 +41,14 @@ ShellRoot {
             return env && env.length > 0 ? env : "sora-cli";
         }
 
-        // Gruvbox + amber palette.
-        readonly property color bg: "#1d2021"
-        readonly property color surface: "#3c3836"
-        readonly property color surfaceHover: "#504945"
-        readonly property color fg: "#ebdbb2"
-        readonly property color muted: "#a89984"
-        readonly property color amber: "#fabd2f"
-        readonly property color orange: "#fe8019"
-        readonly property color red: "#fb4934"
+        // Gruvbox + amber until sora-wallpaper has written a theme.
+        readonly property color bg: theme.background
+        readonly property color surface: theme.surface
+        readonly property color surfaceHover: theme.outline
+        readonly property color fg: theme.foreground
+        readonly property color muted: theme.muted
+        readonly property color amber: theme.accent
+        readonly property color red: theme.alert
         readonly property string monoFont: "JetBrains Mono, Iosevka, monospace"
 
         property int workspaceCount: 0

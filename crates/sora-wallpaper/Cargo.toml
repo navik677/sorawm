@@ -1,0 +1,12 @@
+[package]
+name = "sora-wallpaper"
+description = "Wallpaper switcher for sora that derives the colour theme from the picture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+libc = "0.2"
+toml_edit = "0.25.22"

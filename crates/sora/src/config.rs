@@ -58,6 +58,8 @@ const DEFAULT_TERMINAL: &str =
     "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done";
 /// Lockers to try, best first, when `[lock] command` is not set.
 const DEFAULT_LOCKERS: &str = "sora-lock swaylock hyprlock gtklock waylock";
+/// Colours that belong to the wallpaper, next to config.toml.
+const THEME_FILE: &str = "theme.toml";
 /// Upper bound for the workspace count.
 const MAX_WORKSPACES: i64 = 256;
 
@@ -389,9 +391,12 @@ impl Config {
     }
 }
 
-/// Last-modified time of a file, for the config watcher fallback.
+/// Last change of the config or its theme, for the config watcher fallback.
 pub fn mtime_of(path: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path).ok()?.modified().ok()
+    [path, &path.with_file_name(THEME_FILE)]
+        .into_iter()
+        .filter_map(|path| std::fs::metadata(path).ok()?.modified().ok())
+        .max()
 }
 
 // Linux input keycodes (input-event-codes.h, i.e. evdev — NOT xkb) for
@@ -555,13 +560,54 @@ pub fn default_config() -> Config {
     }
 }
 
+/// Puts the colours of a generated theme over those of the config. Nothing else
+/// is taken from it: a colour scheme must not be able to run commands.
+fn apply_theme(doc: &mut toml_edit::DocumentMut, theme: &str) {
+    let theme = match theme.parse::<toml_edit::DocumentMut>() {
+        Ok(theme) => theme,
+        Err(err) => {
+            tracing::warn!(error = %err, "theme: ignored");
+            return;
+        }
+    };
+    for (section, key) in [
+        ("appearance", "active_border_color"),
+        ("appearance", "inactive_border_color"),
+        ("decoration", "background"),
+    ] {
+        let Some(color) = theme
+            .get(section)
+            .and_then(|table| table.get(key))
+            .and_then(|value| value.as_str())
+            .filter(|color| Rgba::parse(color).is_some())
+        else {
+            continue;
+        };
+        let table = doc
+            .entry(section)
+            .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()));
+        if let Some(table) = table.as_table_mut() {
+            // The older spelling is read later and would win.
+            table.remove(match key {
+                "active_border_color" => "border_active",
+                "inactive_border_color" => "border_inactive",
+                _ => "",
+            });
+            table.insert(key, toml_edit::value(color));
+        }
+    }
+}
+
 /// Parses a TOML config file. Unknown keys are ignored, unknown binds are
 /// dropped with a warning so a typo cannot brick the keymap.
 pub fn load(path: &Path) -> Result<Config, String> {
     let text = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
-    let doc = text
+    let mut doc = text
         .parse::<toml_edit::DocumentMut>()
         .map_err(|err| format!("parse error: {err}"))?;
+    if let Ok(theme) = std::fs::read_to_string(path.with_file_name(THEME_FILE)) {
+        apply_theme(&mut doc, &theme);
+    }
 
     let mut config = default_config();
 
@@ -1166,6 +1212,49 @@ mod tests {
         assert_eq!(command("[lock]\ncommand = \"swaylock\""), "swaylock");
         assert_eq!(command("[lock]\ncommand = \"\""), "");
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn theme_replaces_colours_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("sora-theme-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        write(
+            "config.toml",
+            "[appearance]\nborder_active = \"#111111\"\ninactive_border_color = \"#222222\"\n\
+             border_radius = 7\n[lock]\ncommand = \"mine\"",
+        );
+        let plain = load(&path).unwrap();
+        write(
+            "theme.toml",
+            "[appearance]\nactive_border_color = \"#aabbcc\"\ninactive_border_color = \"bad\"\n\
+             border_radius = 0\n[decoration]\nbackground = \"#010203\"\n\
+             [lock]\ncommand = \"evil\"\n[autostart]\nexec-once = [\"evil\"]",
+        );
+        let themed = load(&path).unwrap();
+        assert_eq!(
+            themed.appearance.active_border_color,
+            Rgba::parse("#aabbcc").unwrap()
+        );
+        assert_eq!(
+            themed.appearance.inactive_border_color,
+            plain.appearance.inactive_border_color
+        );
+        assert_eq!(
+            themed.decoration.background,
+            Rgba::parse("#010203").unwrap()
+        );
+        assert_eq!(themed.appearance.border_radius, 7);
+        assert_eq!(themed.lock_command, "mine");
+        assert!(themed.autostart.is_empty());
+
+        write("theme.toml", "[broken");
+        assert_eq!(
+            load(&path).unwrap().appearance.active_border_color,
+            plain.appearance.active_border_color
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

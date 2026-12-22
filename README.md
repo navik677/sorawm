@@ -151,11 +151,13 @@ crates/
     test_support.rs     headless Wayland client harness for tests
   sora-cli/             thin IPC client (`sora-cli workspaces`, …)
   sora-lock/            the lock screen, a separate ext-session-lock client
+  sora-wallpaper/       wallpaper switcher, derives the colour theme
   sora-wlcs/            wlcs conformance gate harness
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
 examples/
   quickshell-sora-demo/ warm Gruvbox/amber bottom bar and OSD (Quickshell)
+  quickshell-sora-wallpaper/ the wallpaper picker (`sora-wallpaper pick`)
   config.gruvbox.toml   matching configuration, installed by default
 ```
 
@@ -211,7 +213,7 @@ else is optional; `packaging/install.sh` lists most of what is missing.
 | `swaylock` | another lock screen instead of `sora-lock` (or `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | terminal, `alt+enter` (or `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | launcher, `alt+d` (or `wofi`, `rofi`) |
-| `swaybg` | wallpaper |
+| `swaybg` | wallpaper (`sora-wallpaper`) |
 | `grim` | screenshots, `print` |
 | `wpctl` (WirePlumber) | volume keys and the bar |
 | `brightnessctl` | brightness keys |
@@ -234,7 +236,7 @@ packaging/install.sh
 ```
 
 One step: builds the release binaries and installs `sora`, `sora-cli`,
-`sora-lock` and `sora-session` into `/usr/local/bin` (it asks for `sudo`), adds
+`sora-lock`, `sora-wallpaper` and `sora-session` into `/usr/local/bin` (it asks for `sudo`), adds
 the PAM service `/etc/pam.d/sora-lock`, registers the
 **sora** session for login managers (SDDM, GDM, greetd frontends) and creates
 the default Gruvbox/amber configuration and bar in `~/.config` — existing
@@ -305,7 +307,7 @@ read each time the screen locks:
 | `show_layout` | the layout next to the field |
 | `show_status` | the status line |
 | `language` | `en`, `uk`, `es`, `ja`, `de`, `fr`, `pl`; default: the system language |
-| `background` | a picture (PNG, JPEG, WebP) or a colour |
+| `background` | a picture (PNG, JPEG, WebP) or a colour; default: the wallpaper |
 | `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` or `"#rrggbbaa"` |
 | `font` | font family |
 | `command` | run another `ext-session-lock-v1` client; the keys above then do nothing. `""` turns locking off |
@@ -324,6 +326,42 @@ the protocol requires. Press `ctrl+alt+l` to start the locker again (this
 shortcut always works there, even if it is not in your binds), or run
 `sora-cli lock` from another TTY or SSH. Nothing but a locker can unlock the
 session.
+
+### Wallpaper and colour theme
+
+```sh
+sora-wallpaper pick        # grid of thumbnails with search
+sora-wallpaper set FILE
+sora-wallpaper random
+sora-wallpaper restore     # the last choice; used in [autostart]
+```
+
+In the grid type to search, move with the arrows or the mouse, apply with `Enter`
+or a click, press `Ctrl+R` for a random picture and `Esc` to close. The shipped
+configuration binds `alt+w` (choose) and `alt+shift+w` (random). Pictures are
+JPEG, PNG or WebP; `swaybg` draws them and `quickshell` shows the grid.
+
+The colours of the desktop follow the picture: window borders, demo bar, on-screen
+display and `sora-lock`, which also shows the wallpaper unless `[lock] background`
+is set. The theme is always dark, with readable text on any picture.
+
+```toml
+[wallpaper]
+directory = "~/Pictures/Wallpapers"
+default = "~/Pictures/wallpaper.png"   # until something is chosen
+theme = true                           # false: change only the picture
+on_change = "dunstctl reload"          # optional; $WALLPAPER is the picture
+```
+
+Generated files, rewritten on every change:
+
+| File | Use |
+| --- | --- |
+| `~/.config/sora/theme.toml` | colours that sora and `sora-lock` read on top of `config.toml`; delete it to get your own back |
+| `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`; open windows change at once |
+| `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` at the top of `fuzzel.ini`, without a `[colors]` section of its own |
+| `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` in `on_change` |
+| `~/.config/sora/theme/colors.json` | for bars and scripts |
 
 ### With a shell (Quickshell demo bar)
 
@@ -473,7 +511,7 @@ show_date = false          # every element has a switch
 [autostart]
 exec-once = [
   "quickshell -c sora-demo",
-  "swaybg -i ~/Pictures/wallpaper.png",
+  "sora-wallpaper restore",
   "wl-paste --watch cliphist store",
   "mako",
 ]

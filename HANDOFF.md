@@ -931,9 +931,34 @@ wlcs gate (no binary on this machine).
   through `bwrap`: wrong/right password, layout switch, Caps Lock, SIGKILL and
   relock, hidden field, uk/ja/es, custom command, `command = ""`.
 - Not verified: the real password, DRM, more than one output. The owner's own
-  config still sets `command` to swaylock.
+  config prefers `sora-lock` and falls back to swaylock.
+
+## Wallpaper picker and theme (2026-12-22)
+
+- `crates/sora-wallpaper` does everything (`palette.rs` is pure, OKLCH);
+  `examples/quickshell-sora-wallpaper` is only the grid and calls it back through
+  `$SORA_WALLPAPER`. The picker runs from the install or checkout directory, not
+  from `~/.config`, so updates reach it.
+- `config::apply_theme` copies three colours from `theme.toml` and nothing else:
+  a colour scheme must not run commands. `theme.toml` lies in the watched
+  directory; everything else goes to `theme/`, which is not watched.
+- `reload_config` sets layout mode and keymap only when they changed in the
+  file; otherwise every new wallpaper would reset them.
+- swaybg and kitty are found through `/proc/*/environ` (same `WAYLAND_DISPLAY` and
+  `XDG_RUNTIME_DIR`), so other sessions are never touched. swaybg cannot tell
+  when it has drawn, hence the fixed second before the old one is stopped.
+- `Theme.qml` exists twice (demo bar, picker): Quickshell configs are separate
+  directories. It retries while `colors.json` is missing, which is not watched.
+- `dunstctl` activates a second dunst through D-Bus if none runs yet; check
+  `busctl --user status org.freedesktop.Notifications` first.
+- Checked in a headless cage with keys: restore, pick, search, random, two at once,
+  broken file, live colours of bar, borders, kitty, fuzzel, dunst, lock screen.
+  Not verified: DRM, mouse input.
 
 ## File map
+
+- `crates/sora-wallpaper/src/` — `main` (commands, swaybg), `library` (folder,
+  thumbnails), `palette` (colours), `theme` (generated files)
 
 - `crates/sora-lock/src/` — lock screen: `main` (Wayland), `draw`, `entry`,
   `auth` (PAM), `settings`, `i18n`; `packaging/sora-lock.pam` — PAM service

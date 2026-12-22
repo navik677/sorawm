@@ -2048,6 +2048,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sora-wallpaper"
+version = "0.2.0"
+dependencies = [
+ "image",
+ "libc",
+ "toml_edit",
+]
+
+[[package]]
 name = "sora-wlcs"
 version = "0.2.0"
 dependencies = [

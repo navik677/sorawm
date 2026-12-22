@@ -71,6 +71,7 @@ crates/
     test_support.rs       headless Wayland client harness for tests
   sora-cli/             thin IPC client
   sora-lock/            lock screen: separate ext-session-lock client, PAM (FFI in auth.rs)
+  sora-wallpaper/       sets the wallpaper, writes the colour theme derived from it
   sora-wlcs/            conformance gate harness (out-of-process cdylib)
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences

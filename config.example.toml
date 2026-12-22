@@ -188,10 +188,19 @@ workspace = 3
 [autostart]
 exec-once = [
   "quickshell -c sora-demo",
-  "swaybg -i ~/Pictures/wallpaper.png",
+  "sora-wallpaper restore",
   "wl-paste --watch cliphist store",
   "mako",
 ]
+
+# Wallpaper picker (`sora-wallpaper pick`). The last choice is kept, and the
+# colours of borders, bar, OSD and lock screen follow it (~/.config/sora/theme*).
+[wallpaper]
+directory = "~/Pictures/Wallpapers"
+default = "~/Pictures/wallpaper.png"   # until something is chosen
+# theme = false                        # change only the picture
+# Runs after every change; $WALLPAPER is the picture.
+# on_change = "notify-send \"$WALLPAPER\""
 
 # Lock screen, started by the `lock` action, ctrl+alt+l or `sora-cli lock`. If it
 # crashes the session stays locked; the same shortcut starts it again.
@@ -202,7 +211,7 @@ exec-once = [
 # show_layout = true     # keyboard layout next to it
 # show_status = true     # wrong password, Caps Lock
 # language = "uk"        # en uk es ja de fr pl; default: the system language
-# background = "~/Pictures/wallpaper.png"   # or a colour: "#14161c"
+# background = "~/Pictures/wallpaper.png"   # or a colour; default: the wallpaper
 # text_color = "#f2f2f5"
 # input_color = "#0c0e12b8"
 # accent_color = "#4c8cff"

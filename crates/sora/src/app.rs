@@ -217,7 +217,8 @@ impl App {
             }
             Err(_) => config::default_config(),
         };
-        self.state.config = new_config;
+        // A new colour or gap must not undo what was switched at runtime.
+        let old = std::mem::replace(&mut self.state.config, new_config);
         let gap = self.state.config.gap;
         let (gaps_in, gaps_out) = self.state.config.gaps();
         let workspaces = self.state.config.workspaces;
@@ -225,22 +226,26 @@ impl App {
         let default_mode = self.state.config.layout;
         for layout in &mut self.state.layouts {
             layout.set_gaps(gaps_in, gaps_out);
-            layout.set_mode(default_mode);
+            if old.layout != default_mode {
+                layout.set_mode(default_mode);
+            }
         }
 
         // Update the XKB keymap in place.
         let keyboard_cfg = self.state.config.input.keyboard.clone();
         let keyboard = self.state.keyboard.clone();
-        if let Err(err) = keyboard.set_xkb_config(
-            &mut self.state,
-            smithay::input::keyboard::XkbConfig {
-                rules: "",
-                model: "",
-                layout: &keyboard_cfg.layout,
-                variant: &keyboard_cfg.variant,
-                options: keyboard_cfg.options.clone(),
-            },
-        ) {
+        if old.input.keyboard != keyboard_cfg
+            && let Err(err) = keyboard.set_xkb_config(
+                &mut self.state,
+                smithay::input::keyboard::XkbConfig {
+                    rules: "",
+                    model: "",
+                    layout: &keyboard_cfg.layout,
+                    variant: &keyboard_cfg.variant,
+                    options: keyboard_cfg.options.clone(),
+                },
+            )
+        {
             tracing::warn!(error = ?err, "failed to apply xkb config");
         }
 

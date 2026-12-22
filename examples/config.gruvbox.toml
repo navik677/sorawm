@@ -89,8 +89,8 @@ workspace = 3
 # show_layout = true     # keyboard layout next to it
 # show_status = true     # wrong password, Caps Lock
 # language = "uk"        # en uk es ja de fr pl; default: the system language
-# background = "~/Pictures/wallpaper.png"
-background = "#282828"   # a colour or a picture
+# A picture or a colour; default: the wallpaper.
+# background = "#282828"
 text_color = "#ebdbb2"
 input_color = "#1d2021cc"
 accent_color = "#fabd2f"
@@ -100,6 +100,15 @@ error_color = "#fb4934"
 # nothing), or "" to turn locking off.
 # command = "swaylock"
 
+# Wallpaper picker (`sora-wallpaper pick`). The last choice is kept, and the
+# colours of borders, bar, OSD and lock screen follow it (~/.config/sora/theme*).
+[wallpaper]
+directory = "~/Pictures/Wallpapers"
+default = "~/Pictures/wallpaper.png"   # until something is chosen
+# theme = false                        # change only the picture
+# Runs after every change; $WALLPAPER is the picture.
+# on_change = "notify-send \"$WALLPAPER\""
+
 # Commands run once at startup. Programs that are not installed are skipped.
 [autostart]
 exec-once = [
@@ -107,7 +116,7 @@ exec-once = [
   # (portals, notification daemons). A nested sora must not touch it.
   "[ -z \"$SORA_SESSION\" ] || { dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; systemctl --user start sora-session.target; }",
   "command -v quickshell >/dev/null || exit 0; exec quickshell -c sora-demo",
-  "command -v swaybg >/dev/null || exit 0; w=~/Pictures/wallpaper.png; [ -f $w ] && exec swaybg -m fill -i $w; exec swaybg -c 1d2021",
+  "command -v swaybg >/dev/null || exit 0; sora-wallpaper restore || exec swaybg -c 1d2021",
   "command -v cliphist >/dev/null || exit 0; exec wl-paste --watch cliphist store",
   "command -v mako >/dev/null || exit 0; exec mako",
 ]
@@ -152,6 +161,19 @@ keys = "alt"
 key = "enter"
 action = "spawn"
 command = "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done"
+
+# Wallpaper: choose one, or take a random one.
+[[bind]]
+keys = "alt"
+key = "w"
+action = "spawn"
+command = "sora-wallpaper pick"
+
+[[bind]]
+keys = "alt shift"
+key = "w"
+action = "spawn"
+command = "sora-wallpaper random"
 
 # Application launcher.
 [[bind]]
