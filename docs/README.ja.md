@@ -119,6 +119,7 @@ crates/
   test-client/         プロトコルプローブ: --lock, --toplevels, --inhibit
 examples/
   quickshell-sora-demo/ Gruvbox/amber の暖色系ボトムバー（Quickshell）
+    Osd.qml             音量・輝度・配列・電源・ネットワーク・メディアの OSD
   config.gruvbox.toml   対応する暖色系テーマ設定例
 ```
 
@@ -258,7 +259,7 @@ BRI・VOL・WLAN。sora との通信は `sora-cli` 経由のみ（バイナリ�
 - **シェル側で必要な変更**:
   1. 他コンポジタ固有のワークスペースプロバイダを、IPC イベントストリーム
      （`sora-cli subscribe` が `workspace active=N count=M`、
-     `tags active=N occupied=... layout=... count=M`、`activewindow` を送出）
+     `tags active=N occupied=... layout=... count=M`、`keyboard ...`、`activewindow` を送出）
      と `sora-cli workspace N` / `tag N`（**0 始まり**）での切り替えに置き換える。
   2. アクティブウィンドウ表示を `ToplevelManager`（イベント駆動で推奨）
      または `sora-cli activewindow` に、閉じる／フォーカス操作を
@@ -460,13 +461,15 @@ nested_modifier = "alt"
 
 [input.mouse]
 drag_modifier = "super"   # フローティングの移動/リサイズ（既定: alt）
+focus_follows_mouse = true # ポインタを重ねるとフォーカス（既定: true）
 ```
 
 バインドの `super` はネスト時には Alt、ネイティブセッションでは Super になります。
 
 ### マウス
 
-- ウィンドウ上の **クリック**: フォーカス（click-to-focus）。
+- ウィンドウに **ポインタを重ねる**: 前面に出さずフォーカス（`focus_follows_mouse`）。
+- ウィンドウ上の **クリック**: フォーカスして前面に表示。
 - フローティングウィンドウ上の **alt + 左ドラッグ**: 移動。
 - フローティングウィンドウ上の **alt + 右ドラッグ**: リサイズ（エッジ付近
   ではそのエッジから、そうでなければ右下の角から; 最小 50×50）。
@@ -491,6 +494,7 @@ fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入
 | --- | --- | --- |
 | `sora-cli workspaces` | `active=N count=M` | アクティブ + ワークスペース総数 |
 | `sora-cli tags` | `tags active=N occupied=... layout=... count=M` | アクティブ／使用中タグ、現在のレイアウト、総数 |
+| `sora-cli keyboard [next]` | `keyboard layout=ua index=N caps=on\|off name=...` | キーボード配列と Caps Lock。`keyboard next` で配列を切替 |
 | `sora-cli workspace N` / `tag N` | `ok` | ワークスペース／タグ `N` へ切替（0 始まり） |
 | `sora-cli movetoworkspace N` / `movetotag N` | `ok` | フォーカス中ウィンドウをワークスペース／タグ `N` へ移動 |
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | アクティブワークスペースのレイアウトを取得／切替 |

@@ -256,6 +256,8 @@ pub struct MouseConfig {
     pub accel: f64,
     /// Modifier held to move/resize floating windows with the mouse.
     pub drag_modifier: Modifier,
+    /// Moving the pointer over a window focuses it.
+    pub focus_follows_mouse: bool,
 }
 
 impl Default for MouseConfig {
@@ -264,6 +266,7 @@ impl Default for MouseConfig {
             natural_scroll: false,
             accel: 1.0,
             drag_modifier: Modifier::Alt,
+            focus_follows_mouse: true,
         }
     }
 }
@@ -686,6 +689,9 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 && accel >= 0.0
             {
                 config.input.mouse.accel = accel;
+            }
+            if let Some(value) = mouse.get("focus_follows_mouse").and_then(|v| v.as_bool()) {
+                config.input.mouse.focus_follows_mouse = value;
             }
             if let Some(name) = mouse.get("drag_modifier").and_then(|v| v.as_str()) {
                 match modifier(name) {
@@ -1349,6 +1355,7 @@ mod tests {
             nested_modifier = "alt"
             [input.mouse]
             drag_modifier = "super"
+            focus_follows_mouse = false
             [[bind]]
             keys = "super ctrl"
             key = "left"
@@ -1372,6 +1379,8 @@ mod tests {
         std::fs::remove_file(&path).ok();
         assert_eq!(config.nested_modifier, Some(Modifier::Alt));
         assert_eq!(config.input.mouse.drag_modifier, Modifier::Super);
+        assert!(!config.input.mouse.focus_follows_mouse);
+        assert!(default_config().input.mouse.focus_follows_mouse);
         assert_eq!(config.binds[0].action, Action::Resize(-40, 0));
         assert!(config.binds[0].repeat && !config.binds[0].locked);
         assert!(config.binds[1].locked);

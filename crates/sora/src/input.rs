@@ -245,6 +245,10 @@ pub fn pointer_motion(
     if let Some(grab) = state.drag.clone() {
         state.apply_drag(&grab, logical);
     } else {
+        // A held button belongs to the window it was pressed in.
+        if !pointer.is_grabbed() {
+            state.focus_hovered();
+        }
         let focus = state
             .pointer_focus(logical)
             .map(|(surface, origin)| (crate::state::PointerTargetFocus::Surface(surface), origin));

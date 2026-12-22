@@ -130,6 +130,7 @@ crates/
   test-client/         protocol probes: --lock, --toplevels, --inhibit
 examples/
   quickshell-sora-demo/  warm Gruvbox/amber bottom bar (Quickshell)
+    Osd.qml             on-screen display for sound, brightness, layout, power, network and media
   config.gruvbox.toml    matching warm theme configuration example
 ```
 
@@ -269,7 +270,7 @@ adapted to sora with small changes:
 - **Changes needed in the shell**:
   1. Replace any compositor-specific workspace provider with the IPC event
      stream (`sora-cli subscribe` emits `workspace active=N count=M`,
-     `tags active=N occupied=... layout=... count=M` and `activewindow`)
+     `tags active=N occupied=... layout=... count=M`, `keyboard ...` and `activewindow`)
      and switch via `sora-cli workspace N` / `tag N` (**0-based**).
   2. Replace active-window widgets with `ToplevelManager` (event-driven,
      preferred) or `sora-cli activewindow`, and close/focus actions with
@@ -467,13 +468,15 @@ nested_modifier = "alt"
 
 [input.mouse]
 drag_modifier = "super"   # move/resize floating windows (default: alt)
+focus_follows_mouse = true # hovering a window focuses it (default: true)
 ```
 
 `super` in binds means Alt while sora runs nested and Super in a native session.
 
 ### Mouse
 
-- **Click** on a window: focus it (click-to-focus).
+- **Hover** a window: focus it, without raising it (`focus_follows_mouse`).
+- **Click** on a window: focus and raise it.
 - **alt + left-drag** on a floating window: move it.
 - **alt + right-drag** on a floating window: resize it (near an edge the
   resize starts from that edge, otherwise from the bottom-right corner;
@@ -498,6 +501,7 @@ verbatim:
 | --- | --- | --- |
 | `sora-cli workspaces` | `active=N count=M` | Active + total workspace count |
 | `sora-cli tags` | `tags active=N occupied=... layout=... count=M` | Active, occupied tags, current layout and total count |
+| `sora-cli keyboard [next]` | `keyboard layout=ua index=N caps=on\|off name=...` | Keyboard layout and Caps Lock; `keyboard next` switches the layout |
 | `sora-cli workspace N` / `tag N` | `ok` | Switch to workspace/tag `N` (0-based) |
 | `sora-cli movetoworkspace N` / `movetotag N` | `ok` | Move focused window to workspace/tag `N` |
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | Query or switch the active workspace layout |

@@ -53,7 +53,8 @@ if [ "$uninstall" = 1 ]; then
     "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-session" \
         "$share/applications/sora.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
-        "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml"
+        "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
+        "$share/sora/quickshell/sora-demo/Osd.qml"
     echo "sora removed. Your configuration in ~/.config/sora was kept."
     exit 0
 fi
@@ -83,6 +84,7 @@ put 644 "$repo/packaging/sora-portals.conf" "$portals/sora-portals.conf"
 put 644 "$repo/packaging/systemd-user/sora-session.target" "$units/sora-session.target"
 put 644 "$repo/examples/config.gruvbox.toml" "$share/sora/config.toml"
 put 644 "$repo/examples/quickshell-sora-demo/shell.qml" "$share/sora/quickshell/sora-demo/shell.qml"
+put 644 "$repo/examples/quickshell-sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Osd.qml"
 
 [ -n "$destdir" ] && exit 0
 

@@ -162,6 +162,7 @@ impl App {
 
         // Flush queued Wayland events (frame callbacks, configures, ...).
         self.display.flush_clients()?;
+        self.state.update_keyboard_line();
         if let Some(ipc) = &self.ipc {
             ipc.broadcast(&self.state);
         }

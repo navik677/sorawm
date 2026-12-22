@@ -3,7 +3,7 @@
 //
 // Layout: tags on the left (active highlighted, occupied dimmed amber),
 // date/time in the center (`04 Nov   23:20`), and system stats on the right
-// (CPU, MEM, BRI, VOL, WLAN).
+// (language, CPU, MEM, BRI, VOL, WLAN). Popups are in Osd.qml.
 //
 // Lives outside the compositor on purpose: the only coupling to sora is
 // the control socket reached through `sora-cli` (override with SORA_CLI).
@@ -13,6 +13,8 @@ import Quickshell.Wayland
 import QtQuick
 
 ShellRoot {
+    Osd { id: osd }
+
     PanelWindow {
         id: bar
         anchors {
@@ -143,7 +145,7 @@ ShellRoot {
             running: true
             stdout: SplitParser {
                 splitMarker: "\n"
-                onRead: data => bar.handleLine(data)
+                onRead: data => { bar.handleLine(data); osd.handleLine(data); }
             }
             onExited: subscribeRestart.restart()
         }
@@ -282,6 +284,20 @@ printf 'cpu=%s\\nmem=%s\\nbri=%s\\nvol=%s\\nwlan=%s\\n' "\${1:-0} \${2:-0}" "$me
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             spacing: 14
+
+            Text {
+                visible: text.length > 0
+                text: osd.layout.toUpperCase()
+                color: bar.amber
+                font.family: bar.monoFont
+                font.pixelSize: 11
+                font.bold: true
+                anchors.verticalCenter: parent.verticalCenter
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: Quickshell.execDetached([bar.soraCli, "keyboard", "next"])
+                }
+            }
 
             Row {
                 spacing: 4

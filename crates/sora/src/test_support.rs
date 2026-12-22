@@ -394,6 +394,8 @@ pub(crate) enum Command {
     DestroyLastPopup,
     DestroyLastToplevel,
     DestroyLastLayer,
+    /// Destroys the role object, then commits a null buffer.
+    UnmapLastLayer,
     Layer {
         height: i32,
         exclusive: i32,
@@ -542,6 +544,7 @@ impl TestServer {
             popup_grab: None,
             ws_anim: None,
             closing: Vec::new(),
+            keyboard_line: String::new(),
             full_damage: true,
             serial: 0,
         };
@@ -706,6 +709,15 @@ impl TestServer {
                             surface.commit();
                             data.layer_surfaces.push(surface);
                             data.layers.push(layer_surface);
+                        }
+                    }
+                    Command::UnmapLastLayer => {
+                        if let Some(layer) = data.layers.pop() {
+                            layer.destroy();
+                        }
+                        if let Some(surface) = data.layer_surfaces.pop() {
+                            surface.attach(None, 0, 0);
+                            surface.commit();
                         }
                     }
                     Command::DestroyLastLayer => {

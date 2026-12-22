@@ -136,6 +136,7 @@ crates/
   test-client/         sondas de protocolo: --lock, --toplevels, --inhibit
 examples/
   quickshell-sora-demo/  barra inferior cálida Gruvbox/ámbar (Quickshell)
+    Osd.qml             indicadores en pantalla de sonido, brillo, idioma, energía, red y multimedia
   config.gruvbox.toml    ejemplo de configuración cálida a juego
 ```
 
@@ -280,7 +281,7 @@ sistema, barra de tareas) pueden adaptarse a sora con cambios pequeños:
   1. Reemplazar el proveedor de espacios de trabajo específico de otro
      compositor por el flujo de eventos IPC (`sora-cli subscribe` emite
      `workspace active=N count=M`, `tags active=N occupied=... layout=... count=M`
-     y `activewindow`) y el cambio mediante `sora-cli workspace N` / `tag N`
+     `keyboard ...` y `activewindow`) y el cambio mediante `sora-cli workspace N` / `tag N`
      (**base 0**).
   2. Reemplazar los widgets de ventana activa por `ToplevelManager`
      (basado en eventos, recomendado) o `sora-cli activewindow`, y las
@@ -484,13 +485,15 @@ nested_modifier = "alt"
 
 [input.mouse]
 drag_modifier = "super"   # mover/redimensionar flotantes (por defecto: alt)
+focus_follows_mouse = true # pasar el puntero sobre una ventana la enfoca (por defecto: true)
 ```
 
 `super` en los atajos significa Alt en modo anidado y Super en una sesión nativa.
 
 ### Ratón
 
-- **Clic** sobre una ventana: le da el foco (click-to-focus).
+- **Puntero** sobre una ventana: le da el foco sin elevarla (`focus_follows_mouse`).
+- **Clic** sobre una ventana: la enfoca y la eleva.
 - **alt + arrastrar con el botón izquierdo** sobre una ventana flotante:
   moverla.
 - **alt + arrastrar con el botón derecho** sobre una ventana flotante:
@@ -518,6 +521,7 @@ reenvía sus argumentos tal cual:
 | --- | --- | --- |
 | `sora-cli workspaces` | `active=N count=M` | Espacio activo y número total |
 | `sora-cli tags` | `tags active=N occupied=... layout=... count=M` | Etiqueta activa, ocupadas, disposición actual y total |
+| `sora-cli keyboard [next]` | `keyboard layout=ua index=N caps=on\|off name=...` | Distribución del teclado y Bloq Mayús; `keyboard next` cambia la distribución |
 | `sora-cli workspace N` / `tag N` | `ok` | Cambia al espacio/etiqueta `N` (basado en 0) |
 | `sora-cli movetoworkspace N` / `movetotag N` | `ok` | Mueve la ventana enfocada al espacio/etiqueta `N` |
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | Consulta o cambia la disposición del espacio activo |

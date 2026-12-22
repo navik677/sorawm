@@ -9,6 +9,8 @@
 //! sora-cli tags
 //! sora-cli layout master
 //! sora-cli layout next
+//! sora-cli keyboard next
+//! sora-cli subscribe
 //! ```
 
 use std::{
@@ -32,16 +34,25 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let request = args.join(" ");
+    let subscribe = request.trim() == "subscribe";
     let Ok(mut stream) = UnixStream::connect(socket_path()) else {
         eprintln!("error: cannot connect to sora (is it running?)");
         return ExitCode::FAILURE;
     };
     if stream.write_all(request.as_bytes()).is_err()
         || stream.write_all(b"\n").is_err()
-        || stream.shutdown(std::net::Shutdown::Write).is_err()
+        // Half-closing a subscription would end it.
+        || (!subscribe && stream.shutdown(std::net::Shutdown::Write).is_err())
     {
         eprintln!("error: failed to send command");
         return ExitCode::FAILURE;
+    }
+    if subscribe {
+        // Stdout is line-buffered, so every event is passed on at once.
+        return match std::io::copy(&mut stream, &mut std::io::stdout()) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
     }
     let mut response = String::new();
     if stream.read_to_string(&mut response).is_err() {

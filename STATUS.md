@@ -9,7 +9,7 @@ below.
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 83/83 passed (layout, config, anim, state, ipc, xwayland,
+- `cargo test` — 86/86 passed (layout, config, anim, state, ipc, xwayland,
   session lock, and render pixel tests on a surfaceless EGL context; the
   latter skip themselves where EGL is unavailable)
 - `cargo build --release` — pass

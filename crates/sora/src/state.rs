@@ -1,6 +1,11 @@
 //! Global compositor state: window map, protocol handlers and focus management.
 
-use std::{borrow::Cow, collections::HashMap, os::unix::io::OwnedFd};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    os::unix::io::OwnedFd,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use crate::layout::{Layout, LayoutMode, Orientation, WindowId};
 use smithay::{
@@ -49,7 +54,7 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
-            TraversalAction, with_states, with_surface_tree_downward,
+            TraversalAction, add_pre_commit_hook, with_states, with_surface_tree_downward,
         },
         dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         foreign_toplevel_list::{
@@ -74,7 +79,8 @@ use smithay::{
         shell::{
             wlr_layer::{
                 KeyboardInteractivity, Layer as WlrLayer, LayerSurface as WlrLayerSurface,
-                LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
+                LayerSurfaceCachedState, LayerSurfaceData, WlrLayerShellHandler,
+                WlrLayerShellState,
             },
             xdg::{
                 PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -572,6 +578,8 @@ pub struct Sora {
     pub ws_anim: Option<WsAnim>,
     /// Closed windows that are still fading out.
     pub closing: Vec<crate::anim::ClosingWindow>,
+    /// Active keyboard layout and Caps Lock as reported over IPC.
+    pub keyboard_line: String,
     /// Set when the whole frame must be repainted (startup, structural changes).
     pub full_damage: bool,
     /// Monotonic serial counter for input events.
@@ -622,6 +630,31 @@ impl Sora {
             .and_then(|target| target.wl_surface().and_then(|surface| surface.client()));
         set_data_device_focus(&self.display_handle, &self.seat, client.clone());
         set_primary_focus(&self.display_handle, &self.seat, client);
+    }
+
+    /// Refreshes `keyboard_line` after key events and keymap changes.
+    pub fn update_keyboard_line(&mut self) {
+        let keyboard = self.keyboard.clone();
+        let caps = keyboard.modifier_state().caps_lock;
+        let (index, name) = keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock().unwrap();
+            let layout = xkb.active_layout();
+            (layout.0 as usize, xkb.layout_name(layout).to_string())
+        });
+        let code = self.config.input.keyboard.layout.split(',').nth(index);
+        let code = code.map(str::trim).filter(|code| !code.is_empty());
+        self.keyboard_line = format!(
+            "keyboard layout={} index={index} caps={} name={name}",
+            code.unwrap_or("us"),
+            if caps { "on" } else { "off" },
+        );
+    }
+
+    /// Activates the next configured keyboard layout.
+    pub fn next_keyboard_layout(&mut self) {
+        let keyboard = self.keyboard.clone();
+        keyboard.with_xkb_state(self, |mut context| context.cycle_next_layout());
+        self.update_keyboard_line();
     }
 
     /// Drops windows whose toplevel died. Returns true if the map changed.
@@ -899,13 +932,56 @@ impl Sora {
 
     /// Raises a window to the top and gives it keyboard focus plus activation.
     pub fn focus_window(&mut self, index: usize, serial: Serial) {
-        let mut entry = self.windows.remove(index);
+        let entry = self.windows.remove(index);
+        self.windows.push(entry);
+        self.focus_in_place(self.windows.len() - 1, serial);
+    }
+
+    /// Focus follows mouse: focuses the window under the pointer. It is not
+    /// raised, so crossing a tile does not bury a floating window.
+    pub fn focus_hovered(&mut self) {
+        if !self.config.input.mouse.focus_follows_mouse
+            || self.locked
+            || self.popup_grab.as_ref().is_some_and(|g| !g.has_ended())
+            || self.layer_surface_at(self.pointer_pos).is_some()
+        {
+            return;
+        }
+        let Some(index) = self.window_at(self.pointer_pos) else {
+            return;
+        };
+        let entry = &self.windows[index];
+        if entry.override_redirect {
+            return;
+        }
+        let layer = self
+            .keyboard
+            .current_focus()
+            .and_then(|target| target.wl_surface().map(|surface| surface.into_owned()))
+            .and_then(|surface| {
+                layer_map_for_output(&self.output)
+                    .layer_for_surface(&surface, WindowSurfaceType::ALL)
+                    .map(|layer| layer.cached_state().keyboard_interactivity)
+            });
+        match layer {
+            // Launchers and the like keep the keyboard until they close.
+            Some(KeyboardInteractivity::Exclusive) => return,
+            Some(_) => {}
+            None if self.focused == Some(entry.id) => return,
+            None => {}
+        }
+        let serial = self.next_serial();
+        self.focus_in_place(index, serial);
+    }
+
+    /// Focuses a window without changing the stacking order.
+    fn focus_in_place(&mut self, index: usize, serial: Serial) {
+        let entry = &mut self.windows[index];
+        entry.dirty = true;
         let id = entry.id;
         let workspace = entry.workspace;
-        entry.dirty = true;
-        let target = self.focus_target_of(&entry);
-        self.windows.push(entry);
-        // Raising exposes pixels that belonged to the window underneath.
+        let target = self.focus_target_of(&self.windows[index]);
+        // Borders change, and raising exposes pixels of the window underneath.
         self.full_damage = true;
         self.focused = Some(id);
         self.layouts[workspace].set_focus(id);
@@ -2396,7 +2472,45 @@ impl ServerDndGrabHandler for Sora {
     fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
 }
 
+/// Marks a surface whose layer role object was destroyed.
+struct LayerDestroyed(AtomicBool);
+
+fn mark_layer_destroyed(surface: &WlSurface, destroyed: bool) {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .insert_if_missing_threadsafe(|| LayerDestroyed(AtomicBool::new(false)));
+        if let Some(flag) = states.data_map.get::<LayerDestroyed>()
+            && flag.0.swap(destroyed, Ordering::Relaxed)
+            && !destroyed
+        {
+            // The surface is used again: drop the stand-in size.
+            let mut cached = states.cached_state.get::<LayerSurfaceCachedState>();
+            cached.pending().size = Size::default();
+        }
+    });
+}
+
 impl CompositorHandler for Sora {
+    fn new_surface(&mut self, surface: &WlSurface) {
+        // smithay keeps validating the size of a layer surface whose role
+        // object is already destroyed and kills the client for the usual
+        // "destroy, then unmap" sequence (Quickshell popups). Hooks run in the
+        // order they were added, so this one comes before that check.
+        add_pre_commit_hook::<Self, _>(surface, |_, _, surface| {
+            with_states(surface, |states| {
+                if states
+                    .data_map
+                    .get::<LayerDestroyed>()
+                    .is_some_and(|destroyed| destroyed.0.load(Ordering::Relaxed))
+                {
+                    let mut cached = states.cached_state.get::<LayerSurfaceCachedState>();
+                    cached.pending().size = Size::from((1, 1));
+                }
+            });
+        });
+    }
+
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
     }
@@ -2614,6 +2728,7 @@ impl WlrLayerShellHandler for Sora {
         _layer: WlrLayer,
         namespace: String,
     ) {
+        mark_layer_destroyed(surface.wl_surface(), false);
         // Single nested output: every layer surface maps onto it. Mapping
         // triggers an arrange; the initial configure goes out on first commit.
         let mut map = layer_map_for_output(&self.output);
@@ -2629,6 +2744,7 @@ impl WlrLayerShellHandler for Sora {
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        mark_layer_destroyed(surface.wl_surface(), true);
         let found = layer_map_for_output(&self.output)
             .layers()
             .find(|layer| layer.layer_surface() == &surface)
@@ -3025,6 +3141,48 @@ mod tests {
         );
         assert!(server.state.layouts[1].contains(ids[1]));
         assert_eq!(server.state.focused, Some(ids[1]));
+    }
+
+    #[test]
+    fn unmapping_a_destroyed_layer_keeps_the_client() {
+        let mut server = TestServer::new();
+        server.layer(30, 30, true);
+        server.call(crate::test_support::Command::UnmapLastLayer);
+        assert_eq!(layer_map_for_output(&server.state.output).len(), 0);
+        // A protocol error would have cut the client off.
+        server.toplevel("still here", "app");
+        assert_eq!(server.state.windows.len(), 1);
+    }
+
+    #[test]
+    fn hovering_focuses_without_raising() {
+        let mut server = TestServer::new();
+        server.toplevel_buffered("a", "app", 400, 400);
+        server.toplevel_buffered("b", "app", 400, 400);
+        let state = &mut server.state;
+        state.apply_layout(Rectangle::from_size(Size::from((1000, 800))));
+        let order: Vec<WindowId> = state.windows.iter().map(|entry| entry.id).collect();
+        assert_eq!(state.focused, Some(order[1]));
+        let pointer = state.seat.get_pointer().unwrap();
+        let over = state.windows[0].loc.to_f64() + Point::from((20.0, 20.0));
+
+        // Switched off, locked: the pointer changes nothing.
+        state.config.input.mouse.focus_follows_mouse = false;
+        crate::input::pointer_motion(state, &pointer, over, 1);
+        assert_eq!(state.focused, Some(order[1]));
+        state.config.input.mouse.focus_follows_mouse = true;
+        state.locked = true;
+        state.focus_hovered();
+        assert_eq!(state.focused, Some(order[1]));
+        state.locked = false;
+
+        crate::input::pointer_motion(state, &pointer, over, 2);
+        assert_eq!(state.focused, Some(order[0]));
+        let after: Vec<WindowId> = state.windows.iter().map(|entry| entry.id).collect();
+        assert_eq!(after, order);
+        // Empty space keeps the focus.
+        crate::input::pointer_motion(state, &pointer, Point::from((5000.0, 5000.0)), 3);
+        assert_eq!(state.focused, Some(order[0]));
     }
 
     #[test]

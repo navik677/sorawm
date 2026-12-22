@@ -31,8 +31,8 @@ setup_user() {
             echo "sora-session: created $config_home/sora/config.toml"
     fi
     if [ ! -e "$config_home/quickshell/sora-demo" ] && [ -r "$default_bar/shell.qml" ]; then
-        install -Dm644 "$default_bar/shell.qml" "$config_home/quickshell/sora-demo/shell.qml" &&
-            echo "sora-session: created $config_home/quickshell/sora-demo/shell.qml"
+        install -Dm644 -t "$config_home/quickshell/sora-demo" "$default_bar"/*.qml &&
+            echo "sora-session: created $config_home/quickshell/sora-demo"
     fi
     return 0
 }

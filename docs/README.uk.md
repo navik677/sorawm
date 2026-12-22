@@ -124,6 +124,7 @@ crates/
   test-client/         протокольні зонди: --lock, --toplevels, --inhibit
 examples/
   quickshell-sora-demo/ тепла нижня панель Gruvbox/amber (Quickshell)
+    Osd.qml             спливні індикатори звуку, яскравості, мови, живлення, мережі та медіа
   config.gruvbox.toml   відповідний приклад теплової теми
 ```
 
@@ -260,7 +261,7 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
   1. Замінити специфічний для іншого композитора провайдер воркспейсів
      на подійний потік IPC (`sora-cli subscribe` надсилає
      `workspace active=N count=M`, `tags active=N occupied=... layout=... count=M`
-     та `activewindow`) і перемикання через `sora-cli workspace N` / `tag N`
+     `keyboard ...` та `activewindow`) і перемикання через `sora-cli workspace N` / `tag N`
      (**0-базовані**).
   2. Замінити віджети активного вікна на `ToplevelManager` (на подіях,
      кращий варіант) або `sora-cli activewindow`, а дії закриття/фокусу —
@@ -462,13 +463,15 @@ nested_modifier = "alt"
 
 [input.mouse]
 drag_modifier = "super"   # рух/розмір плаваючих вікон (замовчування: alt)
+focus_follows_mouse = true # наведення на вікно дає йому фокус (замовчування: true)
 ```
 
 Тоді `super` у біндах означає Alt у вкладеному режимі та Super у нативній сесії.
 
 ### Миша
 
-- **Клік** по вікну: фокус (click-to-focus).
+- **Наведення** на вікно: фокус без підняття (`focus_follows_mouse`).
+- **Клік** по вікну: фокус і підняття нагору.
 - **alt + перетягування ЛКМ** по плаваючому вікну: переміщення.
 - **alt + перетягування ПКМ** по плаваючому вікну: зміна розміру (біля
   краю зміна починається з цього краю, інакше з правого нижнього кута;
@@ -494,6 +497,7 @@ fullscreen — увесь вихід; згорнуті вікна прихова
 | --- | --- | --- |
 | `sora-cli workspaces` | `active=N count=M` | Активний і загальна кількість воркспейсів |
 | `sora-cli tags` | `tags active=N occupied=... layout=... count=M` | Активний тег, зайняті теги, поточна розкладка й загальна кількість |
+| `sora-cli keyboard [next]` | `keyboard layout=ua index=N caps=on\|off name=...` | Розкладка клавіатури та Caps Lock; `keyboard next` перемикає розкладку |
 | `sora-cli workspace N` / `tag N` | `ok` | Перемкнутись на воркспейс/тег `N` (0-базований) |
 | `sora-cli movetoworkspace N` / `movetotag N` | `ok` | Перемістити фокусне вікно на воркспейс/тег `N` |
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | Запитати або змінити розкладку активного воркспейсу |

@@ -41,6 +41,7 @@ struct Subscriber {
     last_workspace: String,
     last_tags: String,
     last_active: String,
+    last_keyboard: String,
 }
 
 fn workspace_line(state: &Sora) -> String {
@@ -228,12 +229,14 @@ impl IpcConn {
             let ws = workspace_line(&app.state);
             let tg = tags_line(&app.state);
             let aw = active_window_line(&app.state);
-            let init = format!("{ws}\n{tg}\n{aw}\n");
+            app.state.update_keyboard_line();
+            let kb = app.state.keyboard_line.clone();
+            let init = format!("{ws}\n{tg}\n{aw}\n{kb}\n");
             if write_stream(&self.stream, init.as_bytes()).is_err() {
                 return PostAction::Remove;
             }
             if let Some(ipc) = &app.ipc {
-                ipc.add_subscriber(self.stream.clone(), ws, tg, aw);
+                ipc.add_subscriber(self.stream.clone(), ws, tg, aw, kb);
             }
             self.subscribed.set(true);
             return PostAction::Continue;
@@ -247,12 +250,20 @@ impl IpcConn {
 }
 
 impl IpcServer {
-    fn add_subscriber(&self, stream: SharedStream, ws: String, tags: String, aw: String) {
+    fn add_subscriber(
+        &self,
+        stream: SharedStream,
+        ws: String,
+        tags: String,
+        aw: String,
+        keyboard: String,
+    ) {
         self.subscribers.borrow_mut().push(Subscriber {
             stream,
             last_workspace: ws,
             last_tags: tags,
             last_active: aw,
+            last_keyboard: keyboard,
         });
     }
 
@@ -287,6 +298,11 @@ impl IpcServer {
                 out.push_str(&aw);
                 out.push('\n');
                 subscriber.last_active = aw.clone();
+            }
+            if subscriber.last_keyboard != state.keyboard_line {
+                out.push_str(&state.keyboard_line);
+                out.push('\n');
+                subscriber.last_keyboard = state.keyboard_line.clone();
             }
             if out.is_empty() || write_stream(&subscriber.stream, out.as_bytes()).is_ok() {
                 return true;
@@ -339,6 +355,17 @@ fn process(state: &mut Sora, request: &str) -> String {
             },
         },
         "tags" => tags_line(state),
+        "keyboard" => match parts.next() {
+            None => {
+                state.update_keyboard_line();
+                state.keyboard_line.clone()
+            }
+            Some("next") => {
+                state.next_keyboard_layout();
+                state.keyboard_line.clone()
+            }
+            Some(_) => "error: keyboard takes no argument or next".to_string(),
+        },
         "focus" => match parts.next() {
             Some("next") | Some("r") | Some("l") => {
                 let serial = state.next_serial();
@@ -497,6 +524,7 @@ mod tests {
                 last_workspace: workspace_line(state),
                 last_tags: tags_line(state),
                 last_active: active_window_line(state),
+                last_keyboard: state.keyboard_line.clone(),
             }]),
         };
         // No change -> no event written.
@@ -510,6 +538,29 @@ mod tests {
         assert!(text.contains("workspace active=1 count=3"), "{text}");
         assert!(text.contains("tags active=1 occupied="), "{text}");
         assert!(text.contains("activewindow none"), "{text}");
+    }
+
+    #[test]
+    fn keyboard_layout_is_reported_and_switched() {
+        let mut server = TestServer::new();
+        let state = &mut server.state;
+        state.config.input.keyboard.layout = "us,ua".to_string();
+        let keyboard = state.keyboard.clone();
+        let config = smithay::input::keyboard::XkbConfig {
+            layout: "us,ua",
+            ..Default::default()
+        };
+        keyboard.set_xkb_config(state, config).unwrap();
+        assert_eq!(
+            process(state, "keyboard"),
+            "keyboard layout=us index=0 caps=off name=English (US)"
+        );
+        assert_eq!(
+            process(state, "keyboard next"),
+            "keyboard layout=ua index=1 caps=off name=Ukrainian"
+        );
+        assert!(process(state, "keyboard next").contains("layout=us"));
+        assert!(process(state, "keyboard bogus").starts_with("error"));
     }
 
     #[test]

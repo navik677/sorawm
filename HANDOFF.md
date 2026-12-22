@@ -883,6 +883,23 @@ wlcs gate (no binary on this machine).
 - Checked with grim frames under headless cage (open, `kill -9`, last window);
   not yet on DRM.
 
+## Hover focus, OSD, IPC fixes (2026-12-22)
+
+- `focus_hovered` runs on pointer motion only, so a still pointer never takes
+  the focus back from the keyboard. It does not raise, and it is off while
+  locked, during grabs/held buttons, over layers and while an exclusive layer
+  (launcher) has the keyboard. `[input.mouse] focus_follows_mouse`.
+- IPC: `keyboard` line (layout, Caps Lock) in `subscribe`; `keyboard next`.
+- `sora-cli subscribe` never streamed: it half-closed the socket, which the
+  server reads as "subscriber gone". Bars lived off a reconnect per second.
+- smithay 0.7.1 kills a client that destroys its layer role object and then
+  commits a null buffer (every hiding Quickshell popup).
+  `CompositorHandler::new_surface` adds a hook that runs before that check.
+- The OSD is `Osd.qml` of the demo shell, not compositor code. It listens to
+  PipeWire, udev, UPower, NetworkManager, MPRIS and the IPC stream. Checked
+  headless: volume, mute, output, layout, brightness. Not triggered: charger,
+  low battery, network, media, Caps Lock, microphone.
+
 ## File map
 
 - `crates/sora/src/actions.rs` — directional/resize/special workspace actions
