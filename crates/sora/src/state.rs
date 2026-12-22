@@ -850,6 +850,7 @@ impl Sora {
     pub fn evict_utility_windows(&mut self) -> bool {
         let now = std::time::Instant::now();
         let mut evicted: Vec<WindowId> = Vec::new();
+        let mut evicted_foreign: Vec<ForeignToplevelHandle> = Vec::new();
         for entry in &mut self.windows {
             if !entry.utility
                 && now.duration_since(entry.born).as_secs_f64() > 1.0
@@ -873,6 +874,7 @@ impl Sora {
                 // linger as a (phantom-focused) entry.
                 entry.zwlr.send_closed();
                 evicted.push(entry.id);
+                evicted_foreign.push(entry.foreign.clone());
             }
         }
         if evicted.is_empty() {
@@ -882,6 +884,9 @@ impl Sora {
             if let Some(entry) = self.windows.iter().find(|entry| &entry.id == id) {
                 self.zwlr_toplevel.remove(&entry.zwlr);
             }
+        }
+        for handle in &evicted_foreign {
+            self.foreign_toplevel.remove_toplevel(handle);
         }
         if let Some(focused) = self.focused
             && evicted.contains(&focused)
