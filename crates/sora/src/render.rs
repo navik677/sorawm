@@ -222,15 +222,20 @@ precision mediump float;
 uniform sampler2D tex;
 uniform float alpha;
 uniform vec2 texel_size;
+uniform vec2 half_pixel;
 varying vec2 v_coords;
+// Offscreen textures wrap (GL_REPEAT); keep taps off the opposite edge.
+vec4 tap(vec2 uv) {
+    return texture2D(tex, clamp(uv, half_pixel, vec2(1.0) - half_pixel));
+}
 void main() {
     vec2 uv = v_coords;
     vec2 o = texel_size;
-    vec4 c = texture2D(tex, uv) * 4.0;
-    c += texture2D(tex, uv + vec2(o.x, o.y));
-    c += texture2D(tex, uv + vec2(-o.x, o.y));
-    c += texture2D(tex, uv + vec2(o.x, -o.y));
-    c += texture2D(tex, uv + vec2(-o.x, -o.y));
+    vec4 c = tap(uv) * 4.0;
+    c += tap(uv + vec2(o.x, o.y));
+    c += tap(uv + vec2(-o.x, o.y));
+    c += tap(uv + vec2(o.x, -o.y));
+    c += tap(uv + vec2(-o.x, -o.y));
     gl_FragColor = (c / 8.0) * alpha;
 }
 "#;
@@ -241,28 +246,39 @@ precision mediump float;
 uniform sampler2D tex;
 uniform float alpha;
 uniform vec2 texel_size;
+uniform vec2 half_pixel;
 varying vec2 v_coords;
+// Offscreen textures wrap (GL_REPEAT); keep taps off the opposite edge.
+vec4 tap(vec2 uv) {
+    return texture2D(tex, clamp(uv, half_pixel, vec2(1.0) - half_pixel));
+}
 void main() {
     vec2 uv = v_coords;
     vec2 o = texel_size;
-    vec4 c = texture2D(tex, uv + vec2(-o.x * 2.0, 0.0));
-    c += texture2D(tex, uv + vec2(o.x * 2.0, 0.0));
-    c += texture2D(tex, uv + vec2(0.0, -o.y * 2.0));
-    c += texture2D(tex, uv + vec2(0.0, o.y * 2.0));
-    c += texture2D(tex, uv + vec2(-o.x, o.y)) * 2.0;
-    c += texture2D(tex, uv + vec2(o.x, o.y)) * 2.0;
-    c += texture2D(tex, uv + vec2(-o.x, -o.y)) * 2.0;
-    c += texture2D(tex, uv + vec2(o.x, -o.y)) * 2.0;
-    c += texture2D(tex, uv) * 4.0;
+    vec4 c = tap(uv + vec2(-o.x * 2.0, 0.0));
+    c += tap(uv + vec2(o.x * 2.0, 0.0));
+    c += tap(uv + vec2(0.0, -o.y * 2.0));
+    c += tap(uv + vec2(0.0, o.y * 2.0));
+    c += tap(uv + vec2(-o.x, o.y)) * 2.0;
+    c += tap(uv + vec2(o.x, o.y)) * 2.0;
+    c += tap(uv + vec2(-o.x, -o.y)) * 2.0;
+    c += tap(uv + vec2(o.x, -o.y)) * 2.0;
+    c += tap(uv) * 4.0;
     gl_FragColor = (c / 16.0) * alpha;
 }
 "#;
 
 const CORNER_MASK: &str = r#"
 //_DEFINES_
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform sampler2D tex;
 uniform float alpha;
+uniform vec2 tex_size;
+uniform vec2 rect_loc;
 uniform vec2 rect_size;
 uniform float radius;
 varying vec2 v_coords;
@@ -271,21 +287,28 @@ float sd_round(vec2 p, vec2 half_size, float r) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 void main() {
-    vec2 p = v_coords * rect_size;
+    // v_coords addresses the whole output-sized texture, not the window.
+    vec2 p = v_coords * tex_size - rect_loc;
     float r = min(radius, min(rect_size.x, rect_size.y) * 0.5);
     float d = sd_round(p, rect_size * 0.5, r);
     float mask = smoothstep(-0.75, 0.75, d);
     if (mask <= 0.001) discard;
-    vec4 c = texture2D(tex, v_coords);
-    gl_FragColor = vec4(c.rgb * c.a, c.a) * mask * alpha;
+    // Offscreen textures are already premultiplied.
+    gl_FragColor = texture2D(tex, v_coords) * mask * alpha;
 }
 "#;
 
 const BACKDROP_MASK: &str = r#"
 //_DEFINES_
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform sampler2D tex;
 uniform float alpha;
+uniform vec2 tex_size;
+uniform vec2 rect_loc;
 uniform vec2 rect_size;
 uniform float radius;
 varying vec2 v_coords;
@@ -294,18 +317,23 @@ float sd_round(vec2 p, vec2 half_size, float r) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 void main() {
-    vec2 p = v_coords * rect_size;
+    // v_coords addresses the whole output-sized texture, not the window.
+    vec2 p = v_coords * tex_size - rect_loc;
     float r = min(radius, min(rect_size.x, rect_size.y) * 0.5);
     float d = sd_round(p, rect_size * 0.5, r);
     float mask = 1.0 - smoothstep(-0.75, 0.75, d);
     if (mask <= 0.001) discard;
-    vec4 c = texture2D(tex, v_coords);
-    gl_FragColor = vec4(c.rgb * c.a, c.a) * mask * alpha;
+    // Offscreen textures are already premultiplied.
+    gl_FragColor = texture2D(tex, v_coords) * mask * alpha;
 }
 "#;
 
 const BORDER_SHADER: &str = r#"
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform vec2 size;
 uniform float alpha;
 uniform float radius;
@@ -329,7 +357,11 @@ void main() {
 "#;
 
 const SHADOW_SHADER: &str = r#"
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform vec2 size;
 uniform float alpha;
 uniform float pad;
@@ -340,9 +372,12 @@ float sd_round(vec2 p, vec2 half_size, float r) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 void main() {
-    vec2 p = v_coords * size;
-    float r = min(radius, min(size.x, size.y) * 0.5);
-    float d = sd_round(p, size * 0.5, r);
+    // `size` is the window grown by `pad` on every side; measure the
+    // distance from the window itself.
+    vec2 inner = size - vec2(2.0 * pad);
+    vec2 p = v_coords * size - vec2(pad);
+    float r = min(radius, min(inner.x, inner.y) * 0.5);
+    float d = sd_round(p, inner * 0.5, r);
     if (d <= 0.0) discard;
     float fall = 1.0 - smoothstep(0.0, max(pad, 0.001), d);
     float a = fall * 0.35 * alpha;
@@ -353,15 +388,23 @@ void main() {
 fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError> {
     let kawase_down = renderer.compile_custom_texture_shader(
         KAWASE_DOWN,
-        &[UniformName::new("texel_size", UniformType::_2f)],
+        &[
+            UniformName::new("texel_size", UniformType::_2f),
+            UniformName::new("half_pixel", UniformType::_2f),
+        ],
     )?;
     let kawase_up = renderer.compile_custom_texture_shader(
         KAWASE_UP,
-        &[UniformName::new("texel_size", UniformType::_2f)],
+        &[
+            UniformName::new("texel_size", UniformType::_2f),
+            UniformName::new("half_pixel", UniformType::_2f),
+        ],
     )?;
     let corner_mask = renderer.compile_custom_texture_shader(
         CORNER_MASK,
         &[
+            UniformName::new("tex_size", UniformType::_2f),
+            UniformName::new("rect_loc", UniformType::_2f),
             UniformName::new("rect_size", UniformType::_2f),
             UniformName::new("radius", UniformType::_1f),
         ],
@@ -369,6 +412,8 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
     let backdrop_mask = renderer.compile_custom_texture_shader(
         BACKDROP_MASK,
         &[
+            UniformName::new("tex_size", UniformType::_2f),
+            UniformName::new("rect_loc", UniformType::_2f),
             UniformName::new("rect_size", UniformType::_2f),
             UniformName::new("radius", UniformType::_1f),
         ],
@@ -439,7 +484,8 @@ pub fn build_scene(
         if anim_prev.is_none() {
             return 0;
         }
-        let w = size.w as f64;
+        // Added to logical window positions, so use the logical width.
+        let w = size.w as f64 / scale.x;
         if ws == active {
             ((1.0 - anim_p) * anim_dir * w).round() as i32
         } else {
@@ -488,6 +534,7 @@ pub fn build_scene(
     damage?;
 
     let focused = state.focused;
+    let locked = state.locked;
     let mut background: Vec<SoraRenderElement> = Vec::new();
     let mut overlay: Vec<SoraRenderElement> = Vec::new();
     let mut windows: Vec<WindowGroup> = Vec::new();
@@ -580,7 +627,9 @@ pub fn build_scene(
     // Layer surfaces, collected with their stacking order.
     let mut layer_below: Vec<(u8, usize, Vec<SoraRenderElement>)> = Vec::new();
     let mut layer_above: Vec<(u8, usize, Vec<SoraRenderElement>)> = Vec::new();
-    {
+    // While locked only lock surfaces and the cursor may reach the screen (or
+    // a screencopy client), even before the locker has drawn its first frame.
+    if !locked {
         let map = layer_map_for_output(&output);
         for (index, layer) in map.layers().enumerate() {
             let Some(geom) = map.layer_geometry(layer) else {
@@ -622,7 +671,7 @@ pub fn build_scene(
     for entry in state
         .windows
         .iter()
-        .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
+        .filter(|e| !locked && in_scene(e.workspace) && !e.minimized && !e.utility)
     {
         if render_debug && let Some(surface) = entry.window.wl_surface() {
             use smithay::backend::renderer::utils::with_renderer_surface_state;
@@ -712,6 +761,35 @@ fn render_background_base(
     Ok(base)
 }
 
+/// Half a texel of a `size` texture, in texture coordinates.
+fn half_pixel(size: Size<i32, BufferCoords>) -> UniformValue {
+    UniformValue::_2f(0.5 / size.w.max(1) as f32, 0.5 / size.h.max(1) as f32)
+}
+
+/// Uniforms shared by the window-shaped masks sampling `texture`.
+fn mask_uniforms(
+    texture: &GlesTexture,
+    rect: Rectangle<i32, Physical>,
+    radius: f32,
+) -> [Uniform<'static>; 4] {
+    let tex_size = texture.size();
+    [
+        Uniform::new(
+            "tex_size",
+            UniformValue::_2f(tex_size.w as f32, tex_size.h as f32),
+        ),
+        Uniform::new(
+            "rect_loc",
+            UniformValue::_2f(rect.loc.x as f32, rect.loc.y as f32),
+        ),
+        Uniform::new(
+            "rect_size",
+            UniformValue::_2f(rect.size.w as f32, rect.size.h as f32),
+        ),
+        Uniform::new("radius", UniformValue::_1f(radius)),
+    ]
+}
+
 fn blur_background(
     renderer: &mut GlesRenderer,
     base: &GlesTexture,
@@ -750,10 +828,10 @@ fn blur_background(
                 Transform::Normal,
                 1.0,
                 Some(&programs.kawase_down),
-                &[Uniform::new(
-                    "texel_size",
-                    UniformValue::_2f(texel.0, texel.1),
-                )],
+                &[
+                    Uniform::new("texel_size", UniformValue::_2f(texel.0, texel.1)),
+                    Uniform::new("half_pixel", half_pixel(src_size)),
+                ],
             )?;
             let _ = frame.finish()?;
         }
@@ -790,10 +868,10 @@ fn blur_background(
                 Transform::Normal,
                 1.0,
                 Some(&programs.kawase_up),
-                &[Uniform::new(
-                    "texel_size",
-                    UniformValue::_2f(texel.0, texel.1),
-                )],
+                &[
+                    Uniform::new("texel_size", UniformValue::_2f(texel.0, texel.1)),
+                    Uniform::new("half_pixel", half_pixel(src_size)),
+                ],
             )?;
             let _ = frame.finish()?;
         }
@@ -890,6 +968,9 @@ pub fn draw_prepared(
     // Base: sharp background texture, or direct background elements if the
     // offscreen path failed.
     let has_background = if let Some(background) = &prepared.background {
+        // The texture is blended: a translucent background color must not
+        // accumulate on top of the previous contents of the swapchain buffer.
+        frame.clear(Color32F::TRANSPARENT, &[full])?;
         frame.render_texture_from_to(
             background,
             Rectangle::from_size(background.size().to_f64()),
@@ -959,13 +1040,7 @@ pub fn draw_prepared(
                 Transform::Normal,
                 1.0,
                 Some(&programs.backdrop_mask),
-                &[
-                    Uniform::new(
-                        "rect_size",
-                        UniformValue::_2f(rect.size.w as f32, rect.size.h as f32),
-                    ),
-                    Uniform::new("radius", UniformValue::_1f(radius)),
-                ],
+                &mask_uniforms(blurred, rect, radius),
             )?;
         }
 
@@ -985,13 +1060,7 @@ pub fn draw_prepared(
                 Transform::Normal,
                 1.0,
                 Some(&programs.corner_mask),
-                &[
-                    Uniform::new(
-                        "rect_size",
-                        UniformValue::_2f(rect.size.w as f32, rect.size.h as f32),
-                    ),
-                    Uniform::new("radius", UniformValue::_1f(radius)),
-                ],
+                &mask_uniforms(background, rect, radius),
             )?;
         }
 
@@ -1098,4 +1167,209 @@ pub fn output_refresh_mhz(state: &Sora) -> i32 {
         .and_then(|monitor| monitor.refresh)
         .map(|hz| (hz * 1000.0).round() as i32)
         .unwrap_or(60_000)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Pixel tests on a surfaceless EGL context. They never open a window;
+    //! machines without a usable EGL device skip them.
+    use super::*;
+    use smithay::backend::{
+        egl::{EGLContext, EGLDevice, EGLDisplay},
+        renderer::ExportMem,
+    };
+
+    const SIZE: (i32, i32) = (300, 200);
+    const BLUE: Color32F = Color32F::new(0.0, 0.0, 1.0, 1.0);
+    const RED: Color32F = Color32F::new(1.0, 0.0, 0.0, 1.0);
+
+    fn test_renderer() -> Option<GlesRenderer> {
+        for device in EGLDevice::enumerate().ok()? {
+            // SAFETY: every test uses its own display/context on one thread.
+            let renderer = unsafe {
+                EGLDisplay::new(device)
+                    .and_then(|display| EGLContext::new(&display))
+                    .ok()
+                    .and_then(|context| GlesRenderer::new(context).ok())
+            };
+            if renderer.is_some() {
+                return renderer;
+            }
+        }
+        eprintln!("no usable EGL device, skipping pixel test");
+        None
+    }
+
+    /// Composites one red 100x80 window at (60, 40) over a blue background.
+    fn composite(renderer: &mut GlesRenderer, floating: bool, radius: f32) -> Vec<u8> {
+        let size = Size::<i32, Physical>::from(SIZE);
+        let scale = Scale::from(1.0);
+        let rect = Rectangle::new((60, 40).into(), (100, 80).into());
+        let window = SolidColorRenderElement::new(
+            Id::new(),
+            rect,
+            CommitCounter::default(),
+            RED,
+            Kind::Unspecified,
+        );
+        let scene = Scene {
+            background: Vec::new(),
+            windows: vec![WindowGroup {
+                rect,
+                elements: vec![SoraRenderElement::Solid(window)],
+                floating,
+                border_color: RED,
+            }],
+            overlay: Vec::new(),
+            clear_color: BLUE,
+            border_width: 0.0,
+            border_radius: radius,
+        };
+        let programs = compile_programs(renderer).expect("shaders compile");
+        let background = render_background_base(renderer, &scene, size, scale).unwrap();
+        let prepared = PreparedScene {
+            scene,
+            background: Some(background),
+            blurred: None,
+            programs: Some(programs),
+            size,
+        };
+        let buffer_size = Size::<i32, BufferCoords>::from(SIZE);
+        let mut target =
+            Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, buffer_size)
+                .unwrap();
+        let mut framebuffer = renderer.bind(&mut target).unwrap();
+        let mut frame = renderer
+            .render(&mut framebuffer, size, Transform::Normal)
+            .unwrap();
+        draw_prepared(&mut frame, &prepared, scale).unwrap();
+        frame.finish().unwrap().wait().unwrap();
+        let mapping = renderer
+            .copy_framebuffer(
+                &framebuffer,
+                Rectangle::from_size(buffer_size),
+                Fourcc::Abgr8888,
+            )
+            .unwrap();
+        renderer.map_texture(&mapping).unwrap().to_vec()
+    }
+
+    fn pixel(pixels: &[u8], x: i32, y: i32) -> [u8; 3] {
+        let at = ((y * SIZE.0 + x) * 4) as usize;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    }
+
+    #[test]
+    fn rounded_corners_follow_an_offset_window() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let pixels = composite(&mut renderer, false, 20.0);
+        for (x, y) in [(61, 41), (158, 41), (61, 118), (158, 118)] {
+            assert_eq!(pixel(&pixels, x, y), [0, 0, 255], "corner {x},{y}");
+        }
+        for (x, y) in [(110, 80), (110, 42), (110, 117), (62, 80), (157, 80)] {
+            assert_eq!(pixel(&pixels, x, y), [255, 0, 0], "inside {x},{y}");
+        }
+    }
+
+    #[test]
+    fn floating_window_casts_a_shadow() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let pixels = composite(&mut renderer, true, 0.0);
+        for (x, y) in [(58, 80), (161, 80), (110, 38), (110, 121)] {
+            assert!(pixel(&pixels, x, y)[2] < 235, "no shadow at {x},{y}");
+        }
+        assert_eq!(pixel(&pixels, 20, 80), [0, 0, 255]);
+    }
+
+    #[test]
+    fn blur_does_not_wrap_around_screen_edges() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let size = Size::<i32, Physical>::from(SIZE);
+        let left = SolidColorRenderElement::new(
+            Id::new(),
+            Rectangle::from_size((SIZE.0 / 2, SIZE.1).into()),
+            CommitCounter::default(),
+            RED,
+            Kind::Unspecified,
+        );
+        let scene = Scene {
+            background: vec![SoraRenderElement::Solid(left)],
+            windows: Vec::new(),
+            overlay: Vec::new(),
+            clear_color: BLUE,
+            border_width: 0.0,
+            border_radius: 0.0,
+        };
+        let appearance = AppearanceConfig {
+            blur_radius: 24,
+            blur_passes: 3,
+            ..AppearanceConfig::default()
+        };
+        let programs = compile_programs(&mut renderer).unwrap();
+        let base = render_background_base(&mut renderer, &scene, size, Scale::from(1.0)).unwrap();
+        let mut blurred =
+            blur_background(&mut renderer, &base, size, &appearance, &programs).unwrap();
+        let framebuffer = renderer.bind(&mut blurred).unwrap();
+        let mapping = renderer
+            .copy_framebuffer(
+                &framebuffer,
+                Rectangle::from_size(SIZE.into()),
+                Fourcc::Abgr8888,
+            )
+            .unwrap();
+        let pixels = renderer.map_texture(&mapping).unwrap().to_vec();
+        let [r, _, b] = pixel(&pixels, 0, 100);
+        assert!(
+            r > 250 && b < 5,
+            "right edge bled into the left: r={r} b={b}"
+        );
+        let [r, _, b] = pixel(&pixels, 150, 100);
+        assert!(r > 60 && b > 60, "the middle must be blurred: r={r} b={b}");
+    }
+
+    #[test]
+    fn locked_scene_hides_windows() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let mut server = crate::test_support::TestServer::new();
+        server.toplevel_buffered("secret", "app", 200, 200);
+        let size = Size::from((1000, 800));
+        let mut windows = |state: &mut Sora| {
+            state.full_damage = true;
+            build_scene(state, &mut renderer, size, Scale::from(1.0), false, false)
+                .unwrap()
+                .windows
+                .len()
+        };
+        assert_eq!(windows(&mut server.state), 1);
+        server.state.locked = true;
+        assert_eq!(windows(&mut server.state), 0);
+    }
+
+    #[test]
+    fn workspace_slide_covers_one_output_width_on_hidpi() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let mut server = crate::test_support::TestServer::new();
+        server.toplevel_buffered("a", "app", 200, 200);
+        let state = &mut server.state;
+        // The incoming workspace starts exactly one output width away.
+        state.ws_anim = Some(crate::state::WsAnim {
+            prev: 1,
+            dir: 1.0,
+            spring: crate::anim::Spring::new(0.0),
+        });
+        let size = Size::from((3000, 1600));
+        let scene =
+            build_scene(state, &mut renderer, size, Scale::from(2.0), false, false).unwrap();
+        assert_eq!(scene.windows[0].rect.loc.x, 3000);
+    }
 }
