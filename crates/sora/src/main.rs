@@ -351,11 +351,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let serial = state.next_serial();
                 let time = event.time() as u32;
                 let mut swallow = false;
+                // Layer surfaces sit above windows: a press there must not
+                // focus or drag a window underneath.
+                let on_layer = if event.state() == ButtonState::Pressed {
+                    state.layer_surface_at(state.pointer_pos).is_some()
+                } else {
+                    false
+                };
                 if event.state() == ButtonState::Pressed {
                     // alt + press on a floating window: move (left) or
                     // resize (right) grab instead of a plain click.
                     if !state.locked
                         && state.held_mods & config::MOD_ALT != 0
+                        && !on_layer
                         && let Some(index) = state.window_at(state.pointer_pos)
                     {
                         let id = state.windows[index].id;
@@ -376,9 +384,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if !state.locked
                         && event.state() == ButtonState::Pressed
                         && event.button() == Some(MouseButton::Left)
-                        && let Some(index) = state.window_at(state.pointer_pos)
                     {
-                        state.focus_window(index, serial);
+                        if on_layer {
+                            // Give keyboard focus to interactive layer
+                            // surfaces (Exclusive/OnDemand); never focus the
+                            // window underneath.
+                            state.focus_layer_at(state.pointer_pos, serial);
+                        } else if let Some(index) = state.window_at(state.pointer_pos) {
+                            state.focus_window(index, serial);
+                        }
                     }
                     let button_event = ButtonEvent {
                         serial,

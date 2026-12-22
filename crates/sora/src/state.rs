@@ -43,8 +43,8 @@ use smithay::{
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
         shell::{
             wlr_layer::{
-                Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
-                WlrLayerShellHandler, WlrLayerShellState,
+                KeyboardInteractivity, Layer as WlrLayer, LayerSurface as WlrLayerSurface,
+                LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
             },
             xdg::{
                 PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -352,6 +352,43 @@ impl Sora {
             }
         }
         None
+    }
+
+    /// Handles a click landing on a layer surface: gives it keyboard focus
+    /// when it requests keyboard interactivity (Exclusive or OnDemand).
+    /// Returns true when a layer surface consumed the point, so the click
+    /// must not focus a window underneath.
+    pub fn focus_layer_at(&mut self, pos: Point<f64, Logical>, serial: Serial) -> bool {
+        let Some((surface, _)) = self.layer_surface_at(pos) else {
+            return false;
+        };
+        let layer = layer_map_for_output(&self.output)
+            .layer_for_surface(&surface, WindowSurfaceType::ALL)
+            .cloned();
+        if let Some(layer) = layer
+            && layer.can_receive_keyboard_focus()
+        {
+            let keyboard = self.keyboard.clone();
+            keyboard.set_focus(self, Some(layer.wl_surface().clone()), serial);
+        }
+        true
+    }
+
+    /// Restores keyboard focus to the active window (used after a layer
+    /// surface with keyboard interactivity goes away or session unlock).
+    pub fn restore_window_keyboard_focus(&mut self, serial: Serial) {
+        if self.locked {
+            let target = self.lock_surfaces.first().map(|s| s.wl_surface().clone());
+            let keyboard = self.keyboard.clone();
+            keyboard.set_focus(self, target, serial);
+            return;
+        }
+        let target = self
+            .focused_window()
+            .and_then(|id| self.windows.iter().find(|entry| entry.id == id))
+            .and_then(|entry| entry.window.wl_surface().map(Cow::into_owned));
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, target, serial);
     }
 
     /// Raises a window to the top and gives it keyboard focus plus activation.
@@ -1317,10 +1354,29 @@ impl CompositorHandler for Sora {
                     .get::<LayerSurfaceData>()
                     .map(|data| data.lock().unwrap().initial_configure_sent)
             });
+            let layer = map
+                .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                .cloned();
             if initial_sent == Some(false)
-                && let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                && let Some(layer) = &layer
             {
                 layer.layer_surface().send_configure();
+            }
+            // Exclusive-keyboard layers (lockscreens, modal panels) grab
+            // keyboard focus when mapped/committed.
+            drop(map);
+            if let Some(layer) = layer
+                && layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
+                && !self.locked
+            {
+                let keyboard = self.keyboard.clone();
+                let focused = keyboard
+                    .current_focus()
+                    .is_some_and(|f| f.id() == layer.wl_surface().id());
+                if !focused {
+                    let serial = self.next_serial();
+                    keyboard.set_focus(self, Some(layer.wl_surface().clone()), serial);
+                }
             }
             self.full_damage = true;
         }
@@ -1482,7 +1538,16 @@ impl WlrLayerShellHandler for Sora {
             .find(|layer| layer.layer_surface() == &surface)
             .cloned();
         if let Some(layer) = found {
+            let surface_id = layer.layer_surface().wl_surface().id();
+            let had_focus = self
+                .keyboard
+                .current_focus()
+                .is_some_and(|focused| focused.id() == surface_id);
             layer_map_for_output(&self.output).unmap_layer(&layer);
+            if had_focus {
+                let serial = self.next_serial();
+                self.restore_window_keyboard_focus(serial);
+            }
             self.layout_dirty = true;
             self.full_damage = true;
         }
