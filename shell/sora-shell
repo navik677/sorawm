@@ -2,6 +2,8 @@
 # sora-shell                 start the shell
 # sora-shell toggle PANEL    launcher, clipboard, emoji, calculator, commands,
 #                            dashboard, sidebar, top, session, settings; or theme: light/dark
+# sora-shell snip [WHAT]     choose a part of the screen: copy, edit, text, qr, record,
+#                            colour; or at once: window, screen
 # sora-shell close | quiet | clear | record
 here=$(dirname "$(readlink -f "$0")")
 for dir in "$here/../share/sora/quickshell/sora-shell" "$here"; do
@@ -12,7 +14,8 @@ dir=$(readlink -f "$dir")
 case ${1-} in
 "") exec quickshell --no-duplicate -p "$dir" ;;
 toggle) [ $# = 2 ] && exec quickshell ipc -p "$dir" call shell toggle "$2" ;;
+snip) [ $# -le 2 ] && exec quickshell ipc -p "$dir" call shell snip "${2-copy}" ;;
 close | quiet | clear | record) [ $# = 1 ] && exec quickshell ipc -p "$dir" call shell "$1" ;;
 esac
-sed -n '2,5s/^# //p' "$0" >&2
+sed -n '2,7s/^# //p' "$0" >&2
 exit 2

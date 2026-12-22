@@ -28,6 +28,11 @@ Drawer {
         { text: "theme", detail: "Light or dark", act: () => Config.toggleTheme() },
         { text: "layout", detail: "Next tiling layout", run: [Sora.cli, "layout", "next"] },
         { text: "quiet", detail: "Do not disturb on/off", act: () => Notifications.silent = !Notifications.silent },
+        { text: "screenshot", detail: "Choose a region or a window", act: () => Shots.begin("copy") },
+        { text: "draw", detail: "Screenshot to draw on", act: () => Shots.begin("edit") },
+        { text: "colour", detail: "Pick a colour from the screen", act: () => Shots.begin("colour") },
+        { text: "text", detail: "Copy text out of a picture on the screen", act: () => Shots.begin("text") },
+        { text: "record region", detail: "Record a part of the screen", act: () => Shots.begin("record") },
         { text: "record", detail: "Start or stop recording the screen", act: () => Recorder.toggle() },
         { text: "lock", detail: "Lock the session", run: [Sora.cli, "lock"] },
         { text: "session", detail: "Log out, reboot, power off", panel: "session" }

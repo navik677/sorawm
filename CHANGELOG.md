@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Screenshots** in the shell: `sora-shell snip` freezes the screen; drag a region, click a window or press Enter
+  for everything. Copies and saves, draws on it first, reads text (`tesseract`) or a QR code (`zbarimg`),
+  records a video of the part, or copies a colour through a loupe.
+- Recordings can have the sound of the system or the microphone; the bar shows how long one runs.
+- **IPC**: `windows` lists all windows as JSON, `focuswindow ID` goes to one.
 - **More switches in the right panel**: night light, power profile, stay awake, game mode, microphone, airplane
   mode; under the sliders the volume of every program and the choice of output and input.
 - **Game mode**: `sora-cli gamemode on` switches off animations, blur, transparency and sleep until it is

@@ -32,6 +32,8 @@ size). One commit per feature; no push, no merge.
   no `unsafe`, and costs one full-screen copy only while it is on.
 - polkit: tested with a stand-in for the agent, never with the real one, which would have taken
   over questions of the running session.
+- Screenshots: the shell shows a picture made by `grim` and cuts it itself, so region, window, drawing
+  and colour need no further program. Text recognition is untested here: `tesseract` is not installed.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend
@@ -44,6 +46,7 @@ size). One commit per feature; no push, no merge.
 | Package | For |
 |---|---|
 | `tesseract` + `tesseract-langpack-*` | text recognition in screenshots |
+| `zbar` | QR codes in screenshots |
 
 ## Audit fixes (2026-12-20 findings, resolved 2026-12-22)
 

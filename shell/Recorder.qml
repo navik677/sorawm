@@ -1,4 +1,4 @@
-// Screen recording with wf-recorder.
+// Screen recording with wf-recorder: everything or a part, with or without sound.
 pragma Singleton
 import Quickshell
 import Quickshell.Io
@@ -7,20 +7,34 @@ import QtQuick
 Singleton {
     id: recorder
     readonly property bool running: process.running
-    property bool available: false
+    readonly property bool available: Tools.has("wf-recorder")
     property string file: ""
+    /// Seconds since it began.
+    property int seconds: 0
+    /// "none", "system" (what one hears) or "microphone".
+    readonly property string sound: Theme.settings["shell.record_sound"] ?? "none"
 
-    function toggle() {
-        // SIGINT lets it finish the file.
-        if (process.running) { process.signal(2); return; }
+    function toggle() { if (running) stop(); else start(""); }
+    // SIGINT lets it finish the file.
+    function stop() { process.signal(2); }
+    /// `region`: "x,y WxH", or "" for the whole screen.
+    function start(region) {
+        if (running || !available) return;
         const directory = Quickshell.env("HOME") + "/Videos/Recordings";
         file = directory + "/recording_" + Qt.formatDateTime(new Date(), "yyyyMMdd_HH-mm-ss") + ".mp4";
-        process.command = ["sh", "-c", 'mkdir -p "$1" && exec wf-recorder -f "$2"', "sh", directory, file];
+        const options = region ? ["-g", region] : [];
+        if (sound === "system" && System.sink) options.push("-a" + System.sink.name + ".monitor");
+        else if (sound === "microphone" && System.source) options.push("-a" + System.source.name);
+        seconds = 0;
+        process.command = ["sh", "-c", 'mkdir -p "$1" && shift && exec wf-recorder "$@"', "sh", directory, "-f", file].concat(options);
         process.running = true;
     }
+    Timer { interval: 1000; repeat: true; running: recorder.running; onTriggered: recorder.seconds++ }
     Process {
         id: process
-        onExited: code => Quickshell.execDetached(["notify-send", "-a", "sora", code === 0 ? "Recording saved" : "Recording failed", recorder.file])
+        onExited: code => Quickshell.execDetached(["sh", "-c", `
+if [ "$1" != 0 ] || [ ! -s "$2" ]; then exec notify-send -a sora "Recording failed" "$2"; fi
+case $(notify-send -a sora -A default=Play -A folder=Folder "Recording saved" "$(basename "$2")") in
+default) xdg-open "$2" ;; folder) xdg-open "$(dirname "$2")" ;; esac`, "sh", String(code), recorder.file])
     }
-    Process { command: ["sh", "-c", "command -v wf-recorder"]; running: true; onExited: code => recorder.available = code === 0 }
 }

@@ -572,7 +572,15 @@ publish the limits of subscriptions. Needs `python3` and `curl`.
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
 `calculator`, `commands`, `top`, `dashboard` (left), `sidebar` (right) or `session`; also
-`sora-shell quiet`, `clear`, `record`, `close`.
+`sora-shell quiet`, `clear`, `record`, `close` and `snip`.
+
+`sora-shell snip` freezes the screen to choose a part of it: drag a region, click a window
+(arrow keys go through them), or press Enter for everything. The row at the bottom, or Tab, says what
+happens with it: `copy` (copies and saves in `~/Pictures/Screenshots`), `edit` (draw first: pen,
+arrow, box, marker, text, cover; keys 1 to 6, Ctrl+Z), `text` (needs `tesseract`), `qr` (needs
+`zbarimg`), `record`, `colour`. Each can be given directly, as in `sora-shell snip colour`; `snip window`
+and `snip screen` ask nothing. `[shell] screenshots` is another folder, `record_sound` is `none`,
+`system` or `microphone`.
 In the launcher `=` calculates, `;` searches the clipboard, `:` emoji, `>` commands.
 
 ### With a shell (Quickshell demo bar)
@@ -906,6 +914,8 @@ verbatim:
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Theme mode and what it is now |
 | `sora-cli reload` | `ok` / `error: …` | Read the configuration now and report mistakes |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |
+| `sora-cli windows` | JSON list | All windows, lowest first: id, title, app, workspace, place, state |
+| `sora-cli focuswindow ID` | `ok` | Go to a window from `windows` |
 | `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | Hold back everything in `[idle]` |
 | `sora-cli nightlight [on\|off\|auto\|toggle]` | `nightlight mode=… on=… temperature=…` | Warm colours |
 | `sora-cli gamemode [on\|off\|toggle]` | `gamemode on\|off` | No effects, no sleep |

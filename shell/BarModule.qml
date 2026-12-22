@@ -144,7 +144,7 @@ Loader {
     }
     Component { id: awake; BarItem { shown: Sora.awake; word: "AWAKE"; icon: "\uf0f4"; on: true; onClicked: Sora.call("awake", "off") } }
     Component { id: night; BarItem { shown: Sora.nightMode !== "off"; word: Look.vertical ? "WRM" : "WARM"; icon: "\uf0eb"; on: Sora.night; onClicked: Sora.call("nightlight", "toggle") } }
-    Component { id: recorder; BarItem { shown: Recorder.running; word: "REC"; icon: "\uf111"; on: true; tint: Theme.alert; onClicked: Recorder.toggle() } }
+    Component { id: recorder; BarItem { shown: Recorder.running; word: "REC"; value: Look.vertical ? "" : Math.floor(Recorder.seconds / 60) + ":" + String(Recorder.seconds % 60).padStart(2, "0"); icon: "\uf111"; on: true; tint: Theme.alert; onClicked: Recorder.toggle() } }
     Component {
         id: keyboard
         BarItem {

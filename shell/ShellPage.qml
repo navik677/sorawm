@@ -11,6 +11,15 @@ ColumnLayout {
         Setting { name: "City"; detail: "For the weather"; keys: ["shell.city"]; Field { value: Config.value("shell.city", ""); hint: "None: no weather"; onAccepted: text => Config.set("shell.city", text) } }
     }
     Card {
+        title: "SCREENSHOTS"
+        Setting { name: "Folder"; keys: ["shell.screenshots"]; Field { value: Config.value("shell.screenshots", ""); hint: "~/Pictures/Screenshots"; onAccepted: text => Config.set("shell.screenshots", text) } }
+        Setting {
+            name: "Sound of recordings"
+            keys: ["shell.record_sound"]
+            Choice { options: [{ text: "NONE", value: "none" }, { text: "SYSTEM", value: "system" }, { text: "MIC", value: "microphone" }]; value: Config.value("shell.record_sound", "none"); onChosen: value => Config.set("shell.record_sound", value) }
+        }
+    }
+    Card {
         title: "AI"
         Setting { name: "Local model"; detail: "Address that answers while it runs"; keys: ["shell.ai_url"]; Field { value: Config.value("shell.ai_url", ""); hint: "http://127.0.0.1:8080/health"; pattern: /^(https?:\/\/\S+)?$/; onAccepted: text => Config.set("shell.ai_url", text) } }
         Setting { name: "Its name"; keys: ["shell.ai_name"]; Field { value: Config.value("shell.ai_name", ""); hint: "As the server says"; onAccepted: text => Config.set("shell.ai_name", text) } }

@@ -16,6 +16,7 @@ ShellRoot {
     Popups {}
     Osd {}
     Polkit {}
+    Snip {}
     LazyLoader { active: Panels.settings; Settings {} }
 
     IpcHandler {
@@ -37,6 +38,7 @@ ShellRoot {
             return Notifications.silent ? "on" : "off";
         }
         function clear(): string { Notifications.clear(); return "ok"; }
+        function snip(what: string): string { return Shots.begin(what) ? "ok" : "error: " + (Shots.problem || "no such action"); }
         function record(): string { Recorder.toggle(); return "ok"; }
     }
 }

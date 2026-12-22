@@ -29,7 +29,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Dashboard: load, traffic, processes | yes | yes | yes | done | | |
 | Dashboard: GPU | no | yes | yes | missing | S | 3 |
 | Control center: Wi-Fi, Bluetooth, sliders, quiet, record, theme | yes | yes | yes | done | | |
-| Control center: night light, keep awake, power profile, microphone, screenshot, colour picker, airplane, game mode | yes | yes | yes | partial: screenshot and colour picker missing | M | 1 |
+| Control center: night light, keep awake, power profile, microphone, screenshot, colour picker, airplane, game mode | yes | yes | yes | done | | |
 | Notifications: popups, actions, list, quiet, critical | yes | yes | yes | done | | |
 | Notifications: grouped by program, time, history over a restart | yes | yes | yes | missing | M | 1 |
 | Notifications: inline reply | no | no | yes | missing | S | 3 |
@@ -62,13 +62,13 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 
 | Feature | ii | cae | noc | sora | Size | Prio |
 |---|---|---|---|---|---|---|
-| Screenshot of a region, window or the screen, on a frozen picture | yes | yes | yes | missing (`grim` by hand) | M | 1 |
-| Annotation | swappy | yes | yes | missing | M | 2 |
-| OCR | yes | no | no | missing; needs `tesseract` | S | 2 |
-| Picture search, QR codes | yes | no | no | missing; search uploads the picture, so QR only | S | 3 |
-| Colour picker | yes | yes | yes | missing | S | 1 |
+| Screenshot of a region, window or the screen, on a frozen picture | yes | yes | yes | done: `Snip.qml` | | |
+| Annotation | swappy | yes | yes | done: `Drawings.qml` | | |
+| OCR | yes | no | no | done; needs `tesseract` | | |
+| Picture search, QR codes | yes | no | no | done: QR codes with `zbarimg`; no picture search, it uploads the picture | | |
+| Colour picker | yes | yes | yes | done: `Loupe.qml` | | |
 | Recording: whole screen | yes | yes | plugin | done | | |
-| Recording: region, sound | yes | yes | plugin | missing | S | 2 |
+| Recording: region, sound | yes | yes | plugin | done | | |
 | Night light, by hand and by time | yes | no | yes | done | | |
 | Zoom | yes | no | no | missing | M | 3 |
 | Brightness of external displays (ddcutil) | yes | yes | yes | missing | S | 3 |

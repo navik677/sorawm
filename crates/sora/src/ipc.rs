@@ -15,7 +15,9 @@ use std::{
 
 use calloop::{LoopHandle, PostAction, generic::Generic};
 
-use crate::{App, layout::LayoutMode, night::Mode, state::Sora};
+use crate::{
+    App, layout::LayoutMode, night::Mode, state::Sora, zwlr_toplevel::ZwlrToplevelHandler as _,
+};
 
 /// Maximum bytes accepted for a single request line.
 const MAX_REQUEST_BYTES: usize = 1024;
@@ -128,6 +130,45 @@ fn active_window_text(state: &Sora) -> String {
         }
         None => format!("{id}"),
     }
+}
+
+/// `text` as a JSON string.
+fn json(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// All windows as one line of JSON, from the lowest to the topmost.
+fn windows_line(state: &Sora) -> String {
+    let windows = (state.windows.iter())
+        .filter(|entry| !entry.utility && !entry.override_redirect)
+        .map(|entry| {
+            let rect = entry.rect;
+            format!(
+                "{{\"id\":{},\"title\":{},\"app\":{},\"workspace\":{},\"visible\":{},\"focused\":{},\"floating\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{}}}",
+                entry.id,
+                json(&entry.title),
+                json(&entry.app_id),
+                entry.workspace,
+                entry.workspace == state.active_workspace && !entry.minimized,
+                state.focused == Some(entry.id),
+                entry.floating,
+                rect.loc.x,
+                rect.loc.y,
+                rect.size.w,
+                rect.size.h
+            )
+        })
+        .collect::<Vec<_>>();
+    format!("[{}]", windows.join(","))
 }
 
 fn active_window_line(state: &Sora) -> String {
@@ -411,6 +452,14 @@ fn process(state: &mut Sora, request: &str) -> String {
             }
             _ => "error: focus needs next|prev".to_string(),
         },
+        "windows" => windows_line(state),
+        "focuswindow" => match parts.next().and_then(|id| id.parse().ok()) {
+            Some(id) if state.windows.iter().any(|entry| entry.id == id) => {
+                state.zwlr_activate_window(id);
+                "ok".to_string()
+            }
+            _ => "error: focuswindow needs the id of a window".to_string(),
+        },
         "togglefloating" => {
             let area = state.tiling_zone();
             state.toggle_floating(area);
@@ -480,6 +529,24 @@ fn process(state: &mut Sora, request: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_are_listed_as_json_and_can_be_focused() {
+        let mut server = TestServer::new();
+        server.toplevel("say \"hi\"\n\\", "app");
+        server.toplevel("b", "app");
+        let state = &mut server.state;
+        let line = process(state, "windows");
+        assert!(
+            line.contains(r#""title":"say \"hi\" \\","app":"app""#),
+            "{line}"
+        );
+        assert!(!line.contains('\n'));
+        let first = state.windows[0].id;
+        assert_eq!(process(state, &format!("focuswindow {first}")), "ok");
+        assert_eq!(state.focused, Some(first));
+        assert!(process(state, "focuswindow 999").starts_with("error"));
+    }
 
     #[test]
     fn awake_and_screen_answer_with_what_is_now() {

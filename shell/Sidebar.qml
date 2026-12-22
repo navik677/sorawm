@@ -124,7 +124,9 @@ Drawer {
             Small { text: "GAME"; on: Sora.game; onClicked: Sora.call("gamemode", "toggle") }
             Small { visible: !!System.input; text: System.input?.muted ? "MIC OFF" : "MIC"; on: !(System.input?.muted ?? true); onClicked: System.input.muted = !System.input.muted }
             Small { visible: !!System.wifi || !!sidebar.adapter; text: "AIRPLANE"; on: System.airplane; onClicked: System.setAirplane(!System.airplane) }
-            Small { visible: Recorder.available; text: Recorder.running ? "STOP" : "RECORD"; on: Recorder.running; tint: on ? Theme.alert : Theme.accent; onClicked: Recorder.toggle() }
+            Small { text: "SNIP"; onClicked: Shots.begin("copy") }
+            Small { text: "COLOUR"; onClicked: Shots.begin("colour") }
+            Small { visible: Recorder.available; text: Recorder.running ? "STOP" : "RECORD"; on: Recorder.running; tint: on ? Theme.alert : Theme.accent; onClicked: Recorder.running ? Recorder.stop() : Shots.begin("record") }
         }
 
         RowLayout {
