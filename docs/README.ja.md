@@ -330,9 +330,13 @@ fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入
 | `sora-cli activewindow` | `title WxH` | フォーカス中ウィンドウ情報（なければ `none`） |
 | `sora-cli exit` | `ok` | sora を終了 |
 | `sora-cli version` | `sora X.Y.Z` | バージョン |
+| `subscribe` | イベントストリーム | 状態変化の長時間ストリーム |
 
 どんなプログラムもソケットに直接話しかけられます（通常の unix ソケット、
-接続ごとに1リクエスト）。
+接続ごとに1リクエスト）。`subscribe` を送ると接続はイベントストリームに
+切り替わり、現在の `workspace active=N count=M` と
+`activewindow <info>` の行を即座に受け取った後、どちらかの値が変わるたびに
+1 行ずつ受信します（ポーリング不要）。
 
 ## 開発とテスト
 

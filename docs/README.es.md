@@ -348,9 +348,13 @@ reenvía sus argumentos tal cual:
 | `sora-cli activewindow` | `title WxH` | Información de la ventana enfocada (`none` si no hay) |
 | `sora-cli exit` | `ok` | Sale de sora |
 | `sora-cli version` | `sora X.Y.Z` | Versión |
+| `subscribe` | flujo de eventos | Flujo duradero de cambios de estado |
 
 Cualquier programa puede hablar con el socket directamente (es un socket
-unix normal, una petición por conexión).
+unix normal, una petición por conexión). Enviar `subscribe` convierte la
+conexión en un flujo de eventos: recibe de inmediato las líneas actuales
+`workspace active=N count=M` y `activewindow <info>`, y después una línea
+cada vez que cambie alguno de los valores (sin sondeo).
 
 ## Desarrollo y pruebas
 

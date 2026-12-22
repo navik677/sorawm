@@ -24,6 +24,44 @@ struct PendingConnection {
     deadline: Instant,
 }
 
+/// A long-lived `subscribe` connection receiving state-change events.
+struct Subscriber {
+    stream: UnixStream,
+    last_workspace: String,
+    last_active: String,
+}
+
+fn workspace_line(state: &Sora) -> String {
+    format!(
+        "workspace active={} count={}",
+        state.active_workspace,
+        state.layouts.len()
+    )
+}
+
+fn active_window_text(state: &Sora) -> String {
+    let Some(id) = state.focused_window() else {
+        return "none".to_string();
+    };
+    match state.windows.iter().find(|entry| entry.id == id) {
+        Some(entry) if !entry.title.is_empty() => {
+            format!(
+                "{} {}x{}",
+                entry.title, entry.rect.size.w, entry.rect.size.h
+            )
+        }
+        Some(entry) => format!(
+            "{} {}x{}",
+            entry.app_id, entry.rect.size.w, entry.rect.size.h
+        ),
+        None => format!("{id}"),
+    }
+}
+
+fn active_window_line(state: &Sora) -> String {
+    format!("activewindow {}", active_window_text(state))
+}
+
 /// Path of the control socket for this user.
 pub fn socket_path() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
@@ -36,6 +74,7 @@ pub fn socket_path() -> PathBuf {
 pub struct IpcServer {
     listener: UnixListener,
     pending: Vec<PendingConnection>,
+    subscribers: Vec<Subscriber>,
 }
 
 impl IpcServer {
@@ -53,6 +92,7 @@ impl IpcServer {
         Some(Self {
             listener,
             pending: Vec::new(),
+            subscribers: Vec::new(),
         })
     }
 
@@ -116,11 +156,52 @@ impl IpcServer {
             if request.is_empty() {
                 continue;
             }
+            if request == "subscribe" {
+                tracing::debug!("ipc subscribe");
+                let ws = workspace_line(state);
+                let aw = active_window_line(state);
+                let mut stream = connection.stream;
+                let init = format!("{ws}\n{aw}\n");
+                if stream.write_all(init.as_bytes()).is_ok() {
+                    self.subscribers.push(Subscriber {
+                        stream,
+                        last_workspace: ws,
+                        last_active: aw,
+                    });
+                }
+                continue;
+            }
             tracing::debug!(request, "ipc request");
             let response = process(state, request);
             let _ = connection.stream.write_all(response.as_bytes());
             let _ = connection.stream.write_all(b"\n");
             let _ = connection.stream.shutdown(std::net::Shutdown::Write);
+        }
+
+        if self.subscribers.is_empty() {
+            return;
+        }
+        let ws = workspace_line(state);
+        let aw = active_window_line(state);
+        let mut dead: Vec<usize> = Vec::new();
+        for (index, subscriber) in self.subscribers.iter_mut().enumerate() {
+            let mut out = String::new();
+            if subscriber.last_workspace != ws {
+                out.push_str(&ws);
+                out.push('\n');
+                subscriber.last_workspace = ws.clone();
+            }
+            if subscriber.last_active != aw {
+                out.push_str(&aw);
+                out.push('\n');
+                subscriber.last_active = aw.clone();
+            }
+            if !out.is_empty() && subscriber.stream.write_all(out.as_bytes()).is_err() {
+                dead.push(index);
+            }
+        }
+        for index in dead.into_iter().rev() {
+            self.subscribers.remove(index);
         }
     }
 }
@@ -170,24 +251,7 @@ fn process(state: &mut Sora, request: &str) -> String {
             state.should_exit = true;
             "ok".to_string()
         }
-        "activewindow" => {
-            let Some(id) = state.focused_window() else {
-                return "none".to_string();
-            };
-            match state.windows.iter().find(|entry| entry.id == id) {
-                Some(entry) if !entry.title.is_empty() => {
-                    format!(
-                        "{} {}x{}",
-                        entry.title, entry.rect.size.w, entry.rect.size.h
-                    )
-                }
-                Some(entry) => format!(
-                    "{} {}x{}",
-                    entry.app_id, entry.rect.size.w, entry.rect.size.h
-                ),
-                None => format!("{id}"),
-            }
-        }
+        "activewindow" => active_window_text(state),
         "workspaces" => format!(
             "active={} count={}",
             state.active_workspace,

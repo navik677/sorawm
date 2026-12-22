@@ -318,9 +318,13 @@ verbatim:
 | `sora-cli activewindow` | `title WxH` | Focused window info (`none` if none) |
 | `sora-cli exit` | `ok` | Quit sora |
 | `sora-cli version` | `sora X.Y.Z` | Version |
+| `subscribe` | event stream | Long-lived stream of state changes |
 
 Any program can talk to the socket directly (it is a plain unix socket,
-one request per connection).
+one request per connection). Sending `subscribe` switches the connection
+to an event stream: it immediately receives the current `workspace
+active=N count=M` and `activewindow <info>` lines, then a line whenever
+either value changes (no polling needed).
 
 ## Development & testing
 
