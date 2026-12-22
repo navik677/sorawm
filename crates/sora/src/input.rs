@@ -121,6 +121,7 @@ pub fn pointer_motion(
     logical: Point<f64, smithay::utils::Logical>,
     time: u32,
 ) {
+    state.mark_activity();
     tracing::debug!(?logical, "pointer motion");
     state.pointer_pos = logical;
     state.full_damage = true;
@@ -166,6 +167,7 @@ pub fn pointer_button(
     button_state: ButtonState,
     time: u32,
 ) {
+    state.mark_activity();
     let serial = state.next_serial();
     let mut swallow = false;
     let grab_active = !state.locked && state.popup_grab.as_ref().is_some_and(|g| !g.has_ended());
@@ -233,6 +235,7 @@ pub struct AxisInput {
 
 /// Pointer scroll input; natural-scroll is applied per device kind.
 pub fn pointer_axis(state: &mut Sora, pointer: &PointerHandle<Sora>, input: AxisInput) {
+    state.mark_activity();
     let AxisInput {
         source,
         amount_x,
@@ -285,6 +288,7 @@ pub fn keyboard_input(
     key_state: KeyState,
     time: u32,
 ) {
+    state.mark_activity();
     let code: u32 = keycode.raw().saturating_sub(8);
     let pressed = key_state == KeyState::Pressed;
     let keyboard = state.keyboard.clone();

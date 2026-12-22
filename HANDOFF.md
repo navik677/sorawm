@@ -525,6 +525,35 @@ file map. The roadmap (milestones M0–M6) lives in
   and `floating_drag_is_clamped_to_workarea` (test harness now can destroy
   layer surfaces).
 
+- Daily-driver protocol pack (2026-12-22):
+  - `wlr-screencopy-v1` (version 2, shm) in `screencopy.rs`: queued capture
+    frames are serviced on the next render by drawing the scene into a GLES
+    `GlesRenderbuffer` offscreen (works for both winit `GlesRenderer` and
+    DRM `MultiRenderer`), reading back via `ExportMem` with row flip, and
+    copying into the client's shm buffer (ARGB8888/XRGB8888), supporting
+    full-output and region capture, `copy_with_damage` damage event, flags
+    and timestamps. Verified with `grim` inside nested sora: full capture
+    and `-g` region capture match the outer compositor screenshot.
+  - Clipboard/selection: `zwp_primary_selection_device_manager_v1`,
+    `zwlr_data_control_manager_v1` + `ext_data_control_manager_v1`
+    (clipboard managers). Selection focus is now actually synchronized with
+    keyboard focus (`set_data_device_focus` / `set_primary_focus` in
+    `SeatHandler::focus_changed` and `clear_focus`), fixing cross-client
+    copy/paste.
+  - `xdg_activation_v1`: external tokens activate/raise the requested
+    window (switches workspace, unminimizes, focuses); token timestamps
+    validated and tokens consumed.
+  - `wp_fractional_scale_v1` + `wp_viewporter`: preferred scale is sent on
+    `get_fractional_scale` and refreshed on every commit from the output
+    scale.
+  - `ext_idle_notify_v1` (v2, independent implementation in
+    `idle_notify.rs` because smithay's helper requires a `LoopHandle<Sora>`):
+    `idled`/`resumed` driven by real input activity from `Sora::mark_activity`
+    (`pointer_motion`, `pointer_button`, `pointer_axis`, `keyboard_input`),
+    honoring idle inhibitors for normal notifications and ignoring them for
+    input notifications; ticked from `App::tick`.
+  - `wp_cursor_shape_v1` for named cursor requests from clients.
+
 ## Next
 
 - Test native DRM session from a real TTY; remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor

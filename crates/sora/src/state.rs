@@ -12,9 +12,11 @@ use smithay::{
             utils::on_commit_buffer_handler,
         },
     },
-    delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_foreign_toplevel_list,
-    delegate_idle_inhibit, delegate_layer_shell, delegate_output, delegate_seat,
-    delegate_session_lock, delegate_shm, delegate_xdg_shell,
+    delegate_compositor, delegate_cursor_shape, delegate_data_control, delegate_data_device,
+    delegate_dmabuf, delegate_ext_data_control, delegate_foreign_toplevel_list,
+    delegate_fractional_scale, delegate_idle_inhibit, delegate_layer_shell, delegate_output,
+    delegate_primary_selection, delegate_seat, delegate_session_lock, delegate_shm,
+    delegate_viewporter, delegate_xdg_activation, delegate_xdg_shell,
     desktop::{
         LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind, PopupManager,
         PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
@@ -45,13 +47,20 @@ use smithay::{
         foreign_toplevel_list::{
             ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState,
         },
+        fractional_scale::{self, FractionalScaleHandler, FractionalScaleManagerState},
         idle_inhibit::IdleInhibitHandler,
         seat::WaylandFocus,
         selection::{
             SelectionHandler,
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+                set_data_device_focus,
             },
+            ext_data_control,
+            primary_selection::{
+                PrimarySelectionHandler, PrimarySelectionState, set_primary_focus,
+            },
+            wlr_data_control,
         },
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
         shell::{
@@ -65,6 +74,10 @@ use smithay::{
             },
         },
         shm::{ShmHandler, ShmState},
+        viewporter::ViewporterState,
+        xdg_activation::{
+            XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
+        },
     },
 };
 
@@ -179,6 +192,28 @@ pub struct Sora {
     pub cursor_cache: HashMap<String, (MemoryRenderBuffer, i32, i32)>,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
+    /// Display handle used for selection focus updates.
+    pub display_handle: smithay::reexports::wayland_server::DisplayHandle,
+    /// Primary selection (middle-click paste).
+    pub primary_selection_state: PrimarySelectionState,
+    /// wlr-data-control / ext-data-control clipboard managers.
+    pub wlr_data_control_state: wlr_data_control::DataControlState,
+    pub ext_data_control_state: ext_data_control::DataControlState,
+    /// xdg-activation-v1 focus-stealing tokens.
+    pub xdg_activation_state: XdgActivationState,
+    /// wp-fractional-scale-v1 + wp-viewporter (kept alive to keep globals
+    /// registered; the protocol handlers dispatch through them).
+    #[allow(dead_code)]
+    pub fractional_scale_state: FractionalScaleManagerState,
+    #[allow(dead_code)]
+    pub viewporter_state: ViewporterState,
+    /// wlr-screencopy-v1 pending capture queue.
+    pub screencopy: crate::screencopy::ScreencopyState,
+    /// ext-idle-notify-v1 notifications.
+    pub idle_notify: crate::idle_notify::IdleNotifyState,
+    /// wp-cursor-shape-v1 global (kept alive for dispatch).
+    #[allow(dead_code)]
+    pub cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
     /// Kept for dispatch commands and grabs (M2+).
     #[allow(dead_code)]
     pub seat: Seat<Self>,
@@ -249,6 +284,25 @@ impl Sora {
                 })
                 .unwrap_or_default()
         })
+    }
+
+    /// Records user input for idle-notify clients (resumes idle state).
+    pub fn mark_activity(&mut self) {
+        self.idle_notify.activity();
+    }
+
+    /// Advances idle notification timers; called from the compositor tick.
+    pub fn tick_idle_notify(&mut self) {
+        let inhibited = !self.idle_inhibitors.is_empty();
+        self.idle_notify.tick(inhibited);
+    }
+
+    /// Updates clipboard/primary-selection focus to the current keyboard
+    /// focus client (also called when focus is cleared).
+    fn sync_selection_focus(&self) {
+        let client = self.keyboard.current_focus().and_then(|s| s.client());
+        set_data_device_focus(&self.display_handle, &self.seat, client.clone());
+        set_primary_focus(&self.display_handle, &self.seat, client);
     }
 
     /// Drops windows whose toplevel died. Returns true if the map changed.
@@ -583,6 +637,7 @@ impl Sora {
         self.focused = None;
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, None, serial);
+        self.sync_selection_focus();
         for entry in &mut self.windows {
             if entry.window.set_activated(false)
                 && let Some(toplevel) = entry.window.toplevel()
@@ -1688,6 +1743,99 @@ impl SelectionHandler for Sora {
     type SelectionUserData = ();
 }
 
+impl smithay::wayland::tablet_manager::TabletSeatHandler for Sora {}
+
+impl PrimarySelectionHandler for Sora {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection_state
+    }
+}
+
+impl wlr_data_control::DataControlHandler for Sora {
+    fn data_control_state(&self) -> &wlr_data_control::DataControlState {
+        &self.wlr_data_control_state
+    }
+}
+
+impl ext_data_control::DataControlHandler for Sora {
+    fn data_control_state(&self) -> &ext_data_control::DataControlState {
+        &self.ext_data_control_state
+    }
+}
+
+impl FractionalScaleHandler for Sora {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        let scale = self.output.current_scale().fractional_scale();
+        with_states(&surface, |states| {
+            fractional_scale::with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
+        });
+    }
+}
+
+impl XdgActivationHandler for Sora {
+    fn activation_state(&mut self) -> &mut XdgActivationState {
+        &mut self.xdg_activation_state
+    }
+
+    fn request_activation(
+        &mut self,
+        token: XdgActivationToken,
+        token_data: XdgActivationTokenData,
+        surface: WlSurface,
+    ) {
+        if token_data.timestamp.elapsed().as_secs() > 10 {
+            return;
+        }
+        let Some(id) = self
+            .windows
+            .iter()
+            .find(|entry| {
+                let mut hit = false;
+                entry
+                    .window
+                    .with_surfaces(|s, _| hit |= s.id() == surface.id());
+                hit
+            })
+            .map(|entry| entry.id)
+        else {
+            return;
+        };
+        let workspace = self
+            .windows
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.workspace)
+            .unwrap_or(self.active_workspace);
+        let serial = self.next_serial();
+        if workspace != self.active_workspace {
+            self.switch_workspace(workspace, serial);
+        }
+        let minimized = self
+            .windows
+            .iter()
+            .find(|entry| entry.id == id)
+            .is_some_and(|entry| entry.minimized);
+        if minimized {
+            let states = self
+                .windows
+                .iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| WindowStates {
+                    maximized: entry.maximized,
+                    fullscreen: entry.fullscreen,
+                    minimized: false,
+                });
+            if let Some(states) = states {
+                self.set_window_states(id, states);
+            }
+        }
+        if let Some(index) = self.windows.iter().position(|entry| entry.id == id) {
+            self.focus_window(index, serial);
+        }
+        self.activation_state().remove_token(&token);
+    }
+}
+
 impl DataDeviceHandler for Sora {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
@@ -1715,6 +1863,10 @@ impl CompositorHandler for Sora {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.popup_manager.commit(surface);
+        let scale = self.output.current_scale().fractional_scale();
+        with_states(surface, |states| {
+            fractional_scale::with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
+        });
 
         for entry in &mut self.windows {
             let mut hit = false;
@@ -2041,7 +2193,11 @@ impl SeatHandler for Sora {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let client = focused.and_then(|surface| surface.client());
+        set_data_device_focus(&self.display_handle, seat, client.clone());
+        set_primary_focus(&self.display_handle, seat, client);
+    }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
         if self.cursor_status != image {
@@ -2580,6 +2736,53 @@ mod tests {
     }
 
     #[test]
+    fn xdg_activation_focuses_switches_workspace_and_restores_minimized() {
+        use smithay::utils::user_data::UserDataMap;
+        use std::sync::Arc;
+
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        let ids: Vec<WindowId> = server.state.windows.iter().map(|e| e.id).collect();
+        let id_b = ids[1];
+        // Move B to workspace 1 and minimize it there.
+        server.state.move_focused_to_workspace(1);
+        server.state.set_window_states(
+            id_b,
+            WindowStates {
+                minimized: true,
+                ..WindowStates::default()
+            },
+        );
+        let surface = server
+            .state
+            .windows
+            .iter()
+            .find(|entry| entry.id == id_b)
+            .and_then(|entry| entry.window.wl_surface().map(Cow::into_owned))
+            .expect("surface");
+        let token = XdgActivationToken::from("test-activation-token".to_string());
+        let data = XdgActivationTokenData {
+            client_id: None,
+            serial: None,
+            app_id: None,
+            surface: None,
+            timestamp: std::time::Instant::now(),
+            user_data: Arc::new(UserDataMap::new()),
+        };
+        server.state.request_activation(token, data, surface);
+        assert_eq!(server.state.active_workspace, 1);
+        assert_eq!(server.state.focused, Some(id_b));
+        let entry = server
+            .state
+            .windows
+            .iter()
+            .find(|entry| entry.id == id_b)
+            .unwrap();
+        assert!(!entry.minimized);
+    }
+
+    #[test]
     fn layer_exclusive_zones_shrink_tiling_zone_and_keep_area_loc() {
         let mut server = TestServer::new();
         server.layer(30, 30, false); // top bar
@@ -2662,6 +2865,13 @@ mod tests {
 
 // Macros used to delegate protocol handling to types in the app state.
 delegate_xdg_shell!(Sora);
+delegate_cursor_shape!(Sora);
+delegate_xdg_activation!(Sora);
+delegate_fractional_scale!(Sora);
+delegate_viewporter!(Sora);
+delegate_primary_selection!(Sora);
+delegate_data_control!(Sora);
+delegate_ext_data_control!(Sora);
 delegate_layer_shell!(Sora);
 delegate_foreign_toplevel_list!(Sora);
 delegate_idle_inhibit!(Sora);
@@ -2683,3 +2893,21 @@ smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
 smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
     smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1: crate::zwlr_toplevel::ZwlrHandle
 ] => crate::zwlr_toplevel::ZwlrToplevelState);
+smithay::reexports::wayland_server::delegate_global_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1: ()
+] => crate::screencopy::ScreencopyState);
+smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1: ()
+] => crate::screencopy::ScreencopyState);
+smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1: crate::screencopy::FrameUserData
+] => crate::screencopy::ScreencopyState);
+smithay::reexports::wayland_server::delegate_global_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols::ext::idle_notify::v1::server::ext_idle_notifier_v1::ExtIdleNotifierV1: ()
+] => crate::idle_notify::IdleNotifyState);
+smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols::ext::idle_notify::v1::server::ext_idle_notifier_v1::ExtIdleNotifierV1: ()
+] => crate::idle_notify::IdleNotifyState);
+smithay::reexports::wayland_server::delegate_dispatch!(Sora: [
+    smithay::reexports::wayland_protocols::ext::idle_notify::v1::server::ext_idle_notification_v1::ExtIdleNotificationV1: crate::idle_notify::IdleNotificationData
+] => crate::idle_notify::IdleNotifyState);

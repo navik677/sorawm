@@ -55,7 +55,14 @@
   継承した分数スケーリング（HiDPI）
 - セッションロック: `ext_session_lock_v1` サーバー（ロック画面はすべて
   の上に描画; 死んだロッククライアントは自動でアンロック）
-- アイドル抑制: `zwp_idle_inhibit_manager_v1`
+- アイドル抑制・通知: `zwp_idle_inhibit_manager_v1` と `ext_idle_notify_v1`
+- クリップボードとアクティベーション: `wl_data_device`、プライマリ選択
+  (`zwp_primary_selection_device_manager_v1`)、クリップボードマネージャ向け
+  `zwlr_data_control_v1` / `ext_data_control_v1`、`xdg_activation_v1`
+- HiDPI とカーソル: `wp_fractional_scale_v1`、`wp_viewporter`、
+  `wp_cursor_shape_v1`
+- 画面キャプチャ: `zwlr_screencopy_v1`（shm）— `grim`、録画ツール、
+  `xdg-desktop-portal-wlr` に対応
 - IPC 制御ソケット + `sora-cli` フロントエンド
 
 ### レンダリング

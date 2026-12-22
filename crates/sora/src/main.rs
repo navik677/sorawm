@@ -8,10 +8,12 @@ mod anim;
 mod app;
 mod config;
 mod drm;
+mod idle_notify;
 mod input;
 mod ipc;
 mod layout;
 mod render;
+mod screencopy;
 mod state;
 #[cfg(test)]
 mod test_support;
@@ -38,12 +40,18 @@ use smithay::{
     wayland::{
         compositor::CompositorState,
         foreign_toplevel_list::ForeignToplevelListState,
+        fractional_scale::FractionalScaleManagerState,
         idle_inhibit::IdleInhibitManagerState,
         output::OutputManagerState,
-        selection::data_device::DataDeviceState,
+        selection::{
+            data_device::DataDeviceState, ext_data_control,
+            primary_selection::PrimarySelectionState, wlr_data_control,
+        },
         session_lock::SessionLockManagerState,
         shell::{wlr_layer::WlrLayerShellState, xdg::XdgShellState},
         shm::ShmState,
+        viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
     },
 };
 
@@ -195,6 +203,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default();
     tracing::info!(socket = ?listener.socket_name(), "sora listening for Wayland clients");
 
+    let display_handle = dh.clone();
+    let primary_selection_state = PrimarySelectionState::new::<Sora>(&dh);
+    let wlr_data_control_state = wlr_data_control::DataControlState::new::<Sora, _>(
+        &dh,
+        Some(&primary_selection_state),
+        |_| true,
+    );
+    let ext_data_control_state = ext_data_control::DataControlState::new::<Sora, _>(
+        &dh,
+        Some(&primary_selection_state),
+        |_| true,
+    );
+    let xdg_activation_state = XdgActivationState::new::<Sora>(&dh);
+    let fractional_scale_state = FractionalScaleManagerState::new::<Sora>(&dh);
+    let viewporter_state = ViewporterState::new::<Sora>(&dh);
+
     let state = Sora {
         compositor_state: CompositorState::new::<Sora>(&dh),
         xdg_shell_state: XdgShellState::new::<Sora>(&dh),
@@ -217,6 +241,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         cursor_cache: std::collections::HashMap::new(),
         seat_state,
         data_device_state: DataDeviceState::new::<Sora>(&dh),
+        display_handle,
+        primary_selection_state,
+        wlr_data_control_state,
+        ext_data_control_state,
+        xdg_activation_state,
+        fractional_scale_state,
+        viewporter_state,
+        screencopy: crate::screencopy::ScreencopyState::new(&dh),
+        idle_notify: crate::idle_notify::IdleNotifyState::new(&dh),
+        cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Sora>(
+            &dh,
+        ),
         seat,
         keyboard,
         windows: Vec::new(),

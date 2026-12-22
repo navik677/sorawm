@@ -58,7 +58,15 @@
   дробове масштабування від батьківської сесії (HiDPI)
 - Блокування сесії: сервер `ext_session_lock_v1` (екрани блокування
   рендеряться поверх усього; мертві lock-клієнти розблоковують автоматично)
-- Запобігання простою (idle inhibition): `zwp_idle_inhibit_manager_v1`
+- Запобігання простою (idle inhibition): `zwp_idle_inhibit_manager_v1` і
+  `ext_idle_notify_v1` (дає змогу шеллам/демонам бачити реальну активність)
+- Буфер обміну й активація: `wl_data_device`, primary selection
+  (`zwp_primary_selection_device_manager_v1`), `zwlr_data_control_v1` +
+  `ext_data_control_v1` для менеджерів буфера, токени `xdg_activation_v1`
+- HiDPI та курсори: `wp_fractional_scale_v1`, `wp_viewporter`,
+  `wp_cursor_shape_v1`
+- Захоплення екрана: `zwlr_screencopy_v1` (shm) — працює з `grim`,
+  записувачами та `xdg-desktop-portal-wlr`
 - IPC-сокет керування + фронтенд `sora-cli`
 
 ### Рендеринг

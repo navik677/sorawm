@@ -9,11 +9,12 @@ below.
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 40/40 passed:
+- `cargo test` — 41/41 passed:
   - `layout`: 14, `config`: 8, `anim`: 2, `zwlr_toplevel`: 2,
-  - `state`: 12 (focus cycle, workspace move/floating, window rules,
+  - `state`: 13 (focus cycle, workspace move/floating, window rules,
     layer-shell exclusive zones + maximized/fullscreen geometry, pointer
-    local coordinates, workarea auto-scale, floating drag clamping),
+    local coordinates, workarea auto-scale, floating drag clamping,
+    xdg-activation focus/workspace/restore),
   - `ipc`: 2 (commands, subscribe lines/broadcast)
 - `unsafe` blocks in sora code — 0 (smithay/wayland crates encapsulate theirs)
 - Test harness: `crates/sora/src/test_support.rs` connects a real
@@ -143,6 +144,22 @@ below.
 - [ ] Native backend not yet exercised on real hardware from this
   environment; next: test from TTY, dmabuf/EGL client protocol, multi-output
   hotplug, multi-GPU.
+
+## Daily-driver protocol pack (2026-12-22)
+
+- [x] `zwlr_screencopy_v1` (shm, v2) — `screencopy.rs`: offscreen GLES
+  render + `ExportMem` readback into client `wl_shm` buffers; full output
+  and region capture, `copy_with_damage`, flags/timestamps. Verified with
+  `grim` inside nested sora (full and `-g` region match the outer screenshot).
+- [x] Clipboard/selection: `zwp_primary_selection_device_manager_v1`,
+  `zwlr_data_control_manager_v1`, `ext_data_control_manager_v1`; selection
+  focus follows keyboard focus (`set_data_device_focus`/`set_primary_focus`).
+- [x] `xdg_activation_v1` token activation (raise, workspace switch, restore
+  minimized; regression test).
+- [x] `wp_fractional_scale_v1` + `wp_viewporter` preferred-scale updates.
+- [x] `ext_idle_notify_v1` (v2) with input activity + idle-inhibitor
+  semantics (`idle_notify.rs`, `Sora::mark_activity`, `tick_idle_notify`).
+- [x] `wp_cursor_shape_v1`.
 
 ## Remaining / future work
 

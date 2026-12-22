@@ -56,7 +56,14 @@ The name *sora* (空) means "sky" in Japanese.
   fractional scaling taken from the parent session (HiDPI)
 - Session lock: `ext_session_lock_v1` server (lock screens render above
   everything; dead lock clients auto-unlock)
-- Idle inhibition: `zwp_idle_inhibit_manager_v1`
+- Idle inhibition + notifications: `zwp_idle_inhibit_manager_v1` and
+  `ext_idle_notify_v1` (idle daemons/shells see real input activity)
+- Clipboard & activation: `wl_data_device`, primary selection
+  (`zwp_primary_selection_device_manager_v1`), `zwlr_data_control_v1` and
+  `ext_data_control_v1` for clipboard managers, `xdg_activation_v1` tokens
+- HiDPI & cursors: `wp_fractional_scale_v1`, `wp_viewporter`, `wp_cursor_shape_v1`
+- Screen capture: `zwlr_screencopy_v1` (shm) — works with `grim`,
+  recording tools and `xdg-desktop-portal-wlr`
 - IPC control socket + `sora-cli` frontend with a `subscribe` event stream
 
 ### Rendering
@@ -451,7 +458,9 @@ every push.
 
 - **Single monitor**: the winit backend is windowed; true multi-monitor
   needs a DRM backend (backlog).
-- **No Xwayland, no portal/screen-sharing, no blur** (deliberate backlog).
+- **No Xwayland, no blur** (deliberate backlog). Screen capture works via
+  `zwlr_screencopy_v1`; PipeWire screen sharing still needs an external
+  desktop portal daemon (e.g. `xdg-desktop-portal-wlr`).
 - **No `xdg-decoration`**: CSD clients (kitty, GTK layer-shell apps) draw
   their own decorations; sora draws none.
 - **Fractional scaling** defaults to the parent session's window factor and

@@ -472,6 +472,7 @@ pub fn render_frame(
         let Some(scene) = build_scene(state, renderer, size, scale, render_debug, false) else {
             return Ok(false);
         };
+        crate::screencopy::capture_pending(state, renderer, &scene, size, scale);
         let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
         let full = Rectangle::from_size(size);
         frame.clear(scene.clear_color, &[full])?;

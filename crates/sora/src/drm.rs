@@ -410,6 +410,7 @@ pub fn render_frame(
     else {
         return Ok(false);
     };
+    crate::screencopy::capture_pending(state, &mut renderer, &scene, size, scale);
     let is_empty = {
         let result = output
             .render_frame(

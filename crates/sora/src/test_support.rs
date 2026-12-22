@@ -382,6 +382,27 @@ impl TestServer {
         output.set_preferred(mode);
         let _global = output.create_global::<Sora>(&dh);
 
+        let display_handle = dh.clone();
+        let primary_selection_state =
+            smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Sora>(&dh);
+        let wlr_data_control_state =
+            smithay::wayland::selection::wlr_data_control::DataControlState::new::<Sora, _>(
+                &dh,
+                Some(&primary_selection_state),
+                |_| true,
+            );
+        let ext_data_control_state =
+            smithay::wayland::selection::ext_data_control::DataControlState::new::<Sora, _>(
+                &dh,
+                Some(&primary_selection_state),
+                |_| true,
+            );
+        let xdg_activation_state =
+            smithay::wayland::xdg_activation::XdgActivationState::new::<Sora>(&dh);
+        let fractional_scale_state =
+            smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Sora>(&dh);
+        let viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Sora>(&dh);
+
         let state = Sora {
             compositor_state: CompositorState::new::<Sora>(&dh),
             xdg_shell_state: XdgShellState::new::<Sora>(&dh),
@@ -404,6 +425,18 @@ impl TestServer {
             cursor_cache: std::collections::HashMap::new(),
             seat_state,
             data_device_state: DataDeviceState::new::<Sora>(&dh),
+            display_handle,
+            primary_selection_state,
+            wlr_data_control_state,
+            ext_data_control_state,
+            xdg_activation_state,
+            fractional_scale_state,
+            viewporter_state,
+            screencopy: crate::screencopy::ScreencopyState::new(&dh),
+            idle_notify: crate::idle_notify::IdleNotifyState::new(&dh),
+            cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Sora>(
+                &dh,
+            ),
             seat,
             keyboard,
             windows: Vec::new(),

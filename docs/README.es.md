@@ -65,7 +65,16 @@ El nombre *sora* (空) significa «cielo» en japonés.
 - Bloqueo de sesión: servidor `ext_session_lock_v1` (las pantallas de
   bloqueo se dibujan por encima de todo; los clientes de bloqueo muertos
   desbloquean automáticamente)
-- Inhibición de inactividad: `zwp_idle_inhibit_manager_v1`
+- Inhibición y notificación de inactividad: `zwp_idle_inhibit_manager_v1`
+  y `ext_idle_notify_v1`
+- Portapapeles y activación: `wl_data_device`, selección primaria
+  (`zwp_primary_selection_device_manager_v1`), `zwlr_data_control_v1` y
+  `ext_data_control_v1` para gestores de portapapeles, tokens de
+  `xdg_activation_v1`
+- HiDPI y cursores: `wp_fractional_scale_v1`, `wp_viewporter`,
+  `wp_cursor_shape_v1`
+- Captura de pantalla: `zwlr_screencopy_v1` (shm) — compatible con `grim`,
+  grabadoras y `xdg-desktop-portal-wlr`
 - Socket de control IPC + front-end `sora-cli`
 
 ### Renderizado
