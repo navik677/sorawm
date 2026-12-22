@@ -16,6 +16,16 @@ Scope {
     property color accentDim: "#d79921"
     property color alert: "#fb4934"
 
+    component Fade: ColorAnimation { duration: 250 }
+    Behavior on background { Fade {} }
+    Behavior on surface { Fade {} }
+    Behavior on outline { Fade {} }
+    Behavior on muted { Fade {} }
+    Behavior on foreground { Fade {} }
+    Behavior on accent { Fade {} }
+    Behavior on accentDim { Fade {} }
+    Behavior on alert { Fade {} }
+
     FileView {
         id: file
         path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config")

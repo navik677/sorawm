@@ -9,7 +9,7 @@ mod theme;
 
 use std::{
     env, fs,
-    io::Write,
+    io::{BufRead, Write},
     os::{
         fd::AsRawFd,
         unix::{ffi::OsStrExt, process::CommandExt},
@@ -27,6 +27,8 @@ const USAGE: &str = "usage: sora-wallpaper COMMAND
   random     use another picture from the folder
   restore    use the last chosen picture again (for [autostart])
   current    print the picture in use
+  preview    for the picker: show the colours of the pictures named on stdin,
+             put the old ones back on an empty line and at the end
   list       print all pictures: current (0/1), path, thumbnail";
 
 /// swaybg does not tell when the picture is on the screen.
@@ -53,6 +55,7 @@ fn main() -> ExitCode {
                 );
                 Ok(())
             }
+            (Some("preview"), None, _) => setup.preview(),
             (Some("list"), None, _) => setup.list(),
             _ => Err(USAGE.to_string()),
         }
@@ -212,10 +215,52 @@ impl Setup {
         Ok(())
     }
 
-    fn show(&self, picture: &Path) -> Result<()> {
+    /// Answers every line, so that the picker knows when nothing is written any
+    /// more. The end of the input also comes when the picker crashes.
+    fn preview(&self) -> Result<()> {
+        // Quickshell terminates its children; the old colours must come back.
+        // SAFETY: ignoring a signal installs no handler.
+        unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
+        let lock = || lock(&self.state.join("wallpaper.lock"));
+        let mut preview = theme::Preview::new(&self.config);
+        let current = self.current();
+        let mut out = std::io::stdout();
+        for line in std::io::stdin().lock().lines().map_while(|line| line.ok()) {
+            if self.options.theme {
+                let picture = Path::new(&line);
+                let result = if line.is_empty() {
+                    lock().and_then(|_lock| preview.restore().map_err(|err| err.to_string()))
+                } else {
+                    self.palette(picture).and_then(|palette| {
+                        let _lock = lock()?;
+                        // The lock screen keeps the wallpaper that is in use.
+                        let files = theme::files(&palette, current.as_deref().unwrap_or(picture));
+                        preview.show(files).map_err(|err| err.to_string())
+                    })
+                };
+                if let Err(err) = result {
+                    eprintln!("sora-wallpaper: preview: {err}");
+                }
+            }
+            if writeln!(out, "done").is_err() {
+                break;
+            }
+        }
+        let _lock = lock()?;
+        preview.restore().map_err(|err| err.to_string())
+    }
+
+    fn palette(&self, picture: &Path) -> Result<Palette> {
         let error = |what: &str| format!("{}: {what}", picture.display());
         let thumbnail = library::thumbnail(&self.cache, picture)
             .ok_or_else(|| error("not a readable JPEG, PNG or WebP picture"))?;
+        let pixels = library::open(&thumbnail).map_err(|err| error(&err.to_string()))?;
+        Ok(Palette::from_picture(&pixels))
+    }
+
+    fn show(&self, picture: &Path) -> Result<()> {
+        let error = |what: &str| format!("{}: {what}", picture.display());
+        let palette = self.palette(picture)?;
         // Two calls at once would each stop the other's swaybg.
         let _lock = lock(&self.state.join("wallpaper.lock"))?;
 
@@ -246,8 +291,7 @@ impl Setup {
             .map_err(|err| format!("cannot start swaybg: {err}"))?;
 
         if self.options.theme {
-            let pixels = library::open(&thumbnail).map_err(|err| error(&err.to_string()))?;
-            let files = theme::files(&Palette::from_picture(&pixels), picture);
+            let files = theme::files(&palette, picture);
             let changed = theme::write(&self.config, &files)
                 .map_err(|err| format!("{}: {err}", self.config.display()))?;
             if changed {

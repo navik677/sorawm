@@ -8,7 +8,8 @@
   again where it is dropped; with the right button its nearest borders move
   (`spiral`). Clicks with the modifier held no longer reach a tiled window.
 - **Wallpaper picker**, `sora-wallpaper pick`: a carousel of thumbnails with
-  search, framed like your windows; the desktop previews the picture in the middle.
+  search, framed like your windows; the desktop previews the picture in the middle
+  together with its colours.
   The choice is restored at login; `random` and `set FILE` work from binds.
 - **Colours from the wallpaper**: borders, demo bar, OSD and lock screen follow the
   picture, with include files for kitty, fuzzel and dunst. sora reads

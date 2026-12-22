@@ -339,7 +339,7 @@ sora-wallpaper restore     # the last choice; used in [autostart]
 ```
 
 A panel opens above the bar, framed like your windows (`[appearance]` borders); the
-desktop previews the picture in the middle. Type to search, move with the arrows or
+desktop previews the picture in the middle and its colours, except in terminals. Type to search, move with the arrows or
 the wheel, apply with `Enter` or a click, press `Ctrl+R` for a random picture and `Esc` to close. The shipped
 configuration binds `alt+w` (choose) and `alt+shift+w` (random). Pictures are
 JPEG, PNG or WebP; `swaybg` draws them and `quickshell` shows the picker.

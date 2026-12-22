@@ -959,6 +959,11 @@ wlcs gate (no binary on this machine).
   radius in the environment. The preview is a background-layer window mapped after
   swaybg; the new swaybg maps above it, so applying does not flicker. Mouse, wheel,
   errors and a bar at the bottom were checked in a headless cage.
+- Colour preview: `sora-wallpaper preview` runs as long as the picker and takes
+  paths on stdin. It writes only `theme.toml` and `colors.json` and puts the old
+  contents back at the end of the input, so a crashed picker leaves nothing behind.
+  It does not restore over a theme that `set` wrote meanwhile. The picker applies
+  only when every line is answered, or a late preview would win.
 
 ## Dragging tiles (2026-12-22)
 

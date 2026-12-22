@@ -344,7 +344,7 @@ sora-wallpaper restore     # la última elección; para [autostart]
 ```
 
 Sobre la barra se abre un panel con el mismo marco que las ventanas (`[appearance]`)
-y el escritorio muestra la imagen del centro. Escribe para buscar, muévete con las
+y el escritorio muestra la imagen del centro y sus colores (salvo en los terminales). Escribe para buscar, muévete con las
 flechas o la rueda y aplica con `Enter` o un clic; `Ctrl+R` elige una imagen al azar y `Esc` cierra. En la
 configuración incluida son `alt+w` (elegir) y `alt+shift+w` (al azar). Admite
 JPEG, PNG y WebP; `swaybg` dibuja la imagen y `quickshell` el panel.

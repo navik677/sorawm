@@ -1,7 +1,10 @@
 //! The files the palette is written to. Everything is generated: programs
 //! include these files, nobody edits them.
 
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use toml_edit::{DocumentMut, Item, Table, value};
 
@@ -38,6 +41,54 @@ pub fn write(dir: &Path, files: &[(&'static str, String)]) -> io::Result<bool> {
         changed = true;
     }
     Ok(changed)
+}
+
+/// The files that change what is on the screen at once.
+const PREVIEWED: [&str; 2] = ["theme/colors.json", "theme.toml"];
+
+/// Shows a theme for a while and then puts back what was there before.
+pub struct Preview {
+    dir: PathBuf,
+    before: Vec<(&'static str, Option<String>)>,
+    /// `theme.toml` as last written here.
+    shown: Option<String>,
+}
+
+impl Preview {
+    pub fn new(dir: &Path) -> Self {
+        let read = |name| (name, fs::read_to_string(dir.join(name)).ok());
+        Self {
+            dir: dir.to_path_buf(),
+            before: PREVIEWED.map(read).to_vec(),
+            shown: None,
+        }
+    }
+
+    pub fn show(&mut self, mut files: Vec<(&'static str, String)>) -> io::Result<()> {
+        files.retain(|(name, _)| PREVIEWED.contains(name));
+        self.shown = files
+            .iter()
+            .find(|(name, _)| *name == "theme.toml")
+            .map(|(_, text)| text.clone());
+        write(&self.dir, &files).map(|_| ())
+    }
+
+    /// Does nothing when a wallpaper has been set since: that theme stays.
+    pub fn restore(&mut self) -> io::Result<()> {
+        let Some(shown) = self.shown.take() else {
+            return Ok(());
+        };
+        if fs::read_to_string(self.dir.join("theme.toml")).ok() != Some(shown) {
+            return Ok(());
+        }
+        for (name, text) in &self.before {
+            match text {
+                Some(text) => write(&self.dir, &[(name, text.clone())]).map(|_| ())?,
+                None => fs::remove_file(self.dir.join(name))?,
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Read by sora and sora-lock on top of config.toml.
@@ -164,6 +215,35 @@ mod tests {
                 .unwrap()
                 .starts_with('#')
         );
+    }
+
+    #[test]
+    fn preview_puts_back_the_old_theme_but_not_over_a_new_one() {
+        let dir = std::env::temp_dir().join(format!("sora-preview-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let read = |name| fs::read_to_string(dir.join(name)).ok();
+        // The user's own file, and no colours.json at all.
+        fs::write(dir.join("theme.toml"), "# mine").unwrap();
+        let mut preview = Preview::new(&dir);
+        for picture in ["/w/a.png", "/w/b.png"] {
+            preview.show(files(&palette(), Path::new(picture))).unwrap();
+            assert!(read("theme.toml").unwrap().contains(picture));
+            assert!(read("theme/colors.json").is_some());
+            assert!(read("theme/kitty.conf").is_none(), "not previewed");
+        }
+        preview.restore().unwrap();
+        assert_eq!(read("theme.toml").as_deref(), Some("# mine"));
+        assert_eq!(read("theme/colors.json"), None);
+
+        preview
+            .show(files(&palette(), Path::new("/w/a.png")))
+            .unwrap();
+        let chosen = files(&palette(), Path::new("/w/chosen.png"));
+        write(&dir, &chosen).unwrap();
+        preview.restore().unwrap();
+        assert!(read("theme.toml").unwrap().contains("chosen"));
+        assert!(read("theme/colors.json").is_some());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

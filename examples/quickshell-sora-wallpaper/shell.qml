@@ -1,5 +1,5 @@
 // Wallpaper picker: a panel above the bar with a carousel of thumbnails. The
-// desktop behind it previews the picture in the middle. It is framed like the
+// desktop behind it previews the picture in the middle and its colours. It is framed like the
 // windows of sora: same corners, border width and colours.
 // Everything real is done by `sora-wallpaper`, which also starts this with
 // `sora-wallpaper pick`.
@@ -43,16 +43,19 @@ ShellRoot {
     property bool leaving: false
 
     function close() {
-        if (apply.running) return;
+        if (apply.busy) return;
         leaving = true;
         open = false;
         preview.show("");
+        // Ends the helper, which puts the old colours back.
+        colours.stdinEnabled = false;
     }
     function use(args) {
-        if (apply.running || leaving) return;
+        if (apply.busy || leaving) return;
         error = "";
         apply.command = [helper].concat(args);
-        apply.running = true;
+        apply.busy = true;
+        apply.startWhenIdle();
         open = false;
     }
     function useSelected() {
@@ -87,11 +90,36 @@ ShellRoot {
     }
     Timer { id: publish; interval: 60; onTriggered: list.publishNow() }
 
+    // Shows the colours of a picture on the whole desktop, for as long as it runs.
+    Process {
+        id: colours
+        command: [root.helper, "preview"]
+        running: true
+        stdinEnabled: true
+        /// Lines not answered yet.
+        property int pending: 0
+
+        function show(path) {
+            if (!running) return;
+            pending++;
+            write(path + "\n");
+        }
+        stdout: SplitParser { onRead: { colours.pending--; apply.startWhenIdle(); } }
+        onExited: { pending = 0; apply.startWhenIdle(); }
+    }
+
     Process {
         id: apply
+        /// Running, or waiting for the last preview: that would overwrite the
+        /// new colours.
+        property bool busy: false
+        function startWhenIdle() {
+            if (busy && colours.pending === 0) running = true;
+        }
         stderr: StdioCollector { id: complaint }
         onExited: code => {
             if (code === 0) { Qt.quit(); return; }
+            busy = false;
             root.error = complaint.text.trim() || "sora-wallpaper failed";
             root.open = true;
         }
@@ -117,6 +145,7 @@ ShellRoot {
             if (wanted === root.current) wanted = "";
             if (wanted === path) return;
             path = wanted;
+            colours.show(wanted);
             back.path = "";
             if (wanted) back.path = wanted;
             else front.opacity = 0;
@@ -394,6 +423,6 @@ ShellRoot {
             }
         }
     }
-    // Lets the preview fade out first.
-    Timer { id: quit; interval: 150; onTriggered: Qt.quit() }
+    // Lets the preview fade out and the old colours return first.
+    Timer { id: quit; interval: 150; repeat: true; onTriggered: if (!colours.running) Qt.quit() }
 }
