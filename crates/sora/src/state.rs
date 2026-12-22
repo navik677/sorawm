@@ -822,6 +822,8 @@ impl Sora {
         let Some(index) = self.windows.iter().position(|entry| entry.id == id) else {
             return;
         };
+        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+        let output_size = self.output_size;
         let (changed, was_minimized, workspace, floating) = {
             let entry = &mut self.windows[index];
             let changed = entry.maximized != states.maximized
@@ -834,8 +836,19 @@ impl Sora {
             entry
                 .zwlr
                 .send_states(states.maximized, states.minimized, states.fullscreen);
+            // Never send a configure without a real size: before the first
+            // layout pass the entry's rect is still 0×0, which made clients
+            // (notably kitty) react with set_maximized on map.
+            let size = if entry.rect.size.w > 0 && entry.rect.size.h > 0 {
+                entry.rect.size
+            } else if entry.fullscreen {
+                output_size
+            } else {
+                zone.size
+            };
             if let Some(toplevel) = entry.window.toplevel() {
                 toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
                     if states.maximized {
                         state.states.set(xdg_toplevel::State::Maximized);
                     } else {
@@ -1083,12 +1096,25 @@ impl Sora {
         self.windows[pos].dirty = true;
         if index != self.active_workspace {
             let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+            let rect = self.windows[pos].rect;
             let size = if self.windows[pos].fullscreen {
                 self.output_size
-            } else if self.windows[pos].floating && !self.windows[pos].maximized {
-                self.windows[pos].rect.size
+            } else if floating {
+                if self.windows[pos].maximized {
+                    zone.size
+                } else {
+                    rect.size
+                }
             } else {
-                zone.size
+                // Compute the real tile in the target layout so a client
+                // mapped straight to a hidden workspace gets proper geometry.
+                let mut tile = zone.size;
+                self.layouts[index].for_each_window(zone, |window, rect| {
+                    if window == id {
+                        tile = rect.size;
+                    }
+                });
+                tile
             };
             if let Some(toplevel) = self.windows[pos].window.toplevel() {
                 toplevel.with_pending_state(|state| {
@@ -1350,15 +1376,12 @@ impl Sora {
                 entry.dirty = true;
                 continue;
             }
-            // Fullscreen covers the whole output; maximized covers the tiling
-            // zone (respecting layer-shell exclusive zones such as bars).
-            let rect = if entry.fullscreen {
-                output_rect
-            } else if entry.maximized {
-                area
-            } else {
-                rect
-            };
+            // Fullscreen covers the whole output. A tiled window's maximized
+            // state is tracked/protocol-visible (taskbars, configure states)
+            // but does not override its tile geometry: clients that start
+            // maximized (e.g. kitty restoring a cached window-state) must
+            // still tile side by side instead of covering each other.
+            let rect = if entry.fullscreen { output_rect } else { rect };
             apply_rect(entry, rect);
         }
         // Floating windows bypass the tree but still honour maximized /
@@ -2239,20 +2262,52 @@ mod tests {
         assert_eq!(entry.loc, zone.loc);
         assert_eq!(entry.rect, zone);
 
-        // Maximized covers the tiling zone (below the bar), not (0, 0).
+        // A tiled window requesting maximize keeps its tile (multiple
+        // maximized tiled clients must not overlap each other).
+        server.toplevel("term2", "foot");
+        server.state.apply_layout(zone);
+        let ids: Vec<WindowId> = server.state.windows.iter().map(|e| e.id).collect();
+        for id in &ids {
+            server.state.set_window_states(
+                *id,
+                WindowStates {
+                    maximized: true,
+                    fullscreen: false,
+                    minimized: false,
+                },
+            );
+        }
+        server.state.apply_layout(zone);
+        let r1 = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == ids[0])
+            .unwrap()
+            .rect;
+        let r2 = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == ids[1])
+            .unwrap()
+            .rect;
+        assert_eq!(r1.loc.y, zone.loc.y);
+        assert_eq!(r2.loc.y, zone.loc.y);
+        assert_eq!(r1.size.h, zone.size.h);
+        assert_eq!(r2.size.h, zone.size.h);
+        assert_eq!(r1.size.w + r2.size.w, zone.size.w);
+        assert!(r1.loc.x + r1.size.w <= r2.loc.x || r2.loc.x + r2.size.w <= r1.loc.x);
+
+        // Fullscreen still covers the whole output.
         server.state.set_window_states(
             id,
             WindowStates {
-                maximized: true,
-                fullscreen: false,
+                maximized: false,
+                fullscreen: true,
                 minimized: false,
             },
         );
-        server.state.apply_layout(zone);
-        let entry = server.state.windows.iter().find(|e| e.id == id).unwrap();
-        assert_eq!(entry.rect, zone);
-
-        // Fullscreen covers the whole output.
         server.state.set_window_states(
             id,
             WindowStates {

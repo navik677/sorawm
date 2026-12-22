@@ -455,6 +455,15 @@ file map. The roadmap (milestones M0–M6) lives in
   activate switches workspace/restores minimized, utility eviction focus
   cleanup, tiny-area gap clamp; +6 regression tests (37 total).
 
+- Kitty overlap fix (2026-12-22): kitty's cache `~/.cache/kitty/main.json`
+  had `"window-state": "maximized"` again, so every new kitty sent
+  `xdg_toplevel.set_maximized`; sora made tiled maximized windows cover the
+  whole tiling zone, so all kitty windows overlapped. Tiled maximize is now
+  state-only (protocol/taskbar flags still tracked) while floating maximize
+  still fills the zone; no 0×0 configure from `set_window_states` before
+  first layout; hidden-workspace moves configure target tile size.
+  Regression test added.
+
 ## Next
 
 - Remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor

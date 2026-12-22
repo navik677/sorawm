@@ -119,6 +119,15 @@ below.
   the next focus in stable focus order.
 - [x] Layout gap handling keeps windows inside tiny areas when the gap is
   larger than the area; added regression tests (37 tests total).
+- [x] **Kitty/overlap regression**: tiled windows that report `maximized`
+  (e.g. kitty restoring `"window-state": "maximized"` from its cache) keep
+  their tiled geometry instead of all covering the whole tiling zone;
+  maximized geometry override applies only to floating windows. Maximized
+  state is still tracked/mirrored to taskbars and clients. Every configure
+  now carries a real non-zero size (set_window_states no longer sends a
+  0×0 configure before the first layout pass). Hidden-workspace moved
+  windows get their actual target tile size in the initial configure.
+  Regression test covers two maximized tiled windows staying side-by-side.
 
 ## Remaining / future work
 
