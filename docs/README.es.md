@@ -222,8 +222,8 @@ sistema, barra de tareas) pueden adaptarse a sora con cambios pequeños:
   - Los popups/menús (`xdg_popup` grab y `reposition_request`) siguen
     siendo stubs, así que calendarios, desplegables y menús de bandeja
     pueden fallar.
-  - Aún no hay flujo de eventos IPC; los widgets de espacios de trabajo
-    deben consultar periódicamente (por ejemplo, cada 0.5–1 s).
+  - Hay flujo de eventos por IPC con `subscribe`; la barra de demostración
+    incluida sigue sondeando (`sora-cli workspaces`) por simplicidad.
   - Las capas `Background`/`Bottom` se comprueban antes que las ventanas
     normales para eventos de puntero.
 

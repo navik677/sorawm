@@ -197,8 +197,8 @@ adapted to sora with small changes:
 - **Current caveats to expect** (tracked in `STATUS.md`):
   - Popups/menus (`xdg_popup` grabs and `reposition_request`) are still
     stubs, so calendar popouts, dropdowns, and tray menus may misbehave.
-  - There is no IPC event stream yet; workspace widgets must poll
-    (e.g. a 0.5–1 s timer).
+  - An event stream is available via IPC `subscribe`; the bundled demo bar
+    still polls (`sora-cli workspaces`) for simplicity.
   - `Background`/`Bottom` layers are hit-tested before normal windows.
 
 Start from a lightweight bar/shell config rather than a heavily coupled

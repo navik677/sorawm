@@ -207,8 +207,8 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
   - ポップアップ／メニュー（`xdg_popup` grab と `reposition_request`）
     はスタブのため、カレンダーやドロップダウン、トレイメニューが
     正しく動かない場合があります。
-  - IPC イベントストリームはまだないため、ワークスペース表示は
-    タイマー（0.5〜1 秒など）でポーリングする必要があります。
+  - IPC `subscribe` でイベントストリームを利用できます。同梱のデモバーは
+    簡潔さのため `sora-cli workspaces` のポーリングを続けています。
   - `Background`/`Bottom` レイヤーが通常ウィンドウより先にヒット判定
     されます。
 
