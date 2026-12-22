@@ -54,8 +54,6 @@ use crate::{
 };
 
 type GbmBackend = GbmGlesBackend<GlesRenderer, DrmDeviceFd>;
-type DrmRenderer<'a> =
-    smithay::backend::renderer::multigpu::MultiRenderer<'a, 'a, GbmBackend, GbmBackend>;
 type DrmOutputManagerType = DrmOutputManager<
     GbmAllocator<DrmDeviceFd>,
     GbmFramebufferExporter<DrmDeviceFd>,
@@ -233,8 +231,9 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
     let mut renderer = gpus
         .single_renderer(&render_node)
         .map_err(|err| format!("renderer init: {err:?}"))?;
-    let render_elements: DrmOutputRenderElements<_, SoraRenderElement<DrmRenderer<'_>>> =
+    let render_elements: DrmOutputRenderElements<_, SoraRenderElement> =
         DrmOutputRenderElements::new();
+    let gles: &mut GlesRenderer = renderer.as_mut();
     let drm_output = output_manager
         .initialize_output(
             crtc,
@@ -242,7 +241,7 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
             &[connector_info.handle()],
             &output,
             None,
-            &mut renderer,
+            gles,
             &render_elements,
         )
         .map_err(|err| format!("failed to initialize DRM output: {err:?}"))?;
@@ -296,11 +295,12 @@ impl DrmBackend {
     ) -> Result<(), Box<dyn std::error::Error>> {
         use smithay::backend::renderer::ImportDma;
         let formats = {
-            let renderer = self
+            let mut renderer = self
                 .gpus
                 .single_renderer(&self.render_node)
                 .map_err(|err| format!("dmabuf renderer init: {err:?}"))?;
-            renderer.dmabuf_formats()
+            let gles: &mut GlesRenderer = renderer.as_mut();
+            gles.dmabuf_formats()
         };
         let feedback = DmabufFeedbackBuilder::new(self.render_node.dev_id(), formats.clone())
             .build()
@@ -406,22 +406,18 @@ pub fn render_frame(
     let mut renderer = gpus
         .single_renderer(render_node)
         .map_err(|err| format!("drm renderer: {err:?}"))?;
-    let Some(scene) = render::build_scene(state, &mut renderer, size, scale, render_debug, true)
-    else {
+    let gles: &mut GlesRenderer = renderer.as_mut();
+    let Some(prepared) = render::prepare_scene(state, gles, size, scale, render_debug, true) else {
         return Ok(false);
     };
-    crate::screencopy::capture_pending(state, &mut renderer, &scene, size, scale);
-    let is_empty = {
-        let result = output
-            .render_frame(
-                &mut renderer,
-                &scene.elements,
-                scene.clear_color,
-                FrameFlags::DEFAULT,
-            )
-            .map_err(|err| format!("drm render_frame failed: {err:?}"))?;
-        result.is_empty
-    };
+    crate::screencopy::capture_pending(state, gles, &prepared, size, scale);
+    let clear_color = render::clear_color(state);
+    let element = render::SceneElement::new(prepared, scale);
+    let elements = [element];
+    let is_empty = output
+        .render_frame(gles, &elements, clear_color, FrameFlags::DEFAULT)
+        .map_err(|err| format!("drm render_frame failed: {err:?}"))?
+        .is_empty;
     if !is_empty {
         output
             .queue_frame(())

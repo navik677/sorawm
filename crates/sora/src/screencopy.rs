@@ -12,8 +12,8 @@ use std::{
 
 use smithay::{
     backend::renderer::{
-        ExportMem, Frame, ImportAll, ImportMem, Offscreen, Renderer, gles::GlesRenderbuffer,
-        utils::draw_render_elements,
+        Bind, ExportMem, Frame, Offscreen, Renderer,
+        gles::{GlesRenderbuffer, GlesRenderer},
     },
     reexports::{
         wayland_protocols_wlr::screencopy::v1::server::{
@@ -30,7 +30,10 @@ use smithay::{
     wayland::shm::with_buffer_contents_mut,
 };
 
-use crate::{render::Scene, state::Sora};
+use crate::{
+    render::{PreparedScene, draw_prepared},
+    state::Sora,
+};
 
 const MANAGER_VERSION: u32 = 2;
 
@@ -278,22 +281,20 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameUserData, Sora> for ScreencopyState {
     }
 }
 
-/// Renders the scene offscreen and satisfies all queued screencopy frames.
-pub fn capture_pending<R>(
+/// Renders the prepared scene offscreen and satisfies all queued screencopy
+/// frames (including blur, rounded corners and borders).
+pub fn capture_pending(
     state: &mut Sora,
-    renderer: &mut R,
-    scene: &Scene<R>,
+    renderer: &mut GlesRenderer,
+    prepared: &PreparedScene,
     size: Size<i32, Physical>,
     scale: smithay::utils::Scale<f64>,
-) where
-    R: Renderer + ImportAll + ImportMem + Offscreen<GlesRenderbuffer> + ExportMem,
-    R::TextureId: Clone + Send + 'static,
-{
+) {
     if !state.screencopy.has_pending() {
         return;
     }
     let pending = std::mem::take(&mut state.screencopy.pending);
-    match capture_pixels(renderer, scene, size, scale) {
+    match capture_pixels(renderer, prepared, size, scale) {
         Ok((pixels, width, height)) => {
             for item in pending {
                 let result = write_frame(&item, &pixels, width, height);
@@ -312,16 +313,12 @@ pub fn capture_pending<R>(
     }
 }
 
-fn capture_pixels<R>(
-    renderer: &mut R,
-    scene: &Scene<R>,
+fn capture_pixels(
+    renderer: &mut GlesRenderer,
+    prepared: &PreparedScene,
     size: Size<i32, Physical>,
     scale: smithay::utils::Scale<f64>,
-) -> Result<(Vec<u8>, i32, i32), String>
-where
-    R: Renderer + ImportAll + ImportMem + Offscreen<GlesRenderbuffer> + ExportMem,
-    R::TextureId: Clone + Send + 'static,
-{
+) -> Result<(Vec<u8>, i32, i32), String> {
     let buffer_size = Size::<i32, BufferCoords>::from((size.w, size.h));
     let mut target = Offscreen::<GlesRenderbuffer>::create_buffer(
         renderer,
@@ -335,12 +332,7 @@ where
     let mut frame = renderer
         .render(&mut framebuffer, size, Transform::Flipped180)
         .map_err(|err| format!("offscreen render: {err:?}"))?;
-    let full = Rectangle::from_size(size);
-    frame
-        .clear(scene.clear_color, &[full])
-        .map_err(|err| format!("offscreen clear: {err:?}"))?;
-    draw_render_elements(&mut frame, scale.to_f64(), &scene.elements, &[full])
-        .map_err(|err| format!("offscreen draw: {err:?}"))?;
+    draw_prepared(&mut frame, prepared, scale).map_err(|err| format!("offscreen draw: {err:?}"))?;
     frame
         .finish()
         .map_err(|err| format!("offscreen finish: {err:?}"))?

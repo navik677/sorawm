@@ -443,6 +443,7 @@ impl TestServer {
             xwm: None,
             xwm_handle: None,
             x_display: None,
+            render_resources: None,
             seat,
             keyboard,
             windows: Vec::new(),

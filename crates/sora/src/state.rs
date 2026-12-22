@@ -495,6 +495,8 @@ pub struct Sora {
     pub xwm_handle: Option<calloop::LoopHandle<'static, crate::app::App>>,
     /// XWayland display number (`DISPLAY=:N`).
     pub x_display: Option<u32>,
+    /// Cached GLES shader programs for the eye-candy renderer.
+    pub render_resources: Option<crate::render::RenderResources>,
     /// Kept for dispatch commands and grabs (M2+).
     #[allow(dead_code)]
     pub seat: Seat<Self>,

@@ -1,20 +1,24 @@
-//! Frame rendering: backend-agnostic scene building plus the winit frame path.
+//! Frame rendering: scene building, custom GLES effects (rounded corners,
+//! borders, shadows, Dual Kawase blur) and the winit frame path.
 
-use std::{collections::HashMap, time::Instant};
+use std::time::Instant;
 
 use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Color32F, Frame, ImportAll, ImportMem, Renderer,
+            Bind, Color32F, Frame, Offscreen, Renderer, Texture,
             element::{
-                AsRenderElements, Kind,
+                AsRenderElements, Element, Id, Kind, RenderElement,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-                solid::{SolidColorBuffer, SolidColorRenderElement},
+                solid::SolidColorRenderElement,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             },
-            gles::GlesRenderer,
-            utils::draw_render_elements,
+            gles::{
+                GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture,
+                Uniform, UniformName, UniformType, UniformValue,
+            },
+            utils::CommitCounter,
         },
         winit::WinitGraphicsBackend,
     },
@@ -22,25 +26,118 @@ use smithay::{
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
     reexports::wayland_server::Resource as _,
     render_elements,
-    utils::{Physical, Point, Rectangle, Scale, Size, Transform},
+    utils::{Buffer as BufferCoords, Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{compositor::with_states, seat::WaylandFocus, shell::wlr_layer::Layer as WlrLayer},
 };
 
 use crate::{
-    config::Rgba,
+    config::{AppearanceConfig, Rgba},
     state::{Sora, send_frames},
 };
-
-/// Offset of the floating-window drop shadow, in physical pixels.
-const SHADOW_OFFSET: i32 = 6;
 
 render_elements! {
     /// All render elements produced by sora: wayland surfaces, solid color
     /// bars (shadows/borders) and the memory-backed cursor.
-    pub SoraRenderElement<R> where R: ImportAll + ImportMem;
-    Surface = WaylandSurfaceRenderElement<R>,
+    pub SoraRenderElement<=GlesRenderer>;
+    Surface = WaylandSurfaceRenderElement<GlesRenderer>,
     Solid = SolidColorRenderElement,
-    Memory = MemoryRenderBufferRenderElement<R>,
+    Memory = MemoryRenderBufferRenderElement<GlesRenderer>,
+}
+
+/// A window (or override-redirect surface) and its surface-tree elements.
+pub struct WindowGroup {
+    pub rect: Rectangle<i32, Physical>,
+    /// Front-to-back elements of the surface tree.
+    pub elements: Vec<SoraRenderElement>,
+    pub floating: bool,
+    pub border_color: Color32F,
+}
+
+/// Renderer-side resources cached between frames.
+#[derive(Clone)]
+pub struct ProgramSet {
+    pub kawase_down: GlesTexProgram,
+    pub kawase_up: GlesTexProgram,
+    pub corner_mask: GlesTexProgram,
+    pub border: GlesPixelProgram,
+    pub shadow: GlesPixelProgram,
+}
+
+pub struct RenderResources {
+    pub programs: ProgramSet,
+}
+
+/// A fully built frame.
+pub struct Scene {
+    /// Layer surfaces below windows, front-to-back.
+    pub background: Vec<SoraRenderElement>,
+    /// Windows in back-to-front z-order.
+    pub windows: Vec<WindowGroup>,
+    /// Top/Overlay layers, lock surfaces and cursor, front-to-back.
+    pub overlay: Vec<SoraRenderElement>,
+    pub clear_color: Color32F,
+    pub border_width: f32,
+    pub border_radius: f32,
+}
+
+/// A scene whose background has already been rendered (and blurred) into a
+/// texture, ready to be composited into the final framebuffer.
+pub struct PreparedScene {
+    pub scene: Scene,
+    pub background: GlesTexture,
+    pub programs: ProgramSet,
+    pub size: Size<i32, Physical>,
+}
+
+/// A full-screen render element used by the DRM output path; its `draw`
+/// composites the prepared scene (background, blur, rounded windows).
+pub struct SceneElement {
+    prepared: PreparedScene,
+    scale: Scale<f64>,
+    id: Id,
+    commit: CommitCounter,
+}
+
+impl SceneElement {
+    pub fn new(prepared: PreparedScene, scale: Scale<f64>) -> Self {
+        Self {
+            prepared,
+            scale,
+            id: Id::new(),
+            commit: CommitCounter::default(),
+        }
+    }
+}
+
+impl Element for SceneElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+    fn src(&self) -> Rectangle<f64, BufferCoords> {
+        Rectangle::from_size(Size::<f64, BufferCoords>::from((
+            self.prepared.size.w as f64,
+            self.prepared.size.h as f64,
+        )))
+    }
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        Rectangle::from_size(self.prepared.size)
+    }
+}
+
+impl RenderElement<GlesRenderer> for SceneElement {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        _src: Rectangle<f64, BufferCoords>,
+        _dst: Rectangle<i32, Physical>,
+        _damage: &[Rectangle<i32, Physical>],
+        _opaque_regions: &[Rectangle<i32, Physical>],
+    ) -> Result<(), GlesError> {
+        draw_prepared(frame, &self.prepared, self.scale)
+    }
 }
 
 /// Loads a named XCursor icon from the active theme (with a simple fallback).
@@ -89,34 +186,188 @@ fn color(rgba: Rgba) -> Color32F {
     Color32F::new(rgba.r, rgba.g, rgba.b, rgba.a)
 }
 
-/// A fully built frame: elements are in front-to-back order as expected by
-/// both `draw_render_elements` and `DrmOutput::render_frame`.
-pub struct Scene<R: Renderer> {
-    pub elements: Vec<SoraRenderElement<R>>,
-    pub clear_color: Color32F,
+const KAWASE_DOWN: &str = r#"
+//_DEFINES_
+precision mediump float;
+uniform sampler2D tex;
+uniform float alpha;
+uniform vec2 texel_size;
+varying vec2 v_coords;
+void main() {
+    vec2 uv = v_coords;
+    vec2 o = texel_size;
+    vec4 c = texture2D(tex, uv) * 4.0;
+    c += texture2D(tex, uv + vec2(o.x, o.y));
+    c += texture2D(tex, uv + vec2(-o.x, o.y));
+    c += texture2D(tex, uv + vec2(o.x, -o.y));
+    c += texture2D(tex, uv + vec2(-o.x, -o.y));
+    gl_FragColor = (c / 8.0) * alpha;
+}
+"#;
+
+const KAWASE_UP: &str = r#"
+//_DEFINES_
+precision mediump float;
+uniform sampler2D tex;
+uniform float alpha;
+uniform vec2 texel_size;
+varying vec2 v_coords;
+void main() {
+    vec2 uv = v_coords;
+    vec2 o = texel_size;
+    vec4 c = texture2D(tex, uv + vec2(-o.x * 2.0, 0.0));
+    c += texture2D(tex, uv + vec2(o.x * 2.0, 0.0));
+    c += texture2D(tex, uv + vec2(0.0, -o.y * 2.0));
+    c += texture2D(tex, uv + vec2(0.0, o.y * 2.0));
+    c += texture2D(tex, uv + vec2(-o.x, o.y)) * 2.0;
+    c += texture2D(tex, uv + vec2(o.x, o.y)) * 2.0;
+    c += texture2D(tex, uv + vec2(-o.x, -o.y)) * 2.0;
+    c += texture2D(tex, uv + vec2(o.x, -o.y)) * 2.0;
+    c += texture2D(tex, uv) * 4.0;
+    gl_FragColor = (c / 16.0) * alpha;
+}
+"#;
+
+const CORNER_MASK: &str = r#"
+//_DEFINES_
+precision mediump float;
+uniform sampler2D tex;
+uniform float alpha;
+uniform vec2 rect_size;
+uniform float radius;
+varying vec2 v_coords;
+float sd_round(vec2 p, vec2 half_size, float r) {
+    vec2 q = abs(p - half_size) - (half_size - vec2(r));
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+void main() {
+    vec2 p = v_coords * rect_size;
+    float r = min(radius, min(rect_size.x, rect_size.y) * 0.5);
+    float d = sd_round(p, rect_size * 0.5, r);
+    float mask = smoothstep(-0.75, 0.75, d);
+    if (mask <= 0.001) discard;
+    vec4 c = texture2D(tex, v_coords);
+    gl_FragColor = vec4(c.rgb * c.a * mask, c.a * mask) * alpha;
+}
+"#;
+
+const BORDER_SHADER: &str = r#"
+precision mediump float;
+uniform vec2 size;
+uniform float alpha;
+uniform float radius;
+uniform float border_width;
+uniform vec4 color;
+varying vec2 v_coords;
+float sd_round(vec2 p, vec2 half_size, float r) {
+    vec2 q = abs(p - half_size) - (half_size - vec2(r));
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+void main() {
+    vec2 p = v_coords * size;
+    float r = min(radius, min(size.x, size.y) * 0.5);
+    float d = sd_round(p, size * 0.5, r);
+    float outer = smoothstep(0.75, -0.75, d);
+    float inner = smoothstep(0.75, -0.75, d + max(border_width, 0.0));
+    float mask = clamp(outer - inner, 0.0, 1.0) * alpha;
+    if (mask <= 0.001) discard;
+    gl_FragColor = vec4(color.rgb * color.a * mask, color.a * mask);
+}
+"#;
+
+const SHADOW_SHADER: &str = r#"
+precision mediump float;
+uniform vec2 size;
+uniform float alpha;
+uniform float pad;
+uniform float radius;
+varying vec2 v_coords;
+float sd_round(vec2 p, vec2 half_size, float r) {
+    vec2 q = abs(p - half_size) - (half_size - vec2(r));
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+void main() {
+    vec2 p = v_coords * size;
+    float r = min(radius, min(size.x, size.y) * 0.5);
+    float d = sd_round(p, size * 0.5, r);
+    if (d <= 0.0) discard;
+    float fall = 1.0 - smoothstep(0.0, max(pad, 0.001), d);
+    float a = fall * 0.35 * alpha;
+    gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+}
+"#;
+
+fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError> {
+    let kawase_down = renderer.compile_custom_texture_shader(
+        KAWASE_DOWN,
+        &[UniformName::new("texel_size", UniformType::_2f)],
+    )?;
+    let kawase_up = renderer.compile_custom_texture_shader(
+        KAWASE_UP,
+        &[UniformName::new("texel_size", UniformType::_2f)],
+    )?;
+    let corner_mask = renderer.compile_custom_texture_shader(
+        CORNER_MASK,
+        &[
+            UniformName::new("rect_size", UniformType::_2f),
+            UniformName::new("radius", UniformType::_1f),
+        ],
+    )?;
+    let border = renderer.compile_custom_pixel_shader(
+        BORDER_SHADER,
+        &[
+            UniformName::new("radius", UniformType::_1f),
+            UniformName::new("border_width", UniformType::_1f),
+            UniformName::new("color", UniformType::_4f),
+        ],
+    )?;
+    let shadow = renderer.compile_custom_pixel_shader(
+        SHADOW_SHADER,
+        &[
+            UniformName::new("pad", UniformType::_1f),
+            UniformName::new("radius", UniformType::_1f),
+        ],
+    )?;
+    Ok(ProgramSet {
+        kawase_down,
+        kawase_up,
+        corner_mask,
+        border,
+        shadow,
+    })
 }
 
-/// Builds the screen contents for the current active workspace (plus the
-/// outgoing workspace while the switch animation runs). Returns `None` when
-/// nothing is damaged and no frame is needed.
-pub fn build_scene<R>(
+fn ensure_programs(state: &mut Sora, renderer: &mut GlesRenderer) -> Option<ProgramSet> {
+    if state.render_resources.is_none() {
+        match compile_programs(renderer) {
+            Ok(programs) => {
+                state.render_resources = Some(RenderResources { programs });
+            }
+            Err(err) => {
+                tracing::warn!(error = ?err, "failed to compile appearance shaders");
+                return None;
+            }
+        }
+    }
+    state
+        .render_resources
+        .as_ref()
+        .map(|res| res.programs.clone())
+}
+
+/// Builds the scene for the active workspace (plus the outgoing workspace
+/// while the switch animation runs). Returns `None` when nothing is damaged.
+pub fn build_scene(
     state: &mut Sora,
-    renderer: &mut R,
+    renderer: &mut GlesRenderer,
     size: Size<i32, Physical>,
     scale: Scale<f64>,
     render_debug: bool,
     draw_cursor: bool,
-) -> Option<Scene<R>>
-where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
-{
+) -> Option<Scene> {
     let output = state.output.clone();
     let clear_color = color(state.config.decoration.background);
-    let border_active = color(state.config.decoration.border_active);
-    let border_inactive = color(state.config.decoration.border_inactive);
-    let border_width = state.config.decoration.border_width;
-
+    let appearance = state.config.appearance.clone();
     let active = state.active_workspace;
     let (anim_prev, anim_dir, anim_p) = match &state.ws_anim {
         Some(a) => (Some(a.prev), a.dir, a.spring.value),
@@ -159,38 +410,12 @@ where
     }
     damage?;
 
-    fn cached_solid<R: ImportAll + ImportMem>(
-        cache: &mut HashMap<(crate::layout::WindowId, u8), SolidColorBuffer>,
-        key: (crate::layout::WindowId, u8),
-        rect: Rectangle<i32, Physical>,
-        color: Color32F,
-        scale: Scale<f64>,
-    ) -> SoraRenderElement<R> {
-        let logical = Size::from((
-            (rect.size.w as f64 / scale.x).round().max(1.0) as i32,
-            (rect.size.h as f64 / scale.x).round().max(1.0) as i32,
-        ));
-        let buffer = cache
-            .entry(key)
-            .or_insert_with(|| SolidColorBuffer::new(logical, color));
-        buffer.update(logical, color);
-        SoraRenderElement::Solid(SolidColorRenderElement::from_buffer(
-            buffer,
-            rect.loc,
-            scale,
-            1.0,
-            Kind::Unspecified,
-        ))
-    }
-
-    let mut solid_cache = std::mem::take(&mut state.solid_cache);
     let focused = state.focused;
-    // Both consumers (`draw_render_elements` and `DrmOutput::render_frame`)
-    // expect elements in front-to-back order (topmost first).
-    let mut elements: Vec<SoraRenderElement<R>> = Vec::new();
+    let mut background: Vec<SoraRenderElement> = Vec::new();
+    let mut overlay: Vec<SoraRenderElement> = Vec::new();
+    let mut windows: Vec<WindowGroup> = Vec::new();
 
-    // Software cursor on top of everything (DRM native backend; winit has
-    // the host compositor cursor).
+    // Cursor is topmost (front-to-back list: cursor first).
     if draw_cursor {
         let status = state.cursor_status.clone();
         match status {
@@ -211,16 +436,15 @@ where
                         state.pointer_pos.y - hotspot.y as f64,
                     ))
                     .to_physical_precise_round(scale);
-                    let cursor_elements: Vec<SoraRenderElement<R>> =
-                        render_elements_from_surface_tree(
-                            renderer,
-                            &surface,
-                            loc,
-                            scale,
-                            1.0,
-                            Kind::Cursor,
-                        );
-                    elements.extend(cursor_elements);
+                    let cursor_elements: Vec<SoraRenderElement> = render_elements_from_surface_tree(
+                        renderer,
+                        &surface,
+                        loc,
+                        scale,
+                        1.0,
+                        Kind::Cursor,
+                    );
+                    overlay.extend(cursor_elements);
                 }
             }
             CursorImageStatus::Named(icon) => {
@@ -236,16 +460,18 @@ where
                         state.pointer_pos.y - *yhot as f64,
                     ))
                     .to_physical_precise_round(scale);
-                    if let Ok(element) = MemoryRenderBufferRenderElement::<R>::from_buffer(
-                        renderer,
-                        loc,
-                        buffer,
-                        Some(1.0),
-                        None,
-                        None,
-                        Kind::Cursor,
-                    ) {
-                        elements.push(SoraRenderElement::Memory(element));
+                    if let Ok(element) =
+                        MemoryRenderBufferRenderElement::<GlesRenderer>::from_buffer(
+                            renderer,
+                            loc,
+                            buffer,
+                            Some(1.0),
+                            None,
+                            None,
+                            Kind::Cursor,
+                        )
+                    {
+                        overlay.push(SoraRenderElement::Memory(element));
                     }
                 }
             }
@@ -267,17 +493,16 @@ where
                 )
             });
             match element {
-                Ok(Some(el)) => elements.push(SoraRenderElement::Surface(el)),
+                Ok(Some(el)) => overlay.push(SoraRenderElement::Surface(el)),
                 Ok(None) => {}
                 Err(err) => tracing::warn!(error = ?err, "lock surface render failed"),
             }
         }
     }
 
-    // Layer surfaces, collected with their stacking order. Within a single
-    // layer surface smithay already returns elements front-to-back.
-    let mut layer_below: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
-    let mut layer_above: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
+    // Layer surfaces, collected with their stacking order.
+    let mut layer_below: Vec<(u8, usize, Vec<SoraRenderElement>)> = Vec::new();
+    let mut layer_above: Vec<(u8, usize, Vec<SoraRenderElement>)> = Vec::new();
     {
         let map = layer_map_for_output(&output);
         for (index, layer) in map.layers().enumerate() {
@@ -288,7 +513,7 @@ where
                 continue;
             }
             let loc = geom.loc.to_physical_precise_round(scale);
-            let layer_elements: Vec<SoraRenderElement<R>> =
+            let layer_elements: Vec<SoraRenderElement> =
                 AsRenderElements::render_elements(layer, renderer, loc, scale, 1.0);
             let order = match layer.layer() {
                 WlrLayer::Background => 0,
@@ -304,18 +529,19 @@ where
         }
     }
 
-    // Top/Overlay layer surfaces (bars, launchers) in front of windows.
+    // Top/Overlay layers sit above windows but below lock/cursor.
     layer_above
         .sort_by_key(|(order, index, _)| (std::cmp::Reverse(*order), std::cmp::Reverse(*index)));
+    let mut top_elements: Vec<SoraRenderElement> = Vec::new();
     for (_, _, layer_elements) in layer_above {
-        elements.extend(layer_elements);
+        top_elements.extend(layer_elements);
     }
+    // Insert top layers after cursor/lock in the front-to-back overlay list:
+    // overlay currently = [cursor, lock...], so append top layers at the end
+    // (they are behind cursor/lock).
+    overlay.extend(top_elements);
 
-    // Windows from front to back. `AsRenderElements` for a window returns
-    // its whole surface tree (subsurfaces, popups, toplevel) already
-    // front-to-back; keep that order intact. Borders go above the content,
-    // shadows below it.
-    let mut prepared: Vec<(crate::layout::WindowId, Vec<SoraRenderElement<R>>)> = Vec::new();
+    // Windows (state.windows is back-to-front z-order).
     for entry in state
         .windows
         .iter()
@@ -335,100 +561,292 @@ where
         }
         let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
             .to_physical_precise_round(scale);
-        let surface_elements: Vec<SoraRenderElement<R>> = AsRenderElements::render_elements(
-            &entry.window,
-            renderer,
-            loc,
-            scale,
-            (entry.alpha.value * entry.opacity as f64) as f32,
-        );
-        prepared.push((entry.id, surface_elements));
-    }
-    for (id, surface_elements) in prepared.into_iter().rev() {
-        let Some(entry) = state.windows.iter().find(|entry| entry.id == id) else {
-            continue;
-        };
-        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
-            .to_physical_precise_round(scale);
         let win_size = entry
             .window
             .geometry()
             .size
             .to_physical_precise_round(scale);
-        let outer = Rectangle::new(loc, win_size);
-        let visible = outer.size.w > 0 && outer.size.h > 0;
-
-        if visible && border_width > 0 {
-            let bw = (scale.x * border_width as f64).round().max(0.0) as i32;
-            if bw > 0 {
-                let border_color = if focused == Some(id) {
-                    border_active
-                } else {
-                    border_inactive
-                };
-                let bars = [
-                    Rectangle::new(outer.loc, Size::from((outer.size.w, bw))),
-                    Rectangle::new(
-                        Point::<i32, Physical>::from((
-                            outer.loc.x,
-                            outer.loc.y + outer.size.h - bw,
-                        )),
-                        Size::from((outer.size.w, bw)),
-                    ),
-                    Rectangle::new(outer.loc, Size::from((bw, outer.size.h))),
-                    Rectangle::new(
-                        Point::<i32, Physical>::from((
-                            outer.loc.x + outer.size.w - bw,
-                            outer.loc.y,
-                        )),
-                        Size::from((bw, outer.size.h)),
-                    ),
-                ];
-                for (slot, bar) in bars.into_iter().enumerate() {
-                    elements.push(cached_solid(
-                        &mut solid_cache,
-                        (id, 2 + slot as u8),
-                        bar,
-                        border_color,
-                        scale,
-                    ));
-                }
-            }
+        if win_size.w <= 0 || win_size.h <= 0 {
+            continue;
         }
-        elements.extend(surface_elements);
-        if visible && entry.floating {
-            for (slot, (off, alpha)) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)]
-                .into_iter()
-                .enumerate()
-                .rev()
-            {
-                let rect = Rectangle::new(
-                    Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
-                    win_size,
-                );
-                elements.push(cached_solid(
-                    &mut solid_cache,
-                    (id, slot as u8),
-                    rect,
-                    Color32F::new(0.0, 0.0, 0.0, alpha * entry.opacity),
-                    scale,
-                ));
-            }
-        }
+        let alpha = (entry.alpha.value * entry.opacity as f64 * appearance.opacity as f64) as f32;
+        let surface_elements: Vec<SoraRenderElement> =
+            AsRenderElements::render_elements(&entry.window, renderer, loc, scale, alpha);
+        let border_color = if focused == Some(entry.id) {
+            color(appearance.active_border_color)
+        } else {
+            color(appearance.inactive_border_color)
+        };
+        windows.push(WindowGroup {
+            rect: Rectangle::new(loc, win_size),
+            elements: surface_elements,
+            floating: entry.floating,
+            border_color,
+        });
     }
 
-    // Layer surfaces below windows (Background/Bottom), frontmost first.
+    // Background layers, front-to-back.
     layer_below
         .sort_by_key(|(order, index, _)| (std::cmp::Reverse(*order), std::cmp::Reverse(*index)));
     for (_, _, layer_elements) in layer_below {
-        elements.extend(layer_elements);
+        background.extend(layer_elements);
     }
 
-    state.solid_cache = solid_cache;
     Some(Scene {
-        elements,
+        background,
+        windows,
+        overlay,
         clear_color,
+        border_width: scale.x as f32 * appearance.border_width as f32,
+        border_radius: scale.x as f32 * appearance.border_radius as f32,
     })
+}
+
+fn draw_elements(
+    frame: &mut GlesFrame<'_, '_>,
+    elements: &[SoraRenderElement],
+    scale: Scale<f64>,
+) -> Result<(), GlesError> {
+    for element in elements.iter().rev() {
+        let geometry = element.geometry(scale);
+        if geometry.size.w <= 0 || geometry.size.h <= 0 {
+            continue;
+        }
+        let src = element.src();
+        let damage = [Rectangle::from_size(geometry.size)];
+        RenderElement::<GlesRenderer>::draw(element, frame, src, geometry, &damage, &[])?;
+    }
+    Ok(())
+}
+
+fn render_background(
+    renderer: &mut GlesRenderer,
+    scene: &Scene,
+    size: Size<i32, Physical>,
+    scale: Scale<f64>,
+    appearance: &AppearanceConfig,
+    programs: &ProgramSet,
+) -> Result<GlesTexture, GlesError> {
+    let tex_size = Size::<i32, BufferCoords>::from((size.w, size.h));
+    let mut base = Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, tex_size)?;
+    {
+        let mut framebuffer = renderer.bind(&mut base)?;
+        let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
+        let full = Rectangle::from_size(size);
+        frame.clear(scene.clear_color, &[full])?;
+        draw_elements(&mut frame, &scene.background, scale)?;
+        let _ = frame.finish()?;
+    }
+    if !appearance.blur_enabled || scene.background.is_empty() {
+        return Ok(base);
+    }
+    let levels = appearance.blur_passes.clamp(1, 4) as usize;
+    let factor = (appearance.blur_radius.max(1) as f32 / 12.0).clamp(0.5, 8.0);
+    let mut current = base;
+    let mut down_sizes: Vec<Size<i32, Physical>> = Vec::new();
+    for level in 1..=levels {
+        let divisor = 1 << level;
+        let down_size = Size::from(((size.w / divisor).max(1), (size.h / divisor).max(1)));
+        let mut dst = Offscreen::<GlesTexture>::create_buffer(
+            renderer,
+            Fourcc::Abgr8888,
+            Size::<i32, BufferCoords>::from((down_size.w, down_size.h)),
+        )?;
+        {
+            let src_size = current.size();
+            let mut framebuffer = renderer.bind(&mut dst)?;
+            let mut frame = renderer.render(&mut framebuffer, down_size, Transform::Flipped180)?;
+            let dest = Rectangle::from_size(down_size);
+            let damage = Rectangle::from_size(down_size);
+            let texel = (
+                factor * 0.5 / src_size.w.max(1) as f32,
+                factor * 0.5 / src_size.h.max(1) as f32,
+            );
+            frame.render_texture_from_to(
+                &current,
+                Rectangle::from_size(src_size.to_f64()),
+                dest,
+                &[damage],
+                &[],
+                Transform::Normal,
+                1.0,
+                Some(&programs.kawase_down),
+                &[Uniform::new(
+                    "texel_size",
+                    UniformValue::_2f(texel.0, texel.1),
+                )],
+            )?;
+            let _ = frame.finish()?;
+        }
+        down_sizes.push(down_size);
+        current = dst;
+    }
+    for level in (0..levels).rev() {
+        let target_size = if level == 0 {
+            size
+        } else {
+            down_sizes[level - 1]
+        };
+        let mut dst = Offscreen::<GlesTexture>::create_buffer(
+            renderer,
+            Fourcc::Abgr8888,
+            Size::<i32, BufferCoords>::from((target_size.w, target_size.h)),
+        )?;
+        {
+            let src_size = current.size();
+            let mut framebuffer = renderer.bind(&mut dst)?;
+            let mut frame =
+                renderer.render(&mut framebuffer, target_size, Transform::Flipped180)?;
+            let dest = Rectangle::from_size(target_size);
+            let damage = Rectangle::from_size(target_size);
+            let texel = (
+                factor * 0.5 / target_size.w.max(1) as f32,
+                factor * 0.5 / target_size.h.max(1) as f32,
+            );
+            frame.render_texture_from_to(
+                &current,
+                Rectangle::from_size(src_size.to_f64()),
+                dest,
+                &[damage],
+                &[],
+                Transform::Normal,
+                1.0,
+                Some(&programs.kawase_up),
+                &[Uniform::new(
+                    "texel_size",
+                    UniformValue::_2f(texel.0, texel.1),
+                )],
+            )?;
+            let _ = frame.finish()?;
+        }
+        current = dst;
+    }
+    Ok(current)
+}
+
+/// Builds the scene and renders (and optionally blurs) its background layer
+/// into an offscreen texture.
+pub fn prepare_scene(
+    state: &mut Sora,
+    renderer: &mut GlesRenderer,
+    size: Size<i32, Physical>,
+    scale: Scale<f64>,
+    render_debug: bool,
+    draw_cursor: bool,
+) -> Option<PreparedScene> {
+    let programs = ensure_programs(state, renderer)?;
+    let scene = build_scene(state, renderer, size, scale, render_debug, draw_cursor)?;
+    let appearance = state.config.appearance.clone();
+    let background = match render_background(renderer, &scene, size, scale, &appearance, &programs)
+    {
+        Ok(texture) => texture,
+        Err(err) => {
+            tracing::warn!(error = ?err, "background render failed");
+            return None;
+        }
+    };
+    Some(PreparedScene {
+        scene,
+        background,
+        programs,
+        size,
+    })
+}
+
+/// Draws a prepared scene into an active GLES frame.
+pub fn draw_prepared(
+    frame: &mut GlesFrame<'_, '_>,
+    prepared: &PreparedScene,
+    scale: Scale<f64>,
+) -> Result<(), GlesError> {
+    let size = prepared.size;
+    let full = Rectangle::from_size(size);
+    // Base: background (wallpaper) texture, blurred if enabled.
+    frame.render_texture_from_to(
+        &prepared.background,
+        Rectangle::from_size(prepared.background.size().to_f64()),
+        full,
+        &[full],
+        &[],
+        Transform::Normal,
+        1.0,
+        None,
+        &[],
+    )?;
+
+    let radius = prepared.scene.border_radius;
+    let border_width = prepared.scene.border_width;
+
+    for group in &prepared.scene.windows {
+        let rect = group.rect;
+        if group.floating {
+            let pad = (10.0 * scale.x).round().max(1.0) as f32;
+            let expanded = Rectangle::new(
+                Point::<i32, Physical>::from((rect.loc.x - pad as i32, rect.loc.y - pad as i32)),
+                Size::from((rect.size.w + pad as i32 * 2, rect.size.h + pad as i32 * 2)),
+            );
+            let dest_size = Size::<i32, BufferCoords>::from((expanded.size.w, expanded.size.h));
+            let src = Rectangle::from_size(dest_size.to_f64());
+            frame.render_pixel_shader_to(
+                &prepared.programs.shadow,
+                src,
+                expanded,
+                dest_size,
+                Some(&[Rectangle::from_size(expanded.size)]),
+                1.0,
+                &[
+                    Uniform::new("pad", UniformValue::_1f(pad)),
+                    Uniform::new("radius", UniformValue::_1f(radius)),
+                ],
+            )?;
+        }
+        draw_elements(frame, &group.elements, scale)?;
+        if radius > 0.0 && rect.size.w > 0 && rect.size.h > 0 {
+            let src = Rectangle::new(
+                Point::<f64, BufferCoords>::from((rect.loc.x as f64, rect.loc.y as f64)),
+                Size::<f64, BufferCoords>::from((rect.size.w as f64, rect.size.h as f64)),
+            );
+            let damage = [Rectangle::from_size(rect.size)];
+            frame.render_texture_from_to(
+                &prepared.background,
+                src,
+                rect,
+                &damage,
+                &[],
+                Transform::Normal,
+                1.0,
+                Some(&prepared.programs.corner_mask),
+                &[
+                    Uniform::new(
+                        "rect_size",
+                        UniformValue::_2f(rect.size.w as f32, rect.size.h as f32),
+                    ),
+                    Uniform::new("radius", UniformValue::_1f(radius)),
+                ],
+            )?;
+        }
+        if border_width > 0.0 && rect.size.w > 0 && rect.size.h > 0 {
+            let dest_size = Size::<i32, BufferCoords>::from((rect.size.w, rect.size.h));
+            let src = Rectangle::from_size(dest_size.to_f64());
+            let c = group.border_color;
+            frame.render_pixel_shader_to(
+                &prepared.programs.border,
+                src,
+                rect,
+                dest_size,
+                Some(&[Rectangle::from_size(rect.size)]),
+                1.0,
+                &[
+                    Uniform::new("radius", UniformValue::_1f(radius)),
+                    Uniform::new("border_width", UniformValue::_1f(border_width)),
+                    Uniform::new("color", UniformValue::_4f(c.r(), c.g(), c.b(), c.a())),
+                ],
+            )?;
+        }
+    }
+
+    draw_elements(frame, &prepared.scene.overlay, scale)?;
+    Ok(())
 }
 
 /// Sends frame callbacks and clears per-window dirty flags after a frame was
@@ -458,7 +876,8 @@ pub fn finish_frame(state: &mut Sora, start: Instant) {
     state.full_damage = false;
 }
 
-/// Winit frame path: clear, draw the scene and submit.
+/// Winit frame path: prepare the scene, satisfy screencopy requests and
+/// composite the final frame.
 pub fn render_frame(
     state: &mut Sora,
     backend: &mut WinitGraphicsBackend<GlesRenderer>,
@@ -469,19 +888,23 @@ pub fn render_frame(
     let size = backend.window_size();
     {
         let (renderer, mut framebuffer) = backend.bind()?;
-        let Some(scene) = build_scene(state, renderer, size, scale, render_debug, false) else {
+        let Some(prepared) = prepare_scene(state, renderer, size, scale, render_debug, false)
+        else {
             return Ok(false);
         };
-        crate::screencopy::capture_pending(state, renderer, &scene, size, scale);
+        crate::screencopy::capture_pending(state, renderer, &prepared, size, scale);
         let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
-        let full = Rectangle::from_size(size);
-        frame.clear(scene.clear_color, &[full])?;
-        draw_render_elements(&mut frame, scale.to_f64(), &scene.elements, &[full])?;
+        draw_prepared(&mut frame, &prepared, scale)?;
         let _ = frame.finish()?;
     }
     finish_frame(state, start);
     backend.submit(Some(&[Rectangle::from_size(size)]))?;
     Ok(true)
+}
+
+/// Background clear color for the output.
+pub fn clear_color(state: &Sora) -> Color32F {
+    color(state.config.decoration.background)
 }
 
 /// Effective output scale from the current wl_output state.
