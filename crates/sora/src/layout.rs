@@ -9,6 +9,45 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 /// Stable identifier of a tiled window.
 pub type WindowId = u64;
 
+/// Available tiling layout algorithms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LayoutMode {
+    /// Spiral dwindle tree (the original Hyprland-style layout).
+    #[default]
+    Spiral,
+    /// One master window on the left, remaining windows stacked on the right.
+    Master,
+    /// Uniform grid of windows.
+    Grid,
+}
+
+impl LayoutMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Spiral => "spiral",
+            Self::Master => "master",
+            Self::Grid => "grid",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.to_lowercase().as_str() {
+            "spiral" | "dwindle" => Some(Self::Spiral),
+            "master" => Some(Self::Master),
+            "grid" => Some(Self::Grid),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Spiral => Self::Master,
+            Self::Master => Self::Grid,
+            Self::Grid => Self::Spiral,
+        }
+    }
+}
+
 /// Direction in which a split container divides its area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Orientation {
@@ -58,11 +97,23 @@ pub struct Layout {
     gap_inner: i32,
     /// Extra margin around the whole tiling area, in logical pixels.
     gap_outer: i32,
+    /// Active tiling mode for this workspace.
+    mode: LayoutMode,
 }
 
 impl Layout {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn mode(&self) -> LayoutMode {
+        self.mode
+    }
+
+    /// Changes the tiling algorithm; geometry is recomputed on the next
+    /// layout pass.
+    pub fn set_mode(&mut self, mode: LayoutMode) {
+        self.mode = mode;
     }
 
     /// Legacy single-gap setter: `gap` between windows plus a `gap / 2`
@@ -189,24 +240,20 @@ impl Layout {
         area: Rectangle<i32, Logical>,
         mut f: impl FnMut(WindowId, Rectangle<i32, Logical>),
     ) {
-        if let Some(root) = &self.root {
-            let area = if self.gap_outer > 0 {
-                let inset = self.gap_outer;
-                if area.size.w > inset * 2 && area.size.h > inset * 2 {
-                    Rectangle::new(
-                        area.loc + Point::from((inset, inset)),
-                        Size::from((area.size.w - inset * 2, area.size.h - inset * 2)),
-                    )
-                } else {
-                    Rectangle::new(
-                        area.loc + Point::from((inset, inset)),
-                        Size::from((area.size.w.max(0), area.size.h.max(0))),
-                    )
-                }
-            } else {
-                area
-            };
-            assign(root, area, self.gap_inner, &mut f);
+        let Some(root) = &self.root else {
+            return;
+        };
+        let area = self.inset_outer(area);
+        match self.mode {
+            LayoutMode::Spiral => assign(root, area, self.gap_inner, &mut f),
+            LayoutMode::Master => {
+                let order: Vec<WindowId> = self.order();
+                assign_master(&order, area, self.gap_inner, &mut f);
+            }
+            LayoutMode::Grid => {
+                let order: Vec<WindowId> = self.order();
+                assign_grid(&order, area, self.gap_inner, &mut f);
+            }
         }
     }
 }
@@ -350,6 +397,120 @@ fn assign(
             assign(&s.first, a, gap, f);
             assign(&s.second, b, gap, f);
         }
+    }
+}
+
+impl Layout {
+    fn inset_outer(&self, area: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        let inset = self.gap_outer.max(0);
+        if inset == 0 {
+            return area;
+        }
+        let w = (area.size.w - inset * 2).max(0);
+        let h = (area.size.h - inset * 2).max(0);
+        Rectangle::new(area.loc + Point::from((inset, inset)), Size::from((w, h)))
+    }
+}
+
+fn leaf_rect(
+    cell: Rectangle<i32, Logical>,
+    gap: i32,
+    f: &mut impl FnMut(WindowId, Rectangle<i32, Logical>),
+    id: WindowId,
+) {
+    if gap <= 0 {
+        f(id, cell);
+        return;
+    }
+    let (loc, size) = if cell.size.w > gap && cell.size.h > gap {
+        let inset = gap / 2;
+        (
+            cell.loc + Point::from((inset, inset)),
+            Size::from((cell.size.w - gap, cell.size.h - gap)),
+        )
+    } else {
+        (
+            cell.loc,
+            Size::from((cell.size.w.max(0), cell.size.h.max(0))),
+        )
+    };
+    f(id, Rectangle::new(loc, size));
+}
+
+fn split_span(start: i32, total: i32, index: i32, parts: i32) -> (i32, i32) {
+    if parts <= 0 {
+        return (start, 0);
+    }
+    let a = ((total as f32) * (index as f32) / (parts as f32)).round() as i32;
+    let b = ((total as f32) * ((index + 1) as f32) / (parts as f32)).round() as i32;
+    (start + a, (b - a).max(0))
+}
+
+fn assign_master(
+    order: &[WindowId],
+    area: Rectangle<i32, Logical>,
+    gap: i32,
+    f: &mut impl FnMut(WindowId, Rectangle<i32, Logical>),
+) {
+    let Some((&master, rest)) = order.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        leaf_rect(area, gap, f, master);
+        return;
+    }
+    let master_w = if area.size.w <= 1 {
+        area.size.w
+    } else {
+        ((area.size.w as f32) * 0.6)
+            .round()
+            .clamp(1.0, area.size.w as f32 - 1.0) as i32
+    };
+    leaf_rect(
+        Rectangle::new(area.loc, Size::from((master_w, area.size.h))),
+        gap,
+        f,
+        master,
+    );
+    let col_x = area.loc.x + master_w;
+    let col_w = area.size.w - master_w;
+    let count = rest.len() as i32;
+    for (index, &id) in rest.iter().enumerate() {
+        let (dy, h) = split_span(area.loc.y, area.size.h, index as i32, count);
+        leaf_rect(
+            Rectangle::new(Point::from((col_x, dy)), Size::from((col_w, h))),
+            gap,
+            f,
+            id,
+        );
+    }
+}
+
+fn assign_grid(
+    order: &[WindowId],
+    area: Rectangle<i32, Logical>,
+    gap: i32,
+    f: &mut impl FnMut(WindowId, Rectangle<i32, Logical>),
+) {
+    let count = order.len() as i32;
+    if count == 0 {
+        return;
+    }
+    let cols = (count as f32).sqrt().ceil() as i32;
+    let cols = cols.max(1);
+    let rows = ((count + cols - 1) / cols).max(1);
+    for (index, &id) in order.iter().enumerate() {
+        let index = index as i32;
+        let col = index % cols;
+        let row = index / cols;
+        let (dx, w) = split_span(area.loc.x, area.size.w, col, cols);
+        let (dy, h) = split_span(area.loc.y, area.size.h, row, rows);
+        leaf_rect(
+            Rectangle::new(Point::from((dx, dy)), Size::from((w, h))),
+            gap,
+            f,
+            id,
+        );
     }
 }
 
@@ -556,5 +717,45 @@ mod tests {
         }
         let total: i32 = rs.iter().map(|(_, r)| r.size.w * r.size.h).sum();
         assert_eq!(total, 100 * 100);
+    }
+
+    #[test]
+    fn master_layout_places_master_left_and_stacks_rest() {
+        let mut l = Layout::new();
+        l.set_mode(LayoutMode::Master);
+        for id in 1..=3 {
+            l.insert(id, Some(id - 1), Orientation::Horizontal);
+        }
+        let rs = rects(&l, 100, 60);
+        // First window gets 60% width and full height.
+        assert_eq!(rs[0].0, 1);
+        assert_eq!(
+            rs[0].1,
+            Rectangle::new(Point::from((0, 0)), Size::from((60, 60)))
+        );
+        // Remaining two split the right column vertically.
+        assert_eq!(rs[1].1.loc, Point::from((60, 0)));
+        assert_eq!(rs[1].1.size, Size::from((40, 30)));
+        assert_eq!(rs[2].1.loc, Point::from((60, 30)));
+        assert_eq!(rs[2].1.size, Size::from((40, 30)));
+    }
+
+    #[test]
+    fn grid_layout_arranges_uniform_cells() {
+        let mut l = Layout::new();
+        l.set_mode(LayoutMode::Grid);
+        for id in 1..=4 {
+            l.insert(id, Some(id - 1), Orientation::Horizontal);
+        }
+        let rs = rects(&l, 100, 60);
+        assert_eq!(rs.len(), 4);
+        assert_eq!(
+            rs[0].1,
+            Rectangle::new(Point::from((0, 0)), Size::from((50, 30)))
+        );
+        assert_eq!(
+            rs[3].1,
+            Rectangle::new(Point::from((50, 30)), Size::from((50, 30)))
+        );
     }
 }

@@ -6,6 +6,9 @@
 //! sora-cli workspace 2
 //! sora-cli focus next
 //! sora-cli workspaces
+//! sora-cli tags
+//! sora-cli layout master
+//! sora-cli layout next
 //! ```
 
 use std::{

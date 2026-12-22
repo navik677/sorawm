@@ -92,6 +92,9 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
             };
             state.swap_focused(delta);
         }
+        config::Action::LayoutNext => {
+            state.cycle_layout();
+        }
         config::Action::Spawn(cmd) => spawn_command(&cmd, &state.wayland_display, state.x_display),
     }
     true

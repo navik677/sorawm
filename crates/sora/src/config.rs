@@ -21,6 +21,8 @@
 
 use std::path::Path;
 
+use crate::layout::LayoutMode;
+
 /// Key modifiers recognized in `keys`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modifier {
@@ -66,6 +68,8 @@ pub enum Action {
     ToggleMinimized,
     SwapNext,
     SwapPrev,
+    /// Cycle the active workspace through spiral -> master -> grid.
+    LayoutNext,
     /// Spawn a shell command (config field `command`) as a detached child
     /// pointed at sora's Wayland socket.
     Spawn(String),
@@ -291,6 +295,8 @@ pub struct Config {
     pub monitors: Vec<MonitorConfig>,
     pub decoration: DecorationConfig,
     pub appearance: AppearanceConfig,
+    /// Default tiling algorithm for newly created workspaces.
+    pub layout: LayoutMode,
     pub window_rules: Vec<WindowRule>,
     /// Commands executed once at compositor startup.
     pub autostart: Vec<String>,
@@ -414,6 +420,7 @@ pub fn default_binds() -> Vec<Bind> {
     push("alt", "v", Action::ToggleFloating);
     push("alt", "f", Action::ToggleFullscreen);
     push("alt", "m", Action::ToggleMinimized);
+    push("alt", "r", Action::LayoutNext);
     push("alt shift", "m", Action::ToggleMaximized);
     push("alt shift", "q", Action::Exit);
     push("alt", "enter", Action::Spawn("kitty".to_string()));
@@ -444,6 +451,7 @@ pub fn default_config() -> Config {
         monitors: Vec::new(),
         decoration: DecorationConfig::default(),
         appearance: AppearanceConfig::default(),
+        layout: LayoutMode::Spiral,
         window_rules: Vec::new(),
         autostart: Vec::new(),
         binds: default_binds(),
@@ -469,6 +477,12 @@ pub fn load(path: &Path) -> Result<Config, String> {
         if let Some(gap) = general.get("gap").and_then(|g| g.as_integer()) {
             config.gap = gap.max(0) as i32;
             config.appearance.gaps_in = config.gap;
+        }
+        if let Some(layout) = general.get("layout").and_then(|v| v.as_str()) {
+            match LayoutMode::parse(layout) {
+                Some(mode) => config.layout = mode,
+                None => tracing::warn!(layout, "config: unknown layout"),
+            }
         }
     }
 
@@ -686,6 +700,7 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 "toggleminimized" => Action::ToggleMinimized,
                 "swapnext" => Action::SwapNext,
                 "swapprev" => Action::SwapPrev,
+                "layoutnext" => Action::LayoutNext,
                 "spawn" => {
                     if command.is_empty() {
                         tracing::warn!("config: spawn bind without command");
@@ -894,6 +909,32 @@ mod tests {
         assert_eq!(a.blur_radius, 18);
         assert_eq!(a.blur_passes, 4);
         assert_eq!(config.gaps(), (8, 14));
+    }
+
+    #[test]
+    fn parses_layout_setting_and_action() {
+        let toml = r#"
+            [general]
+            layout = "master"
+
+            [[bind]]
+            keys = "alt"
+            key = "r"
+            action = "layoutnext"
+        "#;
+        let path = std::env::temp_dir().join("sora-config-layout-test.toml");
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.layout, LayoutMode::Master);
+        assert_eq!(config.binds.len(), 1);
+        assert_eq!(config.binds[0].action, Action::LayoutNext);
+        // Unknown layout names are ignored, keeping the default.
+        let toml = "[general]\nlayout = \"bogus\"\n";
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.layout, LayoutMode::Spiral);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, collections::HashMap, os::unix::io::OwnedFd};
 
-use crate::layout::{Layout, Orientation, WindowId};
+use crate::layout::{Layout, LayoutMode, Orientation, WindowId};
 use smithay::{
     backend::{
         allocator::{Buffer as _, dmabuf::Dmabuf, format::FormatSet},
@@ -1044,9 +1044,11 @@ impl Sora {
             }
         } else {
             let (gaps_in, gaps_out) = self.config.gaps();
+            let default_mode = self.config.layout;
             self.layouts.resize_with(count, || {
                 let mut layout = Layout::new();
                 layout.set_gaps(gaps_in, gaps_out);
+                layout.set_mode(default_mode);
                 layout
             });
             self.workspace_focus.resize(count, None);
@@ -1195,6 +1197,41 @@ impl Sora {
         entry.dirty = true;
         self.layout_dirty = true;
         self.full_damage = true;
+    }
+
+    /// Tiling algorithm used by the active workspace.
+    pub fn active_layout(&self) -> LayoutMode {
+        self.layouts[self.active_workspace].mode()
+    }
+
+    /// Switches the active workspace to `mode` and queues a relayout.
+    pub fn set_layout_mode(&mut self, mode: LayoutMode) {
+        let workspace = self.active_workspace;
+        if self.layouts[workspace].mode() != mode {
+            self.layouts[workspace].set_mode(mode);
+            self.layout_dirty = true;
+            self.full_damage = true;
+        }
+    }
+
+    /// Cycles the active workspace layout (`spiral -> master -> grid`).
+    pub fn cycle_layout(&mut self) -> LayoutMode {
+        let next = self.active_layout().next();
+        self.set_layout_mode(next);
+        next
+    }
+
+    /// Indices of workspaces that currently hold at least one visible window.
+    pub fn occupied_tags(&self) -> Vec<usize> {
+        let mut occupied: Vec<usize> = self
+            .windows
+            .iter()
+            .filter(|entry| !entry.utility && !entry.minimized)
+            .map(|entry| entry.workspace)
+            .collect();
+        occupied.sort_unstable();
+        occupied.dedup();
+        occupied
     }
 
     /// Index of the window owning a toplevel surface, if mapped.

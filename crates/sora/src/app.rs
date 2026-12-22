@@ -154,8 +154,10 @@ impl App {
         let (gaps_in, gaps_out) = self.state.config.gaps();
         let workspaces = self.state.config.workspaces;
         self.state.set_workspace_count(workspaces);
+        let default_mode = self.state.config.layout;
         for layout in &mut self.state.layouts {
             layout.set_gaps(gaps_in, gaps_out);
+            layout.set_mode(default_mode);
         }
 
         // Update the XKB keymap in place.

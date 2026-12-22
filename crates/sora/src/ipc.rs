@@ -15,7 +15,7 @@ use std::{
 
 use calloop::{LoopHandle, PostAction, generic::Generic};
 
-use crate::{App, state::Sora};
+use crate::{App, layout::LayoutMode, state::Sora};
 
 /// Maximum bytes accepted for a single request line.
 const MAX_REQUEST_BYTES: usize = 1024;
@@ -39,6 +39,7 @@ fn write_stream(stream: &SharedStream, bytes: &[u8]) -> io::Result<()> {
 struct Subscriber {
     stream: SharedStream,
     last_workspace: String,
+    last_tags: String,
     last_active: String,
 }
 
@@ -46,6 +47,22 @@ fn workspace_line(state: &Sora) -> String {
     format!(
         "workspace active={} count={}",
         state.active_workspace,
+        state.layouts.len()
+    )
+}
+
+fn tags_line(state: &Sora) -> String {
+    let occupied = state
+        .occupied_tags()
+        .iter()
+        .map(|tag| tag.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "tags active={} occupied={} layout={} count={}",
+        state.active_workspace,
+        occupied,
+        state.active_layout().name(),
         state.layouts.len()
     )
 }
@@ -208,13 +225,14 @@ impl IpcConn {
         if request == "subscribe" {
             tracing::debug!("ipc subscribe");
             let ws = workspace_line(&app.state);
+            let tg = tags_line(&app.state);
             let aw = active_window_line(&app.state);
-            let init = format!("{ws}\n{aw}\n");
+            let init = format!("{ws}\n{tg}\n{aw}\n");
             if write_stream(&self.stream, init.as_bytes()).is_err() {
                 return PostAction::Remove;
             }
             if let Some(ipc) = &app.ipc {
-                ipc.add_subscriber(self.stream.clone(), ws, aw);
+                ipc.add_subscriber(self.stream.clone(), ws, tg, aw);
             }
             self.subscribed.set(true);
             return PostAction::Continue;
@@ -228,10 +246,11 @@ impl IpcConn {
 }
 
 impl IpcServer {
-    fn add_subscriber(&self, stream: SharedStream, ws: String, aw: String) {
+    fn add_subscriber(&self, stream: SharedStream, ws: String, tags: String, aw: String) {
         self.subscribers.borrow_mut().push(Subscriber {
             stream,
             last_workspace: ws,
+            last_tags: tags,
             last_active: aw,
         });
     }
@@ -249,6 +268,7 @@ impl IpcServer {
             return;
         }
         let ws = workspace_line(state);
+        let tg = tags_line(state);
         let aw = active_window_line(state);
         subscribers.retain_mut(|subscriber| {
             let mut out = String::new();
@@ -256,6 +276,11 @@ impl IpcServer {
                 out.push_str(&ws);
                 out.push('\n');
                 subscriber.last_workspace = ws.clone();
+            }
+            if subscriber.last_tags != tg {
+                out.push_str(&tg);
+                out.push('\n');
+                subscriber.last_tags = tg.clone();
             }
             if subscriber.last_active != aw {
                 out.push_str(&aw);
@@ -275,7 +300,7 @@ fn process(state: &mut Sora, request: &str) -> String {
             state.close_focused();
             "ok".to_string()
         }
-        "workspace" => match parts.next().and_then(|v| v.parse::<usize>().ok()) {
+        "workspace" | "tag" => match parts.next().and_then(|v| v.parse::<usize>().ok()) {
             Some(index) => {
                 let serial = state.next_serial();
                 state.switch_workspace(index, serial);
@@ -283,13 +308,30 @@ fn process(state: &mut Sora, request: &str) -> String {
             }
             None => "error: workspace needs an index".to_string(),
         },
-        "movetoworkspace" => match parts.next().and_then(|v| v.parse::<usize>().ok()) {
-            Some(index) => {
-                state.move_focused_to_workspace(index);
-                "ok".to_string()
+        "movetoworkspace" | "movetotag" => {
+            match parts.next().and_then(|v| v.parse::<usize>().ok()) {
+                Some(index) => {
+                    state.move_focused_to_workspace(index);
+                    "ok".to_string()
+                }
+                None => "error: movetoworkspace needs an index".to_string(),
             }
-            None => "error: movetoworkspace needs an index".to_string(),
+        }
+        "layout" => match parts.next() {
+            None => format!("layout {}", state.active_layout().name()),
+            Some("next") => {
+                let mode = state.cycle_layout();
+                format!("layout {}", mode.name())
+            }
+            Some(name) => match LayoutMode::parse(name) {
+                Some(mode) => {
+                    state.set_layout_mode(mode);
+                    format!("layout {}", mode.name())
+                }
+                None => "error: layout needs spiral|master|grid|next".to_string(),
+            },
         },
+        "tags" => tags_line(state),
         "focus" => match parts.next() {
             Some("next") | Some("r") | Some("l") => {
                 let serial = state.next_serial();
@@ -368,8 +410,52 @@ mod tests {
         assert_eq!(process(state, "activewindow"), "none");
         assert_eq!(process(state, "workspace 0"), "ok");
         assert_eq!(process(state, "movetoworkspace 2"), "ok");
+        assert_eq!(process(state, "layout"), "layout spiral");
+        assert_eq!(process(state, "layout master"), "layout master");
+        assert_eq!(state.active_layout(), LayoutMode::Master);
+        assert_eq!(process(state, "layout next"), "layout grid");
+        assert_eq!(
+            process(state, "layout nope"),
+            "error: layout needs spiral|master|grid|next"
+        );
+        assert_eq!(process(state, "tag 1"), "ok");
+        assert_eq!(state.active_workspace, 1);
+        assert_eq!(process(state, "tag 0"), "ok");
         assert_eq!(process(state, "exit"), "ok");
         assert!(state.should_exit);
+    }
+
+    #[test]
+    fn tags_and_layout_commands() {
+        let mut server = TestServer::new();
+        server.toplevel("a", "foot");
+        server.toplevel("b", "foot");
+        let zone = smithay::utils::Rectangle::from_size(smithay::utils::Size::from((1000, 800)));
+        server.state.apply_layout(zone);
+        let state = &mut server.state;
+        assert_eq!(
+            process(state, "tags"),
+            "tags active=0 occupied=0 layout=spiral count=3"
+        );
+        assert_eq!(process(state, "movetoworkspace 2"), "ok");
+        assert_eq!(
+            process(state, "tags"),
+            "tags active=0 occupied=0,2 layout=spiral count=3"
+        );
+        assert_eq!(process(state, "tag 2"), "ok");
+        assert_eq!(state.active_workspace, 2);
+        assert_eq!(process(state, "movetotag 1"), "ok");
+        assert_eq!(
+            process(state, "tags"),
+            "tags active=2 occupied=0,1 layout=spiral count=3"
+        );
+        assert_eq!(process(state, "tag 1"), "ok");
+        assert_eq!(state.active_workspace, 1);
+        assert_eq!(process(state, "layout grid"), "layout grid");
+        assert_eq!(
+            process(state, "tags"),
+            "tags active=1 occupied=0,1 layout=grid count=3"
+        );
     }
 
     #[test]
@@ -390,6 +476,7 @@ mod tests {
             subscribers: RefCell::new(vec![Subscriber {
                 stream: SharedStream(Rc::new(server_end)),
                 last_workspace: workspace_line(state),
+                last_tags: tags_line(state),
                 last_active: active_window_line(state),
             }]),
         };
@@ -402,6 +489,7 @@ mod tests {
         ipc.broadcast(state);
         let text = client_end.read_available();
         assert!(text.contains("workspace active=1 count=3"), "{text}");
+        assert!(text.contains("tags active=1 occupied="), "{text}");
         assert!(text.contains("activewindow none"), "{text}");
     }
 }
