@@ -95,6 +95,9 @@ pub struct WindowEntry {
     /// Window rules are applied on the first commit, once the client has
     /// sent its title/app_id.
     pub rules_applied: bool,
+    /// Floating geometry saved while a floating window is maximized or
+    /// fullscreen, restored when it leaves that state.
+    pub restore_rect: Option<Rectangle<i32, Logical>>,
     pub dirty: bool,
 }
 
@@ -261,8 +264,24 @@ impl Sora {
                     }
                 }
             }
-            if !self.focused.is_some_and(|id| live.contains(&id)) {
+            for slot in &mut self.workspace_focus {
+                if slot.is_some_and(|id| !live.contains(&id)) {
+                    *slot = None;
+                }
+            }
+            let focused_died = self.focused.is_none_or(|id| !live.contains(&id));
+            if focused_died {
                 self.focused = None;
+            }
+            if focused_died && !self.locked {
+                let serial = self.next_serial();
+                if let Some(next_id) = self.focus_order(self.active_workspace).into_iter().next() {
+                    if let Some(index) = self.windows.iter().position(|entry| entry.id == next_id) {
+                        self.focus_window(index, serial);
+                    }
+                } else {
+                    self.clear_focus(serial);
+                }
             }
             self.layout_dirty = true;
             for entry in &mut self.windows {
@@ -653,6 +672,13 @@ impl Sora {
         }
     }
 
+    /// Current tiling zone (output area minus layer-shell exclusive zones).
+    pub fn tiling_zone(&self) -> Rectangle<i32, Logical> {
+        let mut map = layer_map_for_output(&self.output);
+        map.arrange();
+        map.non_exclusive_zone()
+    }
+
     /// Switches the displayed workspace and refocuses its windows.
     pub fn switch_workspace(&mut self, index: usize, serial: Serial) {
         if index >= self.layouts.len() || index == self.active_workspace {
@@ -691,7 +717,15 @@ impl Sora {
             self.focus_window(idx, serial);
             return;
         }
-        // No focus there: drop keyboard focus entirely.
+        // No remembered focus: fall back to the first visible window on the
+        // target workspace instead of dropping focus entirely.
+        if let Some(id) = self.focus_order(index).into_iter().next()
+            && let Some(idx) = self.windows.iter().position(|entry| entry.id == id)
+        {
+            self.focus_window(idx, serial);
+            return;
+        }
+        // Empty workspace: drop keyboard focus entirely.
         self.clear_focus(serial);
     }
 
@@ -723,10 +757,12 @@ impl Sora {
             let focus = self.layouts[workspace].focus();
             self.layouts[workspace].insert(id, focus, orientation);
             entry.floating = false;
+            entry.restore_rect = None;
         } else {
             self.layouts[workspace].remove(id);
             entry.floating = true;
-            let size = Size::from(((800).min(area.size.w), (600).min(area.size.h)));
+            entry.restore_rect = None;
+            let size = Size::from((800.min(area.size.w.max(1)), 600.min(area.size.h.max(1))));
             entry.loc = Point::from((
                 area.loc.x + (area.size.w - size.w) / 2,
                 area.loc.y + (area.size.h - size.h) / 2,
@@ -783,38 +819,80 @@ impl Sora {
             min = states.minimized,
             "set_window_states"
         );
-        let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
+        let Some(index) = self.windows.iter().position(|entry| entry.id == id) else {
             return;
         };
-        let changed = entry.maximized != states.maximized
-            || entry.fullscreen != states.fullscreen
-            || entry.minimized != states.minimized;
-        entry.maximized = states.maximized;
-        entry.fullscreen = states.fullscreen;
-        entry.minimized = states.minimized;
-        entry
-            .zwlr
-            .send_states(states.maximized, states.minimized, states.fullscreen);
-        if let Some(toplevel) = entry.window.toplevel() {
-            toplevel.with_pending_state(|state| {
-                if states.maximized {
-                    state.states.set(xdg_toplevel::State::Maximized);
-                } else {
-                    state.states.unset(xdg_toplevel::State::Maximized);
-                }
-                if states.fullscreen {
-                    state.states.set(xdg_toplevel::State::Fullscreen);
-                } else {
-                    state.states.unset(xdg_toplevel::State::Fullscreen);
-                }
-            });
-            toplevel.send_configure();
+        let (changed, was_minimized, workspace, floating) = {
+            let entry = &mut self.windows[index];
+            let changed = entry.maximized != states.maximized
+                || entry.fullscreen != states.fullscreen
+                || entry.minimized != states.minimized;
+            let was_minimized = entry.minimized;
+            entry.maximized = states.maximized;
+            entry.fullscreen = states.fullscreen;
+            entry.minimized = states.minimized;
+            entry
+                .zwlr
+                .send_states(states.maximized, states.minimized, states.fullscreen);
+            if let Some(toplevel) = entry.window.toplevel() {
+                toplevel.with_pending_state(|state| {
+                    if states.maximized {
+                        state.states.set(xdg_toplevel::State::Maximized);
+                    } else {
+                        state.states.unset(xdg_toplevel::State::Maximized);
+                    }
+                    if states.fullscreen {
+                        state.states.set(xdg_toplevel::State::Fullscreen);
+                    } else {
+                        state.states.unset(xdg_toplevel::State::Fullscreen);
+                    }
+                });
+                toplevel.send_configure();
+            }
+            if changed {
+                entry.dirty = true;
+            }
+            (changed, was_minimized, entry.workspace, entry.floating)
+        };
+        let minimizing = !was_minimized && states.minimized;
+        let restoring = was_minimized && !states.minimized;
+        if !floating {
+            if minimizing {
+                // A minimized tiled window gives up its tile so the other
+                // windows expand to fill the space; restoring re-inserts it.
+                self.layouts[workspace].remove(id);
+            } else if restoring && !self.layouts[workspace].contains(id) {
+                let focus = self.layouts[workspace].focus();
+                let orientation = self.insert_orientation(workspace);
+                self.layouts[workspace].insert(id, focus, orientation);
+            }
         }
         if changed {
-            entry.dirty = true;
             self.layout_dirty = true;
             self.full_damage = true;
         }
+        if minimizing && self.focused == Some(id) {
+            self.advance_focus_from(id);
+        }
+    }
+
+    /// Moves focus off `id` (for example after minimizing/unmapping it):
+    /// picks the next visible window on the active workspace, or clears focus.
+    fn advance_focus_from(&mut self, id: WindowId) {
+        if self.focused != Some(id) {
+            return;
+        }
+        let serial = self.next_serial();
+        if let Some(next_id) = self
+            .focus_order(self.active_workspace)
+            .into_iter()
+            .find(|next| *next != id)
+            && let Some(index) = self.windows.iter().position(|entry| entry.id == next_id)
+        {
+            self.focus_window(index, serial);
+            return;
+        }
+        self.clear_focus(serial);
     }
 
     /// Toggles the focused window between maximized and tiled. Maximizing
@@ -843,10 +921,9 @@ impl Sora {
         let Some((id, mut states)) = self.focused_states() else {
             return;
         };
-        let was_minimized = states.minimized;
-        states.minimized = !was_minimized;
+        states.minimized = !states.minimized;
         self.set_window_states(id, states);
-        if !was_minimized {
+        if !states.minimized {
             // Restored: raise and refocus so it becomes visible and usable.
             if let Some(index) = self.windows.iter().position(|entry| entry.id == id) {
                 let serial = self.next_serial();
@@ -894,7 +971,7 @@ impl Sora {
         let Some(entry) = self.windows.iter().find(|entry| entry.id == window) else {
             return;
         };
-        if !entry.floating {
+        if !entry.floating || entry.maximized || entry.fullscreen {
             return;
         }
         const EDGE: f64 = 6.0;
@@ -1006,7 +1083,9 @@ impl Sora {
         self.windows[pos].dirty = true;
         if index != self.active_workspace {
             let zone = layer_map_for_output(&self.output).non_exclusive_zone();
-            let size = if self.windows[pos].floating {
+            let size = if self.windows[pos].fullscreen {
+                self.output_size
+            } else if self.windows[pos].floating && !self.windows[pos].maximized {
                 self.windows[pos].rect.size
             } else {
                 zone.size
@@ -1120,16 +1199,22 @@ impl Sora {
         for handle in &evicted_foreign {
             self.foreign_toplevel.remove_toplevel(handle);
         }
+        for slot in &mut self.workspace_focus {
+            if slot.is_some_and(|id| evicted.contains(&id)) {
+                *slot = None;
+            }
+        }
         if let Some(focused) = self.focused
             && evicted.contains(&focused)
         {
             self.focused = None;
-            let serial = self.next_serial();
-            if let Some(index) = self
-                .active_indices()
+            if let Some(next_id) = self
+                .focus_order(self.active_workspace)
                 .into_iter()
-                .find(|index| !self.windows[*index].minimized && !self.windows[*index].utility)
+                .find(|id| !evicted.contains(id))
+                && let Some(index) = self.windows.iter().position(|entry| entry.id == next_id)
             {
+                let serial = self.next_serial();
                 self.focus_window(index, serial);
             }
         }
@@ -1238,12 +1323,29 @@ impl Sora {
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
         self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
+        let apply_rect = |entry: &mut WindowEntry, rect: Rectangle<i32, Logical>| {
+            entry.loc = rect.loc;
+            entry.rect = rect;
+            tracing::debug!(
+                id = entry.id,
+                cur = ?entry.window.geometry().size,
+                ?rect,
+                "apply_layout window"
+            );
+            if entry.window.geometry().size != rect.size
+                && let Some(toplevel) = entry.window.toplevel()
+            {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(rect.size);
+                });
+                toplevel.send_configure();
+            }
+            entry.dirty = true;
+        };
         for (id, rect) in tiles {
             let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
                 continue;
             };
-            // Minimized windows keep their last rect but are not rendered
-            // or reconfigured; the layout slot stays reserved.
             if entry.minimized {
                 entry.dirty = true;
                 continue;
@@ -1257,25 +1359,24 @@ impl Sora {
             } else {
                 rect
             };
-            entry.loc = rect.loc;
-            entry.rect = rect;
-            // Only notify the client when the size actually changes, otherwise
-            // every layout pass would spam configure events.
-            tracing::debug!(
-                id,
-                cur = ?entry.window.geometry().size,
-                rect = ?rect.size,
-                "apply_layout window"
-            );
-            if entry.window.geometry().size != rect.size
-                && let Some(toplevel) = entry.window.toplevel()
-            {
-                toplevel.with_pending_state(|state| {
-                    state.size = Some(rect.size);
-                });
-                toplevel.send_configure();
+            apply_rect(entry, rect);
+        }
+        // Floating windows bypass the tree but still honour maximized /
+        // fullscreen: remember their floating rect and restore it afterwards.
+        for entry in self
+            .windows
+            .iter_mut()
+            .filter(|entry| entry.workspace == workspace && entry.floating && !entry.minimized)
+        {
+            if entry.fullscreen || entry.maximized {
+                if entry.restore_rect.is_none() {
+                    entry.restore_rect = Some(entry.rect);
+                }
+                let rect = if entry.fullscreen { output_rect } else { area };
+                apply_rect(entry, rect);
+            } else if let Some(rect) = entry.restore_rect.take() {
+                apply_rect(entry, rect);
             }
-            entry.dirty = true;
         }
         // Tiles move and resize: repaint everything.
         self.full_damage = true;
@@ -1364,6 +1465,7 @@ impl XdgShellHandler for Sora {
             opacity: 1.0,
             born: std::time::Instant::now(),
             rules_applied: false,
+            restore_rect: None,
             dirty: true,
         });
         let focus = self.layouts[workspace].focus();
@@ -1627,8 +1729,18 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
         let Some(index) = self.windows.iter().position(|entry| entry.id == window_id) else {
             return;
         };
+        let workspace = self.windows[index].workspace;
+        let minimized = self.windows[index].minimized;
+        let serial = self.next_serial();
+        // Activating a window on another workspace switches to it first.
+        if workspace != self.active_workspace {
+            self.switch_workspace(workspace, serial);
+        }
         // Activating a minimized window restores it.
-        if self.windows[index].minimized {
+        if minimized {
+            let Some(index) = self.windows.iter().position(|entry| entry.id == window_id) else {
+                return;
+            };
             let states = WindowStates {
                 maximized: self.windows[index].maximized,
                 fullscreen: self.windows[index].fullscreen,
@@ -1636,7 +1748,9 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
             };
             self.set_window_states(window_id, states);
         }
-        let serial = self.next_serial();
+        let Some(index) = self.windows.iter().position(|entry| entry.id == window_id) else {
+            return;
+        };
         self.focus_window(index, serial);
     }
 
@@ -1918,6 +2032,191 @@ mod tests {
         // A window mapped to a hidden workspace must not steal focus.
         assert_eq!(server.state.focused, Some(first_id));
         assert_eq!(server.state.workspace_focus[2], Some(second_id));
+    }
+
+    #[test]
+    fn closing_focused_window_focuses_next_window() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        let ids: Vec<WindowId> = server.state.windows.iter().map(|e| e.id).collect();
+        assert_eq!(server.state.focused, Some(ids[1]));
+        server.destroy_last_toplevel();
+        server.state.prune_dead();
+        assert_eq!(server.state.windows.len(), 1);
+        assert_eq!(server.state.focused, Some(ids[0]));
+        assert_eq!(server.state.workspace_focus[0], Some(ids[0]));
+        assert!(server.state.layouts[0].contains(ids[0]));
+    }
+
+    #[test]
+    fn switch_workspace_falls_back_to_first_visible_window() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        let id = server.state.windows[0].id;
+        server.state.move_focused_to_workspace(1);
+        assert_eq!(server.state.focused, None);
+        server.state.workspace_focus[1] = None;
+        let serial = server.state.next_serial();
+        server.state.switch_workspace(1, serial);
+        assert_eq!(server.state.focused, Some(id));
+    }
+
+    #[test]
+    fn minimizing_frees_tile_and_advances_focus() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        let ids: Vec<WindowId> = server.state.windows.iter().map(|e| e.id).collect();
+        // Focus is on B; minimizing it must remove it from the tile tree and
+        // give the space + focus to A.
+        server.state.toggle_minimized();
+        let b = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == ids[1])
+            .unwrap();
+        assert!(b.minimized);
+        assert_eq!(server.state.focused, Some(ids[0]));
+        assert!(!server.state.layouts[0].contains(ids[1]));
+        assert!(server.state.layouts[0].contains(ids[0]));
+        server.state.apply_layout(area());
+        let a = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == ids[0])
+            .unwrap();
+        assert_eq!(a.rect, area());
+
+        // Restoring re-inserts it into the tiling tree.
+        server.state.set_window_states(
+            ids[1],
+            WindowStates {
+                maximized: false,
+                fullscreen: false,
+                minimized: false,
+            },
+        );
+        assert!(server.state.layouts[0].contains(ids[1]));
+        server.state.apply_layout(area());
+        let a = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == ids[0])
+            .unwrap();
+        let b = server
+            .state
+            .windows
+            .iter()
+            .find(|e| e.id == ids[1])
+            .unwrap();
+        assert_eq!(a.rect.size.w + b.rect.size.w, 1000);
+        assert!(a.rect.size.w > 0 && b.rect.size.w > 0);
+    }
+
+    #[test]
+    fn floating_max_fullscreen_restores_floating_rect_and_respects_zone() {
+        let mut server = TestServer::new();
+        server.layer(30, 30, false);
+        server.toplevel("term", "foot");
+        let id = server.state.windows[0].id;
+        let zone = server.state.tiling_zone();
+        assert_eq!(zone.loc, Point::from((0, 30)));
+        server.state.apply_layout(zone);
+
+        // Toggle floating uses the tiling zone (not the whole output).
+        server.state.toggle_floating(zone);
+        let floating = server.state.windows[0].rect;
+        assert_eq!(floating.size, Size::from((800, 600)));
+        assert_eq!(floating.loc, Point::from((100, 115)));
+
+        // Maximized floating window fills the tiling zone.
+        server.state.toggle_maximized();
+        server.state.apply_layout(zone);
+        assert_eq!(
+            server
+                .state
+                .windows
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .rect,
+            zone
+        );
+        // Unmaximizing restores the original floating rect.
+        server.state.toggle_maximized();
+        server.state.apply_layout(zone);
+        assert_eq!(
+            server
+                .state
+                .windows
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .rect,
+            floating
+        );
+        // Fullscreen covers the whole output, then restores.
+        server.state.toggle_fullscreen();
+        server.state.apply_layout(zone);
+        assert_eq!(
+            server
+                .state
+                .windows
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .rect,
+            Rectangle::from_size(Size::from((1000, 800)))
+        );
+        server.state.toggle_fullscreen();
+        server.state.apply_layout(zone);
+        assert_eq!(
+            server
+                .state
+                .windows
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .rect,
+            floating
+        );
+    }
+
+    #[test]
+    fn taskbar_activate_switches_workspace_and_restores_minimized() {
+        use crate::zwlr_toplevel::ZwlrToplevelHandler;
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        let ids: Vec<WindowId> = server.state.windows.iter().map(|e| e.id).collect();
+        server.state.move_focused_to_workspace(1);
+        assert_eq!(server.state.active_workspace, 0);
+        // Activating a window on another workspace switches to it.
+        ZwlrToplevelHandler::zwlr_activate_window(&mut server.state, ids[1]);
+        assert_eq!(server.state.active_workspace, 1);
+        assert_eq!(server.state.focused, Some(ids[1]));
+
+        // Minimizing the only window on the workspace clears focus and frees
+        // the tile; activating it from the taskbar restores + focuses it.
+        server.state.toggle_minimized();
+        assert_eq!(server.state.focused, None);
+        assert!(!server.state.layouts[1].contains(ids[1]));
+        ZwlrToplevelHandler::zwlr_activate_window(&mut server.state, ids[1]);
+        assert!(
+            !server
+                .state
+                .windows
+                .iter()
+                .find(|e| e.id == ids[1])
+                .unwrap()
+                .minimized
+        );
+        assert!(server.state.layouts[1].contains(ids[1]));
+        assert_eq!(server.state.focused, Some(ids[1]));
     }
 
     #[test]

@@ -189,6 +189,7 @@ pub(crate) enum Command {
         title: String,
         app_id: String,
     },
+    DestroyLastToplevel,
     Layer {
         height: i32,
         exclusive: i32,
@@ -307,6 +308,17 @@ impl TestServer {
                             data.toplevels.push(toplevel);
                         }
                     }
+                    Command::DestroyLastToplevel => {
+                        if let Some(toplevel) = data.toplevels.pop() {
+                            toplevel.destroy();
+                        }
+                        if let Some(xdg_surface) = data.xdg_surfaces.pop() {
+                            xdg_surface.destroy();
+                        }
+                        if let Some(surface) = data.surfaces.pop() {
+                            surface.destroy();
+                        }
+                    }
                     Command::Layer {
                         height,
                         exclusive,
@@ -381,6 +393,10 @@ impl TestServer {
             exclusive,
             bottom,
         });
+    }
+
+    pub(crate) fn destroy_last_toplevel(&mut self) {
+        self.call(Command::DestroyLastToplevel);
     }
 }
 

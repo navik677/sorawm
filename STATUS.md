@@ -97,6 +97,29 @@ below.
 - [x] READMEs (EN/UK/JA/ES) updated with new config, calloop loop, popup
   grabs, layer-shell behaviour, autostart and the event-driven demo shell.
 
+## Tiling bugfixes (2026-12-22)
+
+- [x] Focus advances to the next visible window when the focused window
+  closes/unmaps (`prune_dead`), instead of leaving no focus; dead workspace
+  focus entries are cleared.
+- [x] Minimizing a tiled window frees its tile (other windows expand),
+  advances focus, and restoring re-inserts it into the dwindle tree.
+  `toggle_minimized` no longer refocuses a just-minimized window.
+- [x] Floating windows honour maximize/fullscreen (fill zone/output) and
+  restore their previous floating rect afterwards; dragging max/fullscreen
+  floating windows is ignored.
+- [x] `togglefloating` (keybind + IPC) centers within the real tiling zone
+  (respects bars/exclusive zones) instead of the whole output.
+- [x] Switching to a workspace whose remembered focus is missing falls back
+  to its first visible window.
+- [x] Taskbar/toplevel activation of a window on another workspace switches
+  to that workspace first, and restoring minimized windows uses a fresh
+  window index.
+- [x] Utility eviction clears stale `workspace_focus` entries and chooses
+  the next focus in stable focus order.
+- [x] Layout gap handling keeps windows inside tiny areas when the gap is
+  larger than the area; added regression tests (37 tests total).
+
 ## Remaining / future work
 
 - [ ] True multi-monitor and DRM/libinput backend (winit nested backend

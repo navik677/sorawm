@@ -15,7 +15,7 @@ use smithay::{
         pointer::{AxisFrame, ButtonEvent, MotionEvent},
     },
     output::Mode,
-    utils::{Logical, Physical, Point, Rectangle, Scale, Size},
+    utils::{Physical, Point, Scale, Size},
 };
 
 use crate::{App, config, state::Sora};
@@ -42,7 +42,7 @@ fn mods_mask(mods: &ModifiersState) -> u8 {
 }
 
 /// Handles a key press against the config keymap. Returns true if consumed.
-fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) -> bool {
+fn handle_keybind(state: &mut Sora, code: u32) -> bool {
     if state.locked {
         return false;
     }
@@ -57,7 +57,10 @@ fn handle_keybind(state: &mut Sora, code: u32, area: Rectangle<i32, Logical>) ->
     tracing::debug!(action = ?bind.action, "keybind matched");
     match bind.action.clone() {
         config::Action::Close => state.close_focused(),
-        config::Action::ToggleFloating => state.toggle_floating(area),
+        config::Action::ToggleFloating => {
+            let area = state.tiling_zone();
+            state.toggle_floating(area);
+        }
         config::Action::ToggleMaximized => state.toggle_maximized(),
         config::Action::ToggleFullscreen => state.toggle_fullscreen(),
         config::Action::ToggleMinimized => state.toggle_minimized(),
@@ -264,12 +267,6 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             let keycode = event.key_code();
             let code: u32 = keycode.raw().saturating_sub(8);
             let pressed = event.state() == KeyState::Pressed;
-            let factor = crate::render::output_scale(&app.state, &app.backend);
-            let size = app.backend.window_size();
-            let area = Rectangle::from_size(Size::from((
-                (size.w as f64 / factor).round() as i32,
-                (size.h as f64 / factor).round() as i32,
-            )));
             let App {
                 state,
                 consumed_keys,
@@ -288,7 +285,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
                             return true;
                         }
                         tracing::debug!(code, held_mods = state.held_mods, "key press");
-                        if handle_keybind(state, code, area) {
+                        if handle_keybind(state, code) {
                             consumed_keys.insert(code);
                             return true;
                         }

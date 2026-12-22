@@ -448,6 +448,13 @@ file map. The roadmap (milestones M0–M6) lives in
     not at role creation; covered by test.
   - READMEs EN/UK/JA/ES and STATUS updated.
 
+- Tiling bugfix pass (2026-12-22, details in `STATUS.md`): focus recovery
+  after close/unmap, minimize frees tile + advances focus + restore
+  re-inserts, floating maximize/fullscreen with rect restore, togglefloating
+  uses the real tiling zone, workspace switch fallback focus, taskbar
+  activate switches workspace/restores minimized, utility eviction focus
+  cleanup, tiny-area gap clamp; +6 regression tests (37 total).
+
 ## Next
 
 - Remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor

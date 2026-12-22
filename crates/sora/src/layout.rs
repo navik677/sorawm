@@ -273,13 +273,22 @@ fn assign(
                 f(*id, area);
                 return;
             }
-            // Inset by gap/2 on every side; clamp so tiny areas stay usable.
-            let inset = gap / 2;
-            let size = Size::from(((area.size.w - gap).max(1), (area.size.h - gap).max(1)));
-            f(
-                *id,
-                Rectangle::new(area.loc + Point::from((inset, inset)), size),
-            );
+            // Inset by gap/2 on every side; when the area is smaller than
+            // the gap, keep the window inside the area instead of shifting
+            // it outside.
+            let (loc, size) = if area.size.w > gap && area.size.h > gap {
+                let inset = gap / 2;
+                (
+                    area.loc + Point::from((inset, inset)),
+                    Size::from((area.size.w - gap, area.size.h - gap)),
+                )
+            } else {
+                (
+                    area.loc,
+                    Size::from((area.size.w.max(0), area.size.h.max(0))),
+                )
+            };
+            f(*id, Rectangle::new(loc, size));
         }
         Node::Split(s) => {
             let ratio = s.ratio.clamp(0.1, 0.9);
@@ -458,6 +467,20 @@ mod tests {
         let rs = rects(&l, 100, 50);
         let covered: i32 = rs.iter().map(|(_, r)| r.size.w * r.size.h).sum();
         assert_eq!(covered, 100 * 50);
+    }
+
+    #[test]
+    fn gap_larger_than_area_stays_inside_area() {
+        let mut l = Layout::new();
+        l.set_gap(10);
+        l.insert(1, None, Orientation::Horizontal);
+        for (w, h) in [(4, 4), (1, 1), (0, 0), (20, 4)] {
+            let rs = rects(&l, w, h);
+            let r = rs[0].1;
+            assert!(r.loc.x >= 0 && r.loc.y >= 0);
+            assert!(r.loc.x + r.size.w <= w && r.loc.y + r.size.h <= h);
+            assert!(r.size.w >= 0 && r.size.h >= 0);
+        }
     }
 
     #[test]

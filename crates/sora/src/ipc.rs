@@ -14,7 +14,6 @@ use std::{
 };
 
 use calloop::{LoopHandle, PostAction, generic::Generic};
-use smithay::utils::Rectangle;
 
 use crate::{App, state::Sora};
 
@@ -305,7 +304,7 @@ fn process(state: &mut Sora, request: &str) -> String {
             _ => "error: focus needs next|prev".to_string(),
         },
         "togglefloating" => {
-            let area = Rectangle::from_size(state.output_size);
+            let area = state.tiling_zone();
             state.toggle_floating(area);
             "ok".to_string()
         }
