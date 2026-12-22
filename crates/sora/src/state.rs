@@ -101,6 +101,14 @@ pub struct WindowStates {
 /// Which edges a resize grab affects: top, bottom, left, right.
 pub type DragEdges = [bool; 4];
 
+/// Active xdg_popup grab chain: the root surface plus the popups in
+/// open order (topmost last). Used to dismiss popups on outside clicks
+/// and Escape.
+pub struct PopupGrabInfo {
+    pub root: WlSurface,
+    pub popups: Vec<PopupKind>,
+}
+
 /// An active pointer grab on a floating window (alt+left move,
 /// alt+right resize). While a grab is active pointer events are
 /// compositor-only: clients see neither motion nor button events.
@@ -184,6 +192,8 @@ pub struct Sora {
     pub last_tiling_zone: Option<Rectangle<i32, Logical>>,
     /// Active floating-window pointer grab (alt+drag), if any.
     pub drag: Option<DragGrab>,
+    /// Active xdg_popup grab chain, if any.
+    pub popup_grab: Option<PopupGrabInfo>,
     /// Active Hyprland-style workspace-switch carousel, if any.
     pub ws_anim: Option<WsAnim>,
     /// Set when the whole frame must be repainted (startup, structural changes).
@@ -389,6 +399,77 @@ impl Sora {
             .and_then(|entry| entry.window.wl_surface().map(Cow::into_owned));
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, target, serial);
+    }
+
+    /// Records an xdg_popup grab request. Nested popups on the same root
+    /// extend the chain; a new root replaces the old chain.
+    pub fn begin_popup_grab(&mut self, popup: PopupSurface) {
+        let kind = PopupKind::Xdg(popup);
+        let Ok(root) = smithay::desktop::find_popup_root_surface(&kind) else {
+            return;
+        };
+        if let Some(info) = &mut self.popup_grab
+            && info.root == root
+            && info
+                .popups
+                .last()
+                .is_some_and(|p| p.wl_surface().is_alive())
+        {
+            info.popups.push(kind);
+            return;
+        }
+        if let Some(info) = self.popup_grab.take() {
+            for stale in info.popups {
+                let _ = PopupManager::dismiss_popup(&info.root, &stale);
+            }
+        }
+        self.popup_grab = Some(PopupGrabInfo {
+            root,
+            popups: vec![kind],
+        });
+    }
+
+    /// Dismisses grabbed popups that do not contain `hit`. Clicking inside
+    /// the topmost popup keeps it open; clicking inside a parent popup
+    /// dismisses only the child chain. `None` (Escape) dismisses all.
+    /// Returns true when at least one popup was dismissed.
+    pub fn dismiss_popup_grab_at(&mut self, hit: Option<&WlSurface>) -> bool {
+        let mut dismissed = false;
+        while let Some(info) = &mut self.popup_grab {
+            while info
+                .popups
+                .last()
+                .is_some_and(|p| !p.wl_surface().is_alive())
+            {
+                info.popups.pop();
+            }
+            let Some(top) = info.popups.last().cloned() else {
+                break;
+            };
+            if hit.is_some_and(|surface| surface.id() == top.wl_surface().id()) {
+                break;
+            }
+            let hit_in_parent = hit.is_some_and(|surface| {
+                info.popups[..info.popups.len() - 1]
+                    .iter()
+                    .any(|p| p.wl_surface().id() == surface.id())
+            });
+            let root = info.root.clone();
+            let _ = PopupManager::dismiss_popup(&root, &top);
+            info.popups.pop();
+            dismissed = true;
+            if info.popups.is_empty() || hit_in_parent {
+                break;
+            }
+        }
+        if self
+            .popup_grab
+            .as_ref()
+            .is_some_and(|info| info.popups.is_empty())
+        {
+            self.popup_grab = None;
+        }
+        dismissed
     }
 
     /// Raises a window to the top and gives it keyboard focus plus activation.
@@ -1203,7 +1284,9 @@ impl XdgShellHandler for Sora {
         }
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
+        self.begin_popup_grab(surface);
+    }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
         if let Some((id, mut states)) = self.window_states_of(surface.wl_surface()) {
@@ -1245,10 +1328,15 @@ impl XdgShellHandler for Sora {
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
-        _token: u32,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
     ) {
+        surface.with_pending_state(|state| {
+            state.positioner = positioner;
+            state.geometry = positioner.get_geometry();
+        });
+        surface.send_repositioned(token);
     }
 
     fn title_changed(&mut self, surface: ToplevelSurface) {

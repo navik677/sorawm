@@ -204,9 +204,9 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
      （screencopy とブラーは Alpha 0.1 の対象外）。
   5. ネスト起動時は `WAYLAND_DISPLAY=sora-0` を指定して起動する。
 - **既知の制約**（`STATUS.md` で追跡中）:
-  - ポップアップ／メニュー（`xdg_popup` grab と `reposition_request`）
-    はスタブのため、カレンダーやドロップダウン、トレイメニューが
-    正しく動かない場合があります。
+  - ポップアップ／メニューは動作します（外側クリック／`Esc` による grab
+    解除と `reposition_request` 対応）が、seat-grab のセマンティクスは
+    簡略化されています。
   - IPC `subscribe` でイベントストリームを利用できます。同梱のデモバーは
     簡潔さのため `sora-cli workspaces` のポーリングを続けています。
   - `Background`/`Bottom` レイヤーが通常ウィンドウより先にヒット判定

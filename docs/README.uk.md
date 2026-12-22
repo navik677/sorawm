@@ -204,9 +204,8 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
      (screencopy та blur поза межами Alpha 0.1).
   5. У вкладеному запуску передавати `WAYLAND_DISPLAY=sora-0`.
 - **Поточні обмеження** (відстежуються у `STATUS.md`):
-  - Попапи й меню (`xdg_popup` grab та `reposition_request`) поки що є
-    заглушками, тому календарі, дропдауни й меню трею можуть поводитися
-    некоректно.
+  - Попапи й меню працюють (закриття grab усе по кліку/`Esc` та
+    `reposition_request`), але повна семантика seat-grab спрощена.
   - Подійний стрім доступний через IPC `subscribe`; вбудований демо-бар
     поки що опитує стан (`sora-cli workspaces`) для простоти.
   - Шари `Background`/`Bottom` перевіряються на кліки раніше за вікна.

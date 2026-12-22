@@ -61,6 +61,8 @@ const BORDER_ACTIVE: Color32F = Color32F::new(0.3, 0.55, 1.0, 1.0);
 const BORDER_INACTIVE: Color32F = Color32F::new(0.25, 0.25, 0.3, 1.0);
 /// Offset of the floating-window drop shadow, in physical pixels.
 const SHADOW_OFFSET: i32 = 6;
+/// Linux evdev keycode for Escape (dismisses popup grabs).
+const KEY_ESC: u32 = 1;
 
 /// Maps xkb's modifier state to the compositor's `config::MOD_*` bitmask.
 fn mods_mask(mods: &ModifiersState) -> u8 {
@@ -259,6 +261,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         pointer_pos: Point::from((0.0, 0.0)),
         last_tiling_zone: None,
         drag: None,
+        popup_grab: None,
         ws_anim: None,
         full_damage: true,
         serial: 0,
@@ -289,6 +292,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     loop {
         state.prune_dead();
+        state.popup_manager.cleanup();
 
         let keyboard = state.keyboard.clone();
         let status = winit.dispatch_new_events(|event| match event {
@@ -359,9 +363,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     false
                 };
                 if event.state() == ButtonState::Pressed {
+                    // An open grab popup consumes clicks outside its area:
+                    // dismiss the popup chain instead of delivering the press.
+                    if !state.locked && state.popup_grab.is_some() {
+                        let hit = state.pointer_focus(state.pointer_pos).map(|(s, _)| s);
+                        if state.dismiss_popup_grab_at(hit.as_ref()) {
+                            swallow = true;
+                        }
+                    }
                     // alt + press on a floating window: move (left) or
                     // resize (right) grab instead of a plain click.
-                    if !state.locked
+                    if !swallow
+                        && !state.locked
                         && state.held_mods & config::MOD_ALT != 0
                         && !on_layer
                         && let Some(index) = state.window_at(state.pointer_pos)
@@ -418,6 +431,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     |state, mods, _| {
                         state.held_mods = mods_mask(mods);
                         if pressed {
+                            // Escape dismisses an active popup grab chain.
+                            if code == KEY_ESC && !state.locked && state.dismiss_popup_grab_at(None)
+                            {
+                                consumed_keys.insert(code);
+                                return true;
+                            }
                             let factor = backend.scale_factor();
                             let size = backend.window_size();
                             let area = Rectangle::from_size(Size::from((

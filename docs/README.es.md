@@ -219,9 +219,9 @@ sistema, barra de tareas) pueden adaptarse a sora con cambios pequeños:
      del compositor (screencopy y blur quedan fuera de Alpha 0.1).
   5. En modo anidado, iniciar el shell con `WAYLAND_DISPLAY=sora-0`.
 - **Limitaciones actuales** (registradas en `STATUS.md`):
-  - Los popups/menús (`xdg_popup` grab y `reposition_request`) siguen
-    siendo stubs, así que calendarios, desplegables y menús de bandeja
-    pueden fallar.
+  - Los popups/menús funcionan (cierre de grab al clicar fuera/`Esc` y
+    `reposition_request`), pero la semántica completa de seat-grab está
+    simplificada.
   - Hay flujo de eventos por IPC con `subscribe`; la barra de demostración
     incluida sigue sondeando (`sora-cli workspaces`) por simplicidad.
   - Las capas `Background`/`Bottom` se comprueban antes que las ventanas

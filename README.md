@@ -195,8 +195,8 @@ adapted to sora with small changes:
      effects (screencopy and blur are out of scope for Alpha 0.1).
   5. When running nested, start the shell with `WAYLAND_DISPLAY=sora-0`.
 - **Current caveats to expect** (tracked in `STATUS.md`):
-  - Popups/menus (`xdg_popup` grabs and `reposition_request`) are still
-    stubs, so calendar popouts, dropdowns, and tray menus may misbehave.
+  - Popups/menus work (outside-click/Escape grab dismissal and
+    `reposition_request`), but full seat-grab semantics are simplified.
   - An event stream is available via IPC `subscribe`; the bundled demo bar
     still polls (`sora-cli workspaces`) for simplicity.
   - `Background`/`Bottom` layers are hit-tested before normal windows.
