@@ -12,6 +12,7 @@ use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
     input::pointer::PointerHandle,
     reexports::wayland_server::{Client, Display},
+    utils::{Physical, Size},
     wayland::session_lock::SessionLockHandler,
 };
 
@@ -19,9 +20,42 @@ use crate::{config, input, ipc, render::render_frame, state::Sora};
 
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
+/// Presentation backend selected at startup.
+pub enum RenderBackend {
+    Winit(Box<WinitGraphicsBackend<GlesRenderer>>),
+    Drm(Box<crate::drm::DrmBackend>),
+}
+
+impl RenderBackend {
+    pub fn scale_factor(&self) -> f64 {
+        match self {
+            RenderBackend::Winit(backend) => backend.scale_factor(),
+            RenderBackend::Drm(backend) => backend.scale,
+        }
+    }
+
+    pub fn window_size(&self) -> Size<i32, Physical> {
+        match self {
+            RenderBackend::Winit(backend) => backend.window_size(),
+            RenderBackend::Drm(backend) => backend.mode_size,
+        }
+    }
+
+    pub fn request_inner_size(&self, width: i32, height: i32) {
+        if let RenderBackend::Winit(backend) = self {
+            let _ = backend.window().request_inner_size(
+                smithay::reexports::winit::dpi::PhysicalSize::new(
+                    width.max(1) as u32,
+                    height.max(1) as u32,
+                ),
+            );
+        }
+    }
+}
+
 pub struct App {
     pub state: Sora,
-    pub backend: WinitGraphicsBackend<GlesRenderer>,
+    pub backend: RenderBackend,
     pub display: Display<Sora>,
     pub pointer: PointerHandle<Sora>,
     pub clients: Vec<Client>,
@@ -105,12 +139,14 @@ impl App {
                 .apply_layout(smithay::utils::Rectangle::new(zone.loc, zone.size));
         }
 
-        render_frame(
-            &mut self.state,
-            &mut self.backend,
-            self.start,
-            self.render_debug,
-        )?;
+        match &mut self.backend {
+            RenderBackend::Winit(backend) => {
+                render_frame(&mut self.state, backend, self.start, self.render_debug)?;
+            }
+            RenderBackend::Drm(backend) => {
+                crate::drm::render_frame(&mut self.state, backend, self.start, self.render_debug)?;
+            }
+        }
 
         // Flush queued Wayland events (frame callbacks, configures, ...).
         self.display.flush_clients()?;
@@ -156,12 +192,7 @@ impl App {
                 .map(|hz| (hz * 1000.0).round() as i32)
                 .unwrap_or(60_000);
             if let (Some(w), Some(h)) = (monitor.width, monitor.height) {
-                let _ = self.backend.window().request_inner_size(
-                    smithay::reexports::winit::dpi::PhysicalSize::new(
-                        w.max(1) as u32,
-                        h.max(1) as u32,
-                    ),
-                );
+                self.backend.request_inner_size(w, h);
             }
             let mode_size = match (monitor.width, monitor.height) {
                 (Some(w), Some(h)) => smithay::utils::Size::from((w, h)),
@@ -179,11 +210,20 @@ impl App {
                     monitor.y.unwrap_or(0),
                 ))),
             );
-            let size = self.backend.window_size();
-            self.state.output_size = smithay::utils::Size::from((
-                (size.w as f64 / scale).round() as i32,
-                (size.h as f64 / scale).round() as i32,
-            ));
+            {
+                let size = self.backend.window_size();
+                self.state.output_size = smithay::utils::Size::from((
+                    (size.w as f64 / scale).round() as i32,
+                    (size.h as f64 / scale).round() as i32,
+                ));
+            }
+            if let RenderBackend::Drm(drm) = &mut self.backend {
+                drm.scale = scale;
+                drm.mode_size = mode_size;
+            }
+            if let RenderBackend::Winit(_) = &self.backend {
+                // winit window resize is handled by the Resized event.
+            }
         }
 
         self.state.layout_dirty = true;

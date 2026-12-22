@@ -10,7 +10,9 @@ use smithay::{
         input::{
             AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event as _, InputEvent, KeyState,
             KeyboardKeyEvent, MouseButton, PointerAxisEvent, PointerButtonEvent,
+            PointerMotionEvent,
         },
+        libinput::LibinputInputBackend,
         winit::WinitEvent,
     },
     input::{
@@ -140,7 +142,6 @@ pub fn pointer_motion(
 }
 
 /// Relative pointer motion (libinput mice/touchpads).
-#[allow(dead_code)]
 pub fn pointer_motion_relative(
     state: &mut Sora,
     pointer: &PointerHandle<Sora>,
@@ -303,7 +304,12 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
     match event {
         WinitEvent::Resized { .. } => {
             let output = app.state.output.clone();
-            let scale = crate::render::output_scale(&app.state, &app.backend);
+            let scale = app
+                .state
+                .config
+                .monitor_for(&output.name())
+                .and_then(|monitor| monitor.scale)
+                .unwrap_or_else(|| app.backend.scale_factor());
             let refresh = crate::render::output_refresh_mhz(&app.state);
             app.state.full_damage = true;
             app.state.layout_dirty = true;
@@ -337,7 +343,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             app.state.full_damage = true;
         }
         WinitEvent::Input(InputEvent::PointerMotionAbsolute { event }) => {
-            let scale = Scale::from(crate::render::output_scale(&app.state, &app.backend));
+            let scale = Scale::from(crate::render::output_scale(&app.state));
             let pos = Point::<f64, Physical>::from((event.x(), event.y()));
             let logical = pos.to_logical(scale);
             let time = event.time() as u32;
@@ -382,6 +388,81 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
                 ..
             } = app;
             keyboard_input(state, consumed_keys, keycode, key_state, time);
+        }
+        _ => {}
+    }
+}
+
+fn libinput_mouse_button(code: u32) -> Option<MouseButton> {
+    match code {
+        0x110 => Some(MouseButton::Left),
+        0x111 => Some(MouseButton::Right),
+        0x112 => Some(MouseButton::Middle),
+        0x113 => Some(MouseButton::Back),
+        0x114 => Some(MouseButton::Forward),
+        _ => None,
+    }
+}
+
+/// Handles one libinput event from the native DRM backend.
+pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBackend>) {
+    match event {
+        InputEvent::Keyboard { event } => {
+            let keycode = event.key_code();
+            let key_state = event.state();
+            let time = event.time() as u32;
+            let App {
+                state,
+                consumed_keys,
+                ..
+            } = app;
+            keyboard_input(state, consumed_keys, keycode, key_state, time);
+        }
+        InputEvent::PointerMotion { event } => {
+            let delta = event.delta();
+            let delta = Point::from((delta.x, delta.y));
+            let time = event.time() as u32;
+            let App { state, pointer, .. } = app;
+            pointer_motion_relative(state, pointer, delta, time);
+        }
+        InputEvent::PointerMotionAbsolute { event } => {
+            let width = app.state.output_size.w.max(1) as f64;
+            let height = app.state.output_size.h.max(1) as f64;
+            let logical = Point::from((
+                event.x_transformed(width as i32),
+                event.y_transformed(height as i32),
+            ));
+            let time = event.time() as u32;
+            let App { state, pointer, .. } = app;
+            pointer_motion(state, pointer, logical, time);
+        }
+        InputEvent::PointerButton { event } => {
+            let time = event.time() as u32;
+            let App { state, pointer, .. } = app;
+            pointer_button(
+                state,
+                pointer,
+                libinput_mouse_button(event.button_code()),
+                event.button_code(),
+                event.state(),
+                time,
+            );
+        }
+        InputEvent::PointerAxis { event } => {
+            let time = event.time() as u32;
+            let App { state, pointer, .. } = app;
+            pointer_axis(
+                state,
+                pointer,
+                AxisInput {
+                    source: event.source(),
+                    amount_x: event.amount(Axis::Horizontal),
+                    amount_y: event.amount(Axis::Vertical),
+                    v120_x: event.amount_v120(Axis::Horizontal),
+                    v120_y: event.amount_v120(Axis::Vertical),
+                    time,
+                },
+            );
         }
         _ => {}
     }

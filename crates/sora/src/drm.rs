@@ -1,0 +1,396 @@
+//! Native DRM/KMS + libinput backend for a real login session.
+//!
+//! Single-GPU, single-output path using libseat/logind, GBM/EGL through
+//! smithay's `GbmGlesBackend`, DrmOutputManager scanout and libinput for
+//! keyboard/pointer input. Selected with `SORA_BACKEND=drm` or `--drm`.
+
+use std::time::Instant;
+
+use calloop::LoopHandle;
+use smithay::backend::allocator::Modifier;
+use smithay::{
+    backend::{
+        allocator::{
+            Fourcc,
+            format::FormatSet,
+            gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
+        },
+        drm::{
+            DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmNode, NodeType,
+            compositor::FrameFlags,
+            exporter::gbm::GbmFramebufferExporter,
+            output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
+        },
+        egl::context::ContextPriority,
+        libinput::{LibinputInputBackend, LibinputSessionInterface},
+        renderer::{
+            gles::GlesRenderer,
+            multigpu::{GpuManager, gbm::GbmGlesBackend},
+        },
+        session::{
+            Event as SessionEvent, Session,
+            libseat::{LibSeatSession, LibSeatSessionNotifier},
+        },
+        udev::primary_gpu,
+    },
+    output::{Mode as OutputMode, Output, PhysicalProperties, Scale as OutputScale, Subpixel},
+    reexports::{
+        drm::control::{Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc},
+        input::Libinput,
+        rustix::fs::OFlags,
+        wayland_server::DisplayHandle,
+    },
+    utils::{DeviceFd, Logical, Physical, Size},
+};
+
+use crate::{
+    App,
+    app::RenderBackend,
+    config::Config,
+    input,
+    render::{self, SoraRenderElement},
+    state::Sora,
+};
+
+type GbmBackend = GbmGlesBackend<GlesRenderer, DrmDeviceFd>;
+type DrmRenderer<'a> =
+    smithay::backend::renderer::multigpu::MultiRenderer<'a, 'a, GbmBackend, GbmBackend>;
+type DrmOutputManagerType = DrmOutputManager<
+    GbmAllocator<DrmDeviceFd>,
+    GbmFramebufferExporter<DrmDeviceFd>,
+    (),
+    DrmDeviceFd,
+>;
+type DrmOutputType =
+    DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+
+/// Calloop event sources that must be inserted once `App` exists.
+pub struct DrmSources {
+    pub device: DrmDeviceNotifier,
+    pub session: LibSeatSessionNotifier,
+    pub libinput: LibinputInputBackend,
+}
+
+/// Live DRM backend state kept in `App`.
+pub struct DrmBackend {
+    pub gpus: GpuManager<GbmBackend>,
+    pub render_node: DrmNode,
+    pub output_manager: DrmOutputManagerType,
+    pub output: DrmOutputType,
+    pub mode_size: Size<i32, Physical>,
+    pub scale: f64,
+    pub libinput: Libinput,
+    pub sources: Option<DrmSources>,
+    pub frame_pending: bool,
+    pub active: bool,
+}
+
+/// Result of DRM initialization: backend + the output protocol object.
+pub struct DrmInit {
+    pub backend: DrmBackend,
+    pub output: Output,
+    pub output_size: Size<i32, Logical>,
+}
+
+fn find_connector(device: &DrmDevice) -> Result<(connector::Info, crtc::Handle, DrmMode), String> {
+    let resources = device
+        .resource_handles()
+        .map_err(|err| format!("drm resource_handles: {err}"))?;
+    for handle in resources.connectors() {
+        let Ok(info) = device.get_connector(*handle, true) else {
+            continue;
+        };
+        if info.state() != connector::State::Connected || info.modes().is_empty() {
+            continue;
+        }
+        let mode_index = info
+            .modes()
+            .iter()
+            .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+            .unwrap_or(0);
+        let mode = info.modes()[mode_index];
+        let crtc = info
+            .encoders()
+            .iter()
+            .find_map(|encoder| {
+                device
+                    .get_encoder(*encoder)
+                    .ok()
+                    .and_then(|encoder| encoder.crtc())
+            })
+            .or_else(|| resources.crtcs().first().copied());
+        if let Some(crtc) = crtc {
+            return Ok((info, crtc, mode));
+        }
+    }
+    Err("no connected DRM connector with a usable CRTC".to_string())
+}
+
+/// Initializes libseat, the primary DRM device, GBM/EGL rendering and output.
+pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std::error::Error>> {
+    let (mut session, session_notifier) =
+        LibSeatSession::new().map_err(|err| format!("libseat session failed: {err}"))?;
+    let seat_name = session.seat();
+    let path =
+        primary_gpu(&seat_name)?.ok_or_else(|| format!("no DRM GPU found on seat {seat_name}"))?;
+    tracing::info!(device = %path.display(), seat = %seat_name, "opening DRM device");
+
+    let fd = session.open(
+        &path,
+        OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
+    )?;
+    let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+    let (drm_device, device_notifier) = DrmDevice::new(fd.clone(), true)?;
+    let gbm = GbmDevice::new(fd.clone())?;
+    let node = DrmNode::from_path(&path)?;
+    let render_node = node
+        .node_with_type(NodeType::Render)
+        .and_then(Result::ok)
+        .unwrap_or(node);
+    tracing::info!(?render_node, "DRM render node");
+
+    let mut gpus = GpuManager::new(
+        GbmGlesBackend::<GlesRenderer, DrmDeviceFd>::with_context_priority(ContextPriority::High),
+    )
+    .map_err(|err| format!("gpu manager init: {err:?}"))?;
+    gpus.as_mut()
+        .add_node(render_node, gbm.clone())
+        .map_err(|err| format!("failed to add gbm render node: {err}"))?;
+
+    let (connector_info, crtc, drm_mode) = find_connector(&drm_device)?;
+    let output_name = format!(
+        "{}-{}",
+        connector_info.interface().as_str(),
+        connector_info.interface_id()
+    );
+    let wl_mode = OutputMode::from(drm_mode);
+    let output = Output::new(
+        output_name.clone(),
+        PhysicalProperties {
+            size: {
+                let (w, h) = connector_info.size().unwrap_or((0, 0));
+                (w as i32, h as i32).into()
+            },
+            subpixel: Subpixel::Unknown,
+            make: "sora".to_string(),
+            model: "drm".to_string(),
+        },
+    );
+    let scale = config
+        .monitor_for(&output_name)
+        .and_then(|monitor| monitor.scale)
+        .unwrap_or(1.0);
+    output.change_current_state(
+        Some(wl_mode),
+        None,
+        Some(OutputScale::Fractional(scale)),
+        None,
+    );
+    output.set_preferred(wl_mode);
+    let _global = output.create_global::<Sora>(dh);
+    let (mode_w, mode_h) = drm_mode.size();
+    let mode_size = Size::from((mode_w as i32, mode_h as i32));
+
+    let allocator = GbmAllocator::new(
+        gbm.clone(),
+        GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+    );
+    let framebuffer_exporter = GbmFramebufferExporter::new(gbm.clone(), Some(render_node));
+
+    let render_formats: FormatSet = {
+        let mut renderer = gpus
+            .single_renderer(&render_node)
+            .map_err(|err| format!("renderer init: {err:?}"))?;
+        renderer
+            .as_mut()
+            .egl_context()
+            .dmabuf_render_formats()
+            .iter()
+            .filter(|format| render_node == node || format.modifier == Modifier::Linear)
+            .copied()
+            .collect()
+    };
+    let color_formats = [
+        Fourcc::Abgr2101010,
+        Fourcc::Argb2101010,
+        Fourcc::Abgr8888,
+        Fourcc::Argb8888,
+    ];
+    let mut output_manager = DrmOutputManager::new(
+        drm_device,
+        allocator,
+        framebuffer_exporter,
+        Some(gbm),
+        color_formats.iter().copied(),
+        render_formats,
+    );
+    let mut renderer = gpus
+        .single_renderer(&render_node)
+        .map_err(|err| format!("renderer init: {err:?}"))?;
+    let render_elements: DrmOutputRenderElements<_, SoraRenderElement<DrmRenderer<'_>>> =
+        DrmOutputRenderElements::new();
+    let drm_output = output_manager
+        .initialize_output(
+            crtc,
+            drm_mode,
+            &[connector_info.handle()],
+            &output,
+            None,
+            &mut renderer,
+            &render_elements,
+        )
+        .map_err(|err| format!("failed to initialize DRM output: {err:?}"))?;
+    drop(renderer);
+
+    let mut libinput_context =
+        Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    libinput_context
+        .udev_assign_seat(&seat_name)
+        .map_err(|_| "libinput udev_assign_seat failed".to_string())?;
+    let libinput_backend = LibinputInputBackend::new(libinput_context.clone());
+
+    tracing::info!(output = %output_name, ?mode_size, scale, ?crtc, "DRM output ready");
+
+    let output_size = Size::from((
+        (mode_size.w as f64 / scale).round() as i32,
+        (mode_size.h as f64 / scale).round() as i32,
+    ));
+
+    Ok(DrmInit {
+        backend: DrmBackend {
+            gpus,
+            render_node,
+            output_manager,
+            output: drm_output,
+            mode_size,
+            scale,
+            libinput: libinput_context,
+            sources: Some(DrmSources {
+                device: device_notifier,
+                session: session_notifier,
+                libinput: libinput_backend,
+            }),
+            frame_pending: false,
+            active: session.is_active(),
+        },
+        output,
+        output_size,
+    })
+}
+
+impl DrmBackend {
+    /// Registers the DRM notifier, session notifier and libinput source in
+    /// the calloop loop.
+    pub fn install_sources(
+        &mut self,
+        handle: &LoopHandle<'static, App>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(sources) = self.sources.take() else {
+            return Ok(());
+        };
+        handle.insert_source(
+            sources.device,
+            |event, _metadata, app: &mut App| match event {
+                DrmEvent::VBlank(crtc) => vblank(app, crtc),
+                DrmEvent::Error(err) => tracing::warn!(error = ?err, "drm event error"),
+            },
+        )?;
+        handle.insert_source(sources.session, |event, _, app: &mut App| {
+            session_event(app, event);
+        })?;
+        handle.insert_source(sources.libinput, |event, _, app: &mut App| {
+            input::handle_libinput_event(app, event);
+        })?;
+        Ok(())
+    }
+}
+
+fn vblank(app: &mut App, _crtc: crtc::Handle) {
+    let RenderBackend::Drm(drm) = &mut app.backend else {
+        return;
+    };
+    if drm.frame_pending {
+        drm.frame_pending = false;
+        if let Err(err) = drm.output.frame_submitted() {
+            tracing::warn!(error = ?err, "drm frame_submitted failed");
+        }
+    }
+}
+
+fn session_event(app: &mut App, event: SessionEvent) {
+    let RenderBackend::Drm(drm) = &mut app.backend else {
+        return;
+    };
+    match event {
+        SessionEvent::PauseSession => {
+            tracing::info!("session paused");
+            drm.libinput.suspend();
+            drm.output_manager.pause();
+            drm.frame_pending = false;
+            drm.active = false;
+        }
+        SessionEvent::ActivateSession => {
+            tracing::info!("session activated");
+            if let Err(err) = drm.libinput.resume() {
+                tracing::warn!(?err, "libinput resume failed");
+            }
+            if let Err(err) = drm.output_manager.activate(false) {
+                tracing::warn!(?err, "drm output activate failed");
+            }
+            drm.active = true;
+            app.state.layout_dirty = true;
+            app.state.full_damage = true;
+        }
+    }
+}
+
+/// Renders and queues one DRM frame when the scene has damage.
+pub fn render_frame(
+    state: &mut Sora,
+    drm: &mut DrmBackend,
+    start: Instant,
+    render_debug: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    if !drm.active || drm.frame_pending {
+        return Ok(false);
+    }
+    let size = state
+        .output
+        .current_mode()
+        .map(|mode| mode.size)
+        .unwrap_or(drm.mode_size);
+    let scale = smithay::utils::Scale::from(state.output.current_scale().fractional_scale());
+    let DrmBackend {
+        gpus,
+        render_node,
+        output,
+        frame_pending,
+        ..
+    } = drm;
+    let mut renderer = gpus
+        .single_renderer(render_node)
+        .map_err(|err| format!("drm renderer: {err:?}"))?;
+    let Some(scene) = render::build_scene(state, &mut renderer, size, scale, render_debug) else {
+        return Ok(false);
+    };
+    let is_empty = {
+        let result = output
+            .render_frame(
+                &mut renderer,
+                &scene.elements,
+                scene.clear_color,
+                FrameFlags::DEFAULT,
+            )
+            .map_err(|err| format!("drm render_frame failed: {err:?}"))?;
+        result.is_empty
+    };
+    if !is_empty {
+        output
+            .queue_frame(())
+            .map_err(|err| format!("drm queue_frame failed: {err:?}"))?;
+        *frame_pending = true;
+    }
+    drop(renderer);
+    render::finish_frame(state, start);
+    Ok(true)
+}

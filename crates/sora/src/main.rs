@@ -7,6 +7,7 @@
 mod anim;
 mod app;
 mod config;
+mod drm;
 mod input;
 mod ipc;
 mod layout;
@@ -101,57 +102,78 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let pointer = seat.add_pointer();
 
-    let (backend, winit) = winit::init::<GlesRenderer>()?;
+    let use_drm = std::env::args().any(|arg| arg == "--drm")
+        || std::env::var("SORA_BACKEND").is_ok_and(|value| value == "drm");
+    let (backend, winit_source, output, output_size) = if use_drm {
+        let init = drm::init(&config, &dh)?;
+        (
+            app::RenderBackend::Drm(Box::new(init.backend)),
+            None,
+            init.output,
+            init.output_size,
+        )
+    } else {
+        let (winit_backend, winit_loop) = winit::init::<GlesRenderer>()?;
 
-    // Advertise a single nested output so clients can see a screen.
-    let output = Output::new(
-        "NESTED-0".to_string(),
-        PhysicalProperties {
-            size: (508, 305).into(),
-            subpixel: Subpixel::Unknown,
-            make: "sora".to_string(),
-            model: "nested".to_string(),
-        },
-    );
-    let output_name = output.name();
-    let monitor = config.monitor_for(&output_name).cloned();
-    let configured_mode = monitor.as_ref().and_then(|m| match (m.width, m.height) {
-        (Some(w), Some(h)) => Some(Size::from((w, h))),
-        _ => None,
-    });
-    if let Some(size) = configured_mode {
-        let _ =
-            backend
-                .window()
-                .request_inner_size(smithay::reexports::winit::dpi::PhysicalSize::new(
+        // Advertise a single nested output so clients can see a screen.
+        let output = Output::new(
+            "NESTED-0".to_string(),
+            PhysicalProperties {
+                size: (508, 305).into(),
+                subpixel: Subpixel::Unknown,
+                make: "sora".to_string(),
+                model: "nested".to_string(),
+            },
+        );
+        let output_name = output.name();
+        let monitor = config.monitor_for(&output_name).cloned();
+        let configured_mode = monitor.as_ref().and_then(|m| match (m.width, m.height) {
+            (Some(w), Some(h)) => Some(Size::from((w, h))),
+            _ => None,
+        });
+        if let Some(size) = configured_mode {
+            let _ = winit_backend.window().request_inner_size(
+                smithay::reexports::winit::dpi::PhysicalSize::new(
                     size.w.max(1) as u32,
                     size.h.max(1) as u32,
-                ));
-    }
-    let scale = monitor
-        .as_ref()
-        .and_then(|m| m.scale)
-        .unwrap_or_else(|| backend.scale_factor());
-    let refresh = monitor
-        .as_ref()
-        .and_then(|m| m.refresh)
-        .map(|hz| (hz * 1000.0).round() as i32)
-        .unwrap_or(60_000);
-    let mode = OutputMode {
-        size: configured_mode.unwrap_or_else(|| backend.window_size()),
-        refresh,
+                ),
+            );
+        }
+        let scale = monitor
+            .as_ref()
+            .and_then(|m| m.scale)
+            .unwrap_or_else(|| winit_backend.scale_factor());
+        let refresh = monitor
+            .as_ref()
+            .and_then(|m| m.refresh)
+            .map(|hz| (hz * 1000.0).round() as i32)
+            .unwrap_or(60_000);
+        let mode = OutputMode {
+            size: configured_mode.unwrap_or_else(|| winit_backend.window_size()),
+            refresh,
+        };
+        let location = monitor
+            .as_ref()
+            .map(|m| smithay::utils::Point::from((m.x.unwrap_or(0), m.y.unwrap_or(0))));
+        output.change_current_state(
+            Some(mode),
+            None,
+            Some(smithay::output::Scale::Fractional(scale)),
+            location,
+        );
+        output.set_preferred(mode);
+        let _wl_output_global = output.create_global::<Sora>(&dh);
+        let output_size = Size::from((
+            (winit_backend.window_size().w as f64 / scale).round() as i32,
+            (winit_backend.window_size().h as f64 / scale).round() as i32,
+        ));
+        (
+            app::RenderBackend::Winit(Box::new(winit_backend)),
+            Some(winit_loop),
+            output,
+            output_size,
+        )
     };
-    let location = monitor
-        .as_ref()
-        .map(|m| smithay::utils::Point::from((m.x.unwrap_or(0), m.y.unwrap_or(0))));
-    output.change_current_state(
-        Some(mode),
-        None,
-        Some(smithay::output::Scale::Fractional(scale)),
-        location,
-    );
-    output.set_preferred(mode);
-    let _wl_output_global = output.create_global::<Sora>(&dh);
     let _output_manager = OutputManagerState::new_with_xdg_output::<Sora>(&dh);
     let _idle_inhibit = IdleInhibitManagerState::new::<Sora>(&dh);
 
@@ -161,11 +183,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     tracing::info!(socket = ?listener.socket_name(), "sora listening for Wayland clients");
-
-    let output_size = Size::from((
-        (backend.window_size().w as f64 / scale).round() as i32,
-        (backend.window_size().h as f64 / scale).round() as i32,
-    ));
 
     let state = Sora {
         compositor_state: CompositorState::new::<Sora>(&dh),
@@ -235,10 +252,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut event_loop = EventLoop::<App>::try_new()?;
     let handle = event_loop.handle();
 
-    // Winit backend source (window events + input).
-    handle.insert_source(winit, |event, _, app: &mut App| {
-        input::handle_winit_event(app, event);
-    })?;
+    if let Some(winit) = winit_source {
+        // Winit backend source (window events + input).
+        handle.insert_source(winit, |event, _, app: &mut App| {
+            input::handle_winit_event(app, event);
+        })?;
+    } else if let app::RenderBackend::Drm(drm) = &mut app.backend {
+        drm.install_sources(&handle)?;
+    }
 
     // Wayland client connections.
     handle.insert_source(

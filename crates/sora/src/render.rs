@@ -314,7 +314,7 @@ pub fn render_frame(
     start: Instant,
     render_debug: bool,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    let scale = Scale::from(output_scale(state, backend));
+    let scale = Scale::from(output_scale(state));
     let size = backend.window_size();
     {
         let (renderer, mut framebuffer) = backend.bind()?;
@@ -332,13 +332,9 @@ pub fn render_frame(
     Ok(true)
 }
 
-/// Effective output scale: monitor config overrides the host scale factor.
-pub fn output_scale(state: &Sora, backend: &WinitGraphicsBackend<GlesRenderer>) -> f64 {
-    state
-        .config
-        .monitor_for(&state.output.name())
-        .and_then(|monitor| monitor.scale)
-        .unwrap_or_else(|| backend.scale_factor())
+/// Effective output scale from the current wl_output state.
+pub fn output_scale(state: &Sora) -> f64 {
+    state.output.current_scale().fractional_scale()
 }
 
 /// Refresh rate in millihertz from the monitor rule (default 60 Hz).
