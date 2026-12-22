@@ -39,6 +39,10 @@ export RUST_BACKTRACE="${RUST_BACKTRACE:-1}"
 echo "sora-session: binary: $bin" | tee "$log_file"
 echo "sora-session: log:    $log_file" | tee -a "$log_file"
 echo "sora-session: args:   --drm $*" | tee -a "$log_file"
+newer=$(find "$repo_root/crates/sora/src" -type f -newer "$bin" -print -quit 2>/dev/null)
+if [ -n "$newer" ]; then
+    echo "sora-session: WARNING: $bin is older than $newer — rebuild with: (cd $repo_root && cargo build --release)" | tee -a "$log_file"
+fi
 
 "$bin" --drm "$@" > >(tee -a "$log_file") 2>&1
 status=$?
