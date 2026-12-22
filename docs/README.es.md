@@ -379,7 +379,7 @@ Un escritorio completo para sora hecho con [Quickshell](https://quickshell.outfo
 barra, lanzador, notificaciones, indicadores, menú de sesión y tres paneles
 ocultos. Los marcos siguen `[appearance]` y los colores, el fondo de pantalla.
 
-**Lleva el puntero al borde de la pantalla** para abrir un panel; se cierra al
+**Deja el puntero medio segundo en el borde de la pantalla** para abrir un panel; se cierra al
 salir de él. Arriba, en el tercio central del borde: reloj, calendario, música, tiempo.
 Izquierda: carga del sistema, AI. Derecha: Wi-Fi, Bluetooth, no molestar, grabación, volumen, micrófono, brillo, notificaciones.
 Abierto con un clic en la barra o una tecla, el panel queda hasta Esc o un clic fuera.

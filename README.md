@@ -374,7 +374,7 @@ A complete desktop for sora, made with [Quickshell](https://quickshell.outfoxxed
 bar, launcher, notifications, on-screen display, session menu and three hidden
 panels. Frames follow `[appearance]`, colours follow the wallpaper.
 
-**Move the pointer to the edge of the screen** to open a panel; it closes when
+**Rest the pointer at the edge of the screen** for half a second to open a panel; it closes when
 the pointer leaves it. Top, in the middle third of the edge: clock, calendar, media,
 weather. Left: system load, AI. Right: Wi-Fi, Bluetooth, do not disturb, recording,
 volume, microphone, brightness, notifications.

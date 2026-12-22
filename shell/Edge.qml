@@ -30,9 +30,9 @@ PanelWindow {
         hoverEnabled: true
         onClicked: Panels.open(strip.opens)
     }
-    // Not when the pointer only brushes the edge.
+    // Only when the pointer rests there; a click opens at once.
     Timer {
-        interval: 120
+        interval: 500
         running: area.containsMouse
         onTriggered: Panels.peek(strip.opens)
     }

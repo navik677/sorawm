@@ -42,6 +42,9 @@ PanelWindow {
         focus: true
         Keys.onEscapePressed: Panels.close()
         MouseArea { anchors.fill: parent; onClicked: Panels.close() }
+        // Here and not in `zone`: buttons take the hover from everything that is
+        // not their parent. The mask lets the pointer in only over the zone.
+        HoverHandler { id: hover }
 
         // Where the pointer may be without closing the panel: up to the edge.
         Item {
@@ -50,7 +53,6 @@ PanelWindow {
             y: drawer.edge === "bottom" ? parent.height - height : 0
             width: Math.min(parent.width, drawer.panelWidth + drawer.gap * 2)
             height: drawer.side ? parent.height : panel.height + drawer.gap * 2
-            HoverHandler { id: hover }
         }
         Rectangle {
             id: panel

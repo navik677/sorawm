@@ -998,6 +998,9 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   The five-hour reset is estimated. Checked with a fake server; the OpenRouter
   balance was not checked with a real key.
 - `emoji.txt` is generated from Python's `unicodedata`.
+- Edges open after 500 ms. The `HoverHandler` that keeps a peeked panel open must be
+  an ancestor of the buttons: as a sibling below them it lost the hover on every
+  button, and the panel closed under the pointer.
 - Top panel and motion (design: `docs/superpowers/specs/2026-12-22-shell-top-panel-design.md`):
   `Top.qml` took clock, calendar, media and weather from `Dashboard.qml`, which is
   now only as high as its content. `Motion.qml` holds the durations; `Spring.qml` is
