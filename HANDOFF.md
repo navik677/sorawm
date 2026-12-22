@@ -741,6 +741,35 @@ id/size/view via `with_renderer_surface_state`).
   WARN/ERROR lines. DRM `SceneElement` path compiles but still needs a
   real-hardware session check.
 
+## Render/window bugfix pass (2026-12-22)
+
+- Added `XdgDecorationState` / `XdgDecorationHandler` on `Sora`; every
+  decoration request is answered with `Mode::ServerSide` (configure is
+  deferred to the real layout configure when no tile size exists yet, so no
+  0x0 configure is sent).
+- `apply_layout` now advertises `xdg_toplevel::State::Tiled{Left,Right,Top,Bottom}`
+  for tiled windows and clears them for floating/fullscreen, so clients like
+  foot stop rounding to cell multiples and fill the tile.
+- `build_scene` computes window placement from the xdg window geometry:
+  surface tree origin = `tile_loc - geometry.loc`, frame rect =
+  `tile_loc + geometry.size` (fixes bottom strip / misaligned CSD content).
+- `render.rs`: offscreen background and Kawase passes render with
+  `Transform::Normal` (fixes vertical inversion and shifted sampling).
+  Sharp background is composited full-screen; the blurred copy is drawn
+  only inside each window rect via `BACKDROP_MASK` (rounded) and the
+  sharp background restores the corner cut-outs (`CORNER_MASK`). Border
+  shader uses portable ascending-edge smoothstep.
+- Fallbacks: `RenderResources { programs: Option<ProgramSet> }` caches
+  shader compilation failures; `prepare_scene` returns a scene with no
+  background/blur instead of `None`; blur errors log once and keep the
+  sharp background; `SceneElement::draw` and winit/screencopy catch
+  `draw_prepared` errors and use `draw_plain` (clear + layers + windows +
+  overlay, no effects). DRM commits always produce a frame.
+- Verified in headless cage (release/debug screenshots): foot has no
+  titlebar and fills the tile, no bottom amber strip, Firefox full render,
+  wallpaper upright outside windows, blur only inside translucent windows,
+  border/radius clean.
+
 ## File map
 
 - `Cargo.toml` — workspace root

@@ -31,7 +31,7 @@ use smithay::{
 };
 
 use crate::{
-    render::{PreparedScene, draw_prepared},
+    render::{PreparedScene, draw_plain, draw_prepared},
     state::Sora,
 };
 
@@ -332,7 +332,11 @@ fn capture_pixels(
     let mut frame = renderer
         .render(&mut framebuffer, size, Transform::Flipped180)
         .map_err(|err| format!("offscreen render: {err:?}"))?;
-    draw_prepared(&mut frame, prepared, scale).map_err(|err| format!("offscreen draw: {err:?}"))?;
+    if let Err(err) = draw_prepared(&mut frame, prepared, scale) {
+        tracing::warn!(?err, "screencopy effect draw failed, using plain fallback");
+        draw_plain(&mut frame, &prepared.scene, size, scale)
+            .map_err(|err| format!("offscreen draw: {err:?}"))?;
+    }
     frame
         .finish()
         .map_err(|err| format!("offscreen finish: {err:?}"))?

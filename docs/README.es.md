@@ -512,8 +512,10 @@ y tests en cada push.
 - **Sin portal de compartición de pantalla integrado**: la captura funciona
   con `wlr-screencopy`, pero compartir por PipeWire requiere un portal
   externo (p. ej. `xdg-desktop-portal-wlr`). XWayland está implementado.
-- **Sin `xdg-decoration`**: los clientes CSD (kitty, apps GTK de
-  layer-shell) dibujan sus propias decoraciones; sora no dibuja ninguna.
+- **`xdg-decoration` solo del lado servidor**: sora anuncia
+  `zxdg_decoration_manager_v1` y responde siempre `Mode::ServerSide`
+  (la única decoración es el fino borde SDF). Los clientes que no
+  implementan el protocolo aún pueden dibujar su propia barra de título.
 - **La escala fraccionaria** se hereda de la ventana de la sesión padre.
 - Los tests de conformidad de entrada de puntero (inyección sintética) no
   se ejecutan — se necesita uinput o un arnés dentro del proceso.

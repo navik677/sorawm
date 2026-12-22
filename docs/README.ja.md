@@ -484,8 +484,10 @@ CI（GitHub Actions）は push ごとに fmt、`-D warnings` 付き clippy、ビ
 - **画面共有ポータルは未同梱**: 画面キャプチャは `wlr-screencopy` で動作
   しますが、PipeWire 画面共有には外部ポータル（例:
   `xdg-desktop-portal-wlr`）が必要です。XWayland は実装済みです。
-- **`xdg-decoration` なし**: CSD クライアント（kitty、GTK レイヤーシェル
-  アプリ）は自前の装飾を描画; sora は描画しません。
+- **`xdg-decoration` はサーバーサイドのみ**: sora は
+  `zxdg_decoration_manager_v1` を公開し、常に `Mode::ServerSide` を返します
+  （装飾は細い SDF 枠線のみ）。プロトコル未対応のクライアントは自前の
+  タイトルバーを描く場合があります。
 - **分数スケーリング**は親セッションのウィンドウから継承。
 - ポインタ入力互換性テスト（合成注入）は未実施 — uinput または
   プロセス内ハーネスが必要。

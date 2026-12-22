@@ -192,6 +192,18 @@ below.
   into the amber/Gruvbox bottom bar, `examples/config.gruvbox.toml` added,
   `config.example.toml` documents `[appearance]` + layouts, READMEs in
   EN/UK/JA/ES updated.
+- [x] Render/window bugfixes (2026-12-22):
+  - `zxdg_decoration_manager_v1` / `XdgDecorationHandler` forces
+    `Mode::ServerSide` (no CSD titlebars); tiled xdg states
+    (`TiledLeft/Right/Top/Bottom`) make clients fill the tile exactly.
+  - Window surface placement compensates for xdg `geometry.loc`, so content
+    and the SDF frame share the same rect (no bottom gap).
+  - Background/offscreen renders use `Transform::Normal` (fixed Y-flip),
+    sharp background stays outside windows and the blurred copy is drawn
+    only inside each rounded window rect; border smoothstep fixed.
+  - Blur/offscreen/shader failures log once and fall back to sharp
+    background / plain compositor path; `SceneElement::draw` also falls back
+    to `draw_plain`, so DRM never commits an empty/black frame.
 - [x] Compatibility regression (nested headless cage, software GLES):
   reviewed screenshots for the Quickshell warm bar (tags 1–5 with active /
   occupied states, centered `22 Dec 16:25`, CPU/MEM/BRI/VOL/WLAN stats),
@@ -209,7 +221,6 @@ below.
   cannot apply hardware touchpad tap-to-click or real per-device accel;
   config values are parsed and stored, natural scroll is applied to winit
   pointer axis events).
-- [ ] Full xdg-decoration negotiation (clients still draw CSD).
 - [ ] External PipeWire screen-sharing portal (deliberate backlog;
   XWayland, `wlr-screencopy`, blur and rounded corners are implemented).
 - [ ] wlcs conformance gate re-run on a machine with the wlcs binary.

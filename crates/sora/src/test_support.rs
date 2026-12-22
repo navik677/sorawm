@@ -408,6 +408,9 @@ impl TestServer {
         let state = Sora {
             compositor_state: CompositorState::new::<Sora>(&dh),
             xdg_shell_state: XdgShellState::new::<Sora>(&dh),
+            xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new::<
+                Sora,
+            >(&dh),
             layer_shell: WlrLayerShellState::new::<Sora>(&dh),
             foreign_toplevel: ForeignToplevelListState::new::<Sora>(&dh),
             zwlr_toplevel: ZwlrToplevelState::new::<Sora>(&dh),
@@ -444,6 +447,7 @@ impl TestServer {
             xwm_handle: None,
             x_display: None,
             render_resources: None,
+            render_fallback_logged: false,
             seat,
             keyboard,
             windows: Vec::new(),

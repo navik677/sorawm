@@ -495,8 +495,10 @@ every push.
   `zwlr_screencopy_v1`, but PipeWire screen sharing still needs an external
   desktop portal daemon (e.g. `xdg-desktop-portal-wlr`). XWayland requires
   the `Xwayland` binary on `PATH`.
-- **No `xdg-decoration`**: CSD clients (kitty, GTK layer-shell apps) draw
-  their own decorations; sora draws none.
+- **`xdg-decoration` is server-side only**: sora advertises
+  `zxdg_decoration_manager_v1` and answers `Mode::ServerSide` (the thin SDF
+  border is the only decoration). Clients that do not implement the protocol
+  may still draw their own titlebars.
 - **Fractional scaling** defaults to the parent session's window factor and
   can be overridden per monitor in `config.toml`.
 - Pointer-input conformance tests (synthetic injection) are not exercised —

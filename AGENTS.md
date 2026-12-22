@@ -119,8 +119,10 @@ The owner develops nested: sora runs inside their parent compositor.
 - **kitty pins window state**: `~/.cache/kitty/main.json`
   (`"window-state"`) is restored on every start; a stale `"maximized"`
   entry masquerades as a compositor bug. Check it before debugging tiling.
-- **CSD clients** (kitty et al.) draw their own decorations: sora serves
-  no `xdg_decoration`, by design.
+- **Server-side decorations**: sora serves `zxdg_decoration_manager_v1` and
+  always answers `Mode::ServerSide`; clients must not draw CSD titlebars
+  (the thin SDF border is the decoration). Tiled windows also advertise the
+  `tiled_*` xdg states so clients like foot fill the tile exactly.
 - **Workspace indices**: bind digits are human-facing (alt+1 = first
   workspace) but `arg` and IPC indices are 0-based.
 - **Fractional scaling** comes from the parent window; single monitor

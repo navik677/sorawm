@@ -17,7 +17,8 @@ use smithay::{
     delegate_dmabuf, delegate_ext_data_control, delegate_foreign_toplevel_list,
     delegate_fractional_scale, delegate_idle_inhibit, delegate_layer_shell, delegate_output,
     delegate_primary_selection, delegate_seat, delegate_session_lock, delegate_shm,
-    delegate_viewporter, delegate_xdg_activation, delegate_xdg_shell, delegate_xwayland_shell,
+    delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_xwayland_shell,
     desktop::{
         LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind, PopupManager,
         PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
@@ -36,6 +37,7 @@ use smithay::{
     },
     output::Output,
     reexports::{
+        wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode,
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Client, Resource,
@@ -78,6 +80,7 @@ use smithay::{
             xdg::{
                 PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
                 XdgToplevelSurfaceData,
+                decoration::{XdgDecorationHandler, XdgDecorationState},
             },
         },
         shm::{ShmHandler, ShmState},
@@ -497,6 +500,11 @@ pub struct Sora {
     pub x_display: Option<u32>,
     /// Cached GLES shader programs for the eye-candy renderer.
     pub render_resources: Option<crate::render::RenderResources>,
+    /// Set after the first background/blur fallback warning (log once).
+    pub render_fallback_logged: bool,
+    /// Server-side xdg-decoration global (forces `Mode::ServerSide`).
+    #[allow(dead_code)]
+    pub xdg_decoration_state: XdgDecorationState,
     /// Kept for dispatch commands and grabs (M2+).
     #[allow(dead_code)]
     pub seat: Seat<Self>,
@@ -1835,10 +1843,28 @@ impl Sora {
                 "apply_layout window"
             );
             if let Some(toplevel) = entry.window.toplevel() {
-                if entry.window.geometry().size != rect.size {
-                    toplevel.with_pending_state(|state| {
+                let size_changed = entry.window.geometry().size != rect.size;
+                let tiled = !entry.floating && !entry.fullscreen;
+                let mut states_changed = false;
+                toplevel.with_pending_state(|state| {
+                    for flag in [
+                        xdg_toplevel::State::TiledLeft,
+                        xdg_toplevel::State::TiledRight,
+                        xdg_toplevel::State::TiledTop,
+                        xdg_toplevel::State::TiledBottom,
+                    ] {
+                        let changed = if tiled {
+                            state.states.set(flag)
+                        } else {
+                            state.states.unset(flag)
+                        };
+                        states_changed |= changed;
+                    }
+                    if size_changed {
                         state.size = Some(rect.size);
-                    });
+                    }
+                });
+                if size_changed || states_changed {
                     toplevel.send_configure();
                 }
             } else if let Some(x11) = entry.window.x11_surface()
@@ -2099,6 +2125,47 @@ impl XdgShellHandler for Sora {
         entry.foreign.send_app_id(&entry.app_id);
         entry.foreign.send_done();
         entry.zwlr.send_app_id(&entry.app_id);
+    }
+}
+
+impl XdgDecorationHandler for Sora {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        self.force_server_side_decoration(&toplevel);
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: Mode) {
+        self.force_server_side_decoration(&toplevel);
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        self.force_server_side_decoration(&toplevel);
+    }
+}
+
+impl Sora {
+    /// Always advertises server-side decorations: clients must not draw
+    /// their own titlebars/CSD frames; sora draws the thin SDF border.
+    fn force_server_side_decoration(&mut self, toplevel: &ToplevelSurface) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(Mode::ServerSide);
+        });
+        // If this toplevel already has a real tile size, send a configure now
+        // so a late decoration request gets the answer immediately. Before
+        // the first layout pass the upcoming layout configure carries the
+        // decoration mode together with the real geometry (never 0x0).
+        let Some(index) = self.window_index_by_surface(toplevel.wl_surface()) else {
+            return;
+        };
+        let size = self.windows[index].rect.size;
+        if size.w <= 0 || size.h <= 0 {
+            return;
+        }
+        toplevel.with_pending_state(|state| {
+            if state.size.is_none() {
+                state.size = Some(size);
+            }
+        });
+        toplevel.send_configure();
     }
 }
 
@@ -3258,6 +3325,7 @@ mod tests {
 
 // Macros used to delegate protocol handling to types in the app state.
 delegate_xdg_shell!(Sora);
+delegate_xdg_decoration!(Sora);
 delegate_xwayland_shell!(Sora);
 delegate_cursor_shape!(Sora);
 delegate_xdg_activation!(Sora);

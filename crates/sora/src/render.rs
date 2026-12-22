@@ -1,7 +1,10 @@
 //! Frame rendering: scene building, custom GLES effects (rounded corners,
 //! borders, shadows, Dual Kawase blur) and the winit frame path.
 
-use std::time::Instant;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
 
 use smithay::{
     backend::{
@@ -59,12 +62,15 @@ pub struct ProgramSet {
     pub kawase_down: GlesTexProgram,
     pub kawase_up: GlesTexProgram,
     pub corner_mask: GlesTexProgram,
+    pub backdrop_mask: GlesTexProgram,
     pub border: GlesPixelProgram,
     pub shadow: GlesPixelProgram,
 }
 
 pub struct RenderResources {
-    pub programs: ProgramSet,
+    /// `None` means shader compilation failed; rendering falls back to the
+    /// plain compositor path instead of producing an empty frame.
+    pub programs: Option<ProgramSet>,
 }
 
 /// A fully built frame.
@@ -84,8 +90,13 @@ pub struct Scene {
 /// texture, ready to be composited into the final framebuffer.
 pub struct PreparedScene {
     pub scene: Scene,
-    pub background: GlesTexture,
-    pub programs: ProgramSet,
+    /// Sharp background layer rendered offscreen. `None` when the offscreen
+    /// path failed; the background elements are then drawn directly.
+    pub background: Option<GlesTexture>,
+    /// Blurred copy of `background` used behind translucent windows. `None`
+    /// when blur is disabled or a Kawase pass failed (safe fallback).
+    pub blurred: Option<GlesTexture>,
+    pub programs: Option<ProgramSet>,
     pub size: Size<i32, Physical>,
 }
 
@@ -136,7 +147,26 @@ impl RenderElement<GlesRenderer> for SceneElement {
         _damage: &[Rectangle<i32, Physical>],
         _opaque_regions: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
-        draw_prepared(frame, &self.prepared, self.scale)
+        match draw_prepared(frame, &self.prepared, self.scale) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                // Never leave a DRM commit empty because an effect failed:
+                // clear and draw the plain scene without blur/SDF effects.
+                warn_render_once(
+                    err,
+                    "effect compositing failed, falling back to plain frame",
+                );
+                draw_plain(frame, &self.prepared.scene, self.prepared.size, self.scale)
+            }
+        }
+    }
+}
+
+static RENDER_FALLBACK_WARNED: AtomicBool = AtomicBool::new(false);
+
+fn warn_render_once(err: GlesError, message: &'static str) {
+    if !RENDER_FALLBACK_WARNED.swap(true, Ordering::Relaxed) {
+        tracing::warn!(error = ?err, "{message}");
     }
 }
 
@@ -247,7 +277,30 @@ void main() {
     float mask = smoothstep(-0.75, 0.75, d);
     if (mask <= 0.001) discard;
     vec4 c = texture2D(tex, v_coords);
-    gl_FragColor = vec4(c.rgb * c.a * mask, c.a * mask) * alpha;
+    gl_FragColor = vec4(c.rgb * c.a, c.a) * mask * alpha;
+}
+"#;
+
+const BACKDROP_MASK: &str = r#"
+//_DEFINES_
+precision mediump float;
+uniform sampler2D tex;
+uniform float alpha;
+uniform vec2 rect_size;
+uniform float radius;
+varying vec2 v_coords;
+float sd_round(vec2 p, vec2 half_size, float r) {
+    vec2 q = abs(p - half_size) - (half_size - vec2(r));
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+void main() {
+    vec2 p = v_coords * rect_size;
+    float r = min(radius, min(rect_size.x, rect_size.y) * 0.5);
+    float d = sd_round(p, rect_size * 0.5, r);
+    float mask = 1.0 - smoothstep(-0.75, 0.75, d);
+    if (mask <= 0.001) discard;
+    vec4 c = texture2D(tex, v_coords);
+    gl_FragColor = vec4(c.rgb * c.a, c.a) * mask * alpha;
 }
 "#;
 
@@ -267,8 +320,8 @@ void main() {
     vec2 p = v_coords * size;
     float r = min(radius, min(size.x, size.y) * 0.5);
     float d = sd_round(p, size * 0.5, r);
-    float outer = smoothstep(0.75, -0.75, d);
-    float inner = smoothstep(0.75, -0.75, d + max(border_width, 0.0));
+    float outer = 1.0 - smoothstep(-0.75, 0.75, d);
+    float inner = 1.0 - smoothstep(-0.75, 0.75, d + max(border_width, 0.0));
     float mask = clamp(outer - inner, 0.0, 1.0) * alpha;
     if (mask <= 0.001) discard;
     gl_FragColor = vec4(color.rgb * color.a * mask, color.a * mask);
@@ -313,6 +366,13 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
             UniformName::new("radius", UniformType::_1f),
         ],
     )?;
+    let backdrop_mask = renderer.compile_custom_texture_shader(
+        BACKDROP_MASK,
+        &[
+            UniformName::new("rect_size", UniformType::_2f),
+            UniformName::new("radius", UniformType::_1f),
+        ],
+    )?;
     let border = renderer.compile_custom_pixel_shader(
         BORDER_SHADER,
         &[
@@ -332,6 +392,7 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
         kawase_down,
         kawase_up,
         corner_mask,
+        backdrop_mask,
         border,
         shadow,
     })
@@ -339,20 +400,20 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
 
 fn ensure_programs(state: &mut Sora, renderer: &mut GlesRenderer) -> Option<ProgramSet> {
     if state.render_resources.is_none() {
-        match compile_programs(renderer) {
-            Ok(programs) => {
-                state.render_resources = Some(RenderResources { programs });
-            }
+        let programs = match compile_programs(renderer) {
+            Ok(programs) => Some(programs),
             Err(err) => {
                 tracing::warn!(error = ?err, "failed to compile appearance shaders");
-                return None;
+                None
             }
-        }
+        };
+        // Cache the failure too, so we do not recompile/log every frame.
+        state.render_resources = Some(RenderResources { programs });
     }
     state
         .render_resources
         .as_ref()
-        .map(|res| res.programs.clone())
+        .and_then(|res| res.programs.clone())
 }
 
 /// Builds the scene for the active workspace (plus the outgoing workspace
@@ -385,6 +446,26 @@ pub fn build_scene(
             (-anim_p * anim_dir * w).round() as i32
         }
     };
+    // Surface-tree origin, xdg window-geometry origin (which is placed on
+    // the tile's top-left corner) and physical geometry size. CSD clients
+    // report a geometry offset for their titlebar/shadow margins; rendering
+    // the surface tree at `entry.loc` without compensating for it shifted
+    // the content up and left an uncovered strip inside the SDF frame.
+    let placement = |entry: &crate::state::WindowEntry| {
+        let geometry = entry.window.geometry();
+        let geom_size = geometry.size.to_physical_precise_round(scale);
+        if geom_size.w <= 0 || geom_size.h <= 0 {
+            return None;
+        }
+        let tile_logical = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y));
+        let tile_loc = tile_logical.to_physical_precise_round(scale);
+        let surface_logical = Point::from((
+            tile_logical.x - geometry.loc.x,
+            tile_logical.y - geometry.loc.y,
+        ));
+        let surface_loc = surface_logical.to_physical_precise_round(scale);
+        Some((tile_loc, surface_loc, geom_size))
+    };
     let mut damage: Option<Rectangle<i32, Physical>> =
         state.full_damage.then(|| Rectangle::from_size(size));
     for entry in state
@@ -395,14 +476,10 @@ pub fn build_scene(
         if !entry.dirty {
             continue;
         }
-        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
-            .to_physical_precise_round(scale);
-        let window_size = entry
-            .window
-            .geometry()
-            .size
-            .to_physical_precise_round(scale);
-        let rect = Rectangle::new(loc, window_size);
+        let Some((tile_loc, _surface_loc, geom_size)) = placement(entry) else {
+            continue;
+        };
+        let rect = Rectangle::new(tile_loc, geom_size);
         damage = Some(match damage {
             Some(acc) => acc.merge(rect),
             None => rect,
@@ -559,26 +636,19 @@ pub fn build_scene(
             });
             tracing::debug!(geometry = ?entry.window.geometry(), ?info, "render window state");
         }
-        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
-            .to_physical_precise_round(scale);
-        let win_size = entry
-            .window
-            .geometry()
-            .size
-            .to_physical_precise_round(scale);
-        if win_size.w <= 0 || win_size.h <= 0 {
+        let Some((tile_loc, surface_loc, geom_size)) = placement(entry) else {
             continue;
-        }
+        };
         let alpha = (entry.alpha.value * entry.opacity as f64 * appearance.opacity as f64) as f32;
         let surface_elements: Vec<SoraRenderElement> =
-            AsRenderElements::render_elements(&entry.window, renderer, loc, scale, alpha);
+            AsRenderElements::render_elements(&entry.window, renderer, surface_loc, scale, alpha);
         let border_color = if focused == Some(entry.id) {
             color(appearance.active_border_color)
         } else {
             color(appearance.inactive_border_color)
         };
         windows.push(WindowGroup {
-            rect: Rectangle::new(loc, win_size),
+            rect: Rectangle::new(tile_loc, geom_size),
             elements: surface_elements,
             floating: entry.floating,
             border_color,
@@ -619,30 +689,39 @@ fn draw_elements(
     Ok(())
 }
 
-fn render_background(
+fn render_background_base(
     renderer: &mut GlesRenderer,
     scene: &Scene,
     size: Size<i32, Physical>,
     scale: Scale<f64>,
-    appearance: &AppearanceConfig,
-    programs: &ProgramSet,
 ) -> Result<GlesTexture, GlesError> {
     let tex_size = Size::<i32, BufferCoords>::from((size.w, size.h));
     let mut base = Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, tex_size)?;
     {
         let mut framebuffer = renderer.bind(&mut base)?;
-        let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
+        // Offscreen FBO targets use Transform::Normal (Flipped180 belongs to
+        // the window/surface swapchain path). Using Flipped180 here inverted
+        // the background texture vertically relative to the later Normal
+        // sampling, which displaced backdrop/corner samples.
+        let mut frame = renderer.render(&mut framebuffer, size, Transform::Normal)?;
         let full = Rectangle::from_size(size);
         frame.clear(scene.clear_color, &[full])?;
         draw_elements(&mut frame, &scene.background, scale)?;
         let _ = frame.finish()?;
     }
-    if !appearance.blur_enabled || scene.background.is_empty() {
-        return Ok(base);
-    }
+    Ok(base)
+}
+
+fn blur_background(
+    renderer: &mut GlesRenderer,
+    base: &GlesTexture,
+    size: Size<i32, Physical>,
+    appearance: &AppearanceConfig,
+    programs: &ProgramSet,
+) -> Result<GlesTexture, GlesError> {
     let levels = appearance.blur_passes.clamp(1, 4) as usize;
     let factor = (appearance.blur_radius.max(1) as f32 / 12.0).clamp(0.5, 8.0);
-    let mut current = base;
+    let mut current = base.clone();
     let mut down_sizes: Vec<Size<i32, Physical>> = Vec::new();
     for level in 1..=levels {
         let divisor = 1 << level;
@@ -655,7 +734,7 @@ fn render_background(
         {
             let src_size = current.size();
             let mut framebuffer = renderer.bind(&mut dst)?;
-            let mut frame = renderer.render(&mut framebuffer, down_size, Transform::Flipped180)?;
+            let mut frame = renderer.render(&mut framebuffer, down_size, Transform::Normal)?;
             let dest = Rectangle::from_size(down_size);
             let damage = Rectangle::from_size(down_size);
             let texel = (
@@ -695,8 +774,7 @@ fn render_background(
         {
             let src_size = current.size();
             let mut framebuffer = renderer.bind(&mut dst)?;
-            let mut frame =
-                renderer.render(&mut framebuffer, target_size, Transform::Flipped180)?;
+            let mut frame = renderer.render(&mut framebuffer, target_size, Transform::Normal)?;
             let dest = Rectangle::from_size(target_size);
             let damage = Rectangle::from_size(target_size);
             let texel = (
@@ -724,8 +802,9 @@ fn render_background(
     Ok(current)
 }
 
-/// Builds the scene and renders (and optionally blurs) its background layer
-/// into an offscreen texture.
+/// Builds the scene and renders its background layer (and, when enabled,
+/// the blurred copy) into offscreen textures. Never aborts the frame when
+/// an effect fails: it logs once and returns a fallback prepared scene.
 pub fn prepare_scene(
     state: &mut Sora,
     renderer: &mut GlesRenderer,
@@ -734,23 +813,70 @@ pub fn prepare_scene(
     render_debug: bool,
     draw_cursor: bool,
 ) -> Option<PreparedScene> {
-    let programs = ensure_programs(state, renderer)?;
+    let programs = ensure_programs(state, renderer);
     let scene = build_scene(state, renderer, size, scale, render_debug, draw_cursor)?;
     let appearance = state.config.appearance.clone();
-    let background = match render_background(renderer, &scene, size, scale, &appearance, &programs)
-    {
-        Ok(texture) => texture,
+    let (background, blurred) = match render_background_base(renderer, &scene, size, scale) {
+        Ok(base) => {
+            if appearance.blur_enabled && !scene.background.is_empty() {
+                if let Some(programs) = programs.as_ref() {
+                    match blur_background(renderer, &base, size, &appearance, programs) {
+                        Ok(tex) => (Some(base), Some(tex)),
+                        Err(err) => {
+                            if !state.render_fallback_logged {
+                                state.render_fallback_logged = true;
+                                tracing::warn!(
+                                    error = ?err,
+                                    "background blur failed; continuing without blur"
+                                );
+                            }
+                            (Some(base), None)
+                        }
+                    }
+                } else {
+                    (Some(base), None)
+                }
+            } else {
+                (Some(base), None)
+            }
+        }
         Err(err) => {
-            tracing::warn!(error = ?err, "background render failed");
-            return None;
+            if !state.render_fallback_logged {
+                state.render_fallback_logged = true;
+                tracing::warn!(
+                    error = ?err,
+                    "background offscreen render failed; drawing background directly"
+                );
+            }
+            (None, None)
         }
     };
     Some(PreparedScene {
         scene,
         background,
+        blurred,
         programs,
         size,
     })
+}
+
+/// Plain compositor path used as a last-resort fallback when a custom effect
+/// fails: clear the frame and draw layers, windows and overlays without blur,
+/// rounded corners, borders or shadows.
+pub fn draw_plain(
+    frame: &mut GlesFrame<'_, '_>,
+    scene: &Scene,
+    size: Size<i32, Physical>,
+    scale: Scale<f64>,
+) -> Result<(), GlesError> {
+    let full = Rectangle::from_size(size);
+    frame.clear(scene.clear_color, &[full])?;
+    draw_elements(frame, &scene.background, scale)?;
+    for group in &scene.windows {
+        draw_elements(frame, &group.elements, scale)?;
+    }
+    draw_elements(frame, &scene.overlay, scale)?;
+    Ok(())
 }
 
 /// Draws a prepared scene into an active GLES frame.
@@ -761,35 +887,54 @@ pub fn draw_prepared(
 ) -> Result<(), GlesError> {
     let size = prepared.size;
     let full = Rectangle::from_size(size);
-    // Base: background (wallpaper) texture, blurred if enabled.
-    frame.render_texture_from_to(
-        &prepared.background,
-        Rectangle::from_size(prepared.background.size().to_f64()),
-        full,
-        &[full],
-        &[],
-        Transform::Normal,
-        1.0,
-        None,
-        &[],
-    )?;
+    // Base: sharp background texture, or direct background elements if the
+    // offscreen path failed.
+    let has_background = if let Some(background) = &prepared.background {
+        frame.render_texture_from_to(
+            background,
+            Rectangle::from_size(background.size().to_f64()),
+            full,
+            &[full],
+            &[],
+            Transform::Normal,
+            1.0,
+            None,
+            &[],
+        )?;
+        true
+    } else {
+        frame.clear(prepared.scene.clear_color, &[full])?;
+        draw_elements(frame, &prepared.scene.background, scale)?;
+        false
+    };
 
     let radius = prepared.scene.border_radius;
     let border_width = prepared.scene.border_width;
 
     for group in &prepared.scene.windows {
         let rect = group.rect;
-        if group.floating {
+        if rect.size.w <= 0 || rect.size.h <= 0 {
+            continue;
+        }
+        let src = Rectangle::new(
+            Point::<f64, BufferCoords>::from((rect.loc.x as f64, rect.loc.y as f64)),
+            Size::<f64, BufferCoords>::from((rect.size.w as f64, rect.size.h as f64)),
+        );
+        let damage = [Rectangle::from_size(rect.size)];
+
+        if group.floating
+            && let Some(programs) = &prepared.programs
+        {
             let pad = (10.0 * scale.x).round().max(1.0) as f32;
             let expanded = Rectangle::new(
                 Point::<i32, Physical>::from((rect.loc.x - pad as i32, rect.loc.y - pad as i32)),
                 Size::from((rect.size.w + pad as i32 * 2, rect.size.h + pad as i32 * 2)),
             );
             let dest_size = Size::<i32, BufferCoords>::from((expanded.size.w, expanded.size.h));
-            let src = Rectangle::from_size(dest_size.to_f64());
+            let shader_src = Rectangle::from_size(dest_size.to_f64());
             frame.render_pixel_shader_to(
-                &prepared.programs.shadow,
-                src,
+                &programs.shadow,
+                shader_src,
                 expanded,
                 dest_size,
                 Some(&[Rectangle::from_size(expanded.size)]),
@@ -800,22 +945,20 @@ pub fn draw_prepared(
                 ],
             )?;
         }
-        draw_elements(frame, &group.elements, scale)?;
-        if radius > 0.0 && rect.size.w > 0 && rect.size.h > 0 {
-            let src = Rectangle::new(
-                Point::<f64, BufferCoords>::from((rect.loc.x as f64, rect.loc.y as f64)),
-                Size::<f64, BufferCoords>::from((rect.size.w as f64, rect.size.h as f64)),
-            );
-            let damage = [Rectangle::from_size(rect.size)];
+
+        // Behind translucent window content show the blurred background,
+        // clipped to the rounded window shape. Outside windows the sharp
+        // background stays visible.
+        if let (Some(programs), Some(blurred)) = (&prepared.programs, &prepared.blurred) {
             frame.render_texture_from_to(
-                &prepared.background,
+                blurred,
                 src,
                 rect,
                 &damage,
                 &[],
                 Transform::Normal,
                 1.0,
-                Some(&prepared.programs.corner_mask),
+                Some(&programs.backdrop_mask),
                 &[
                     Uniform::new(
                         "rect_size",
@@ -825,16 +968,45 @@ pub fn draw_prepared(
                 ],
             )?;
         }
-        if border_width > 0.0 && rect.size.w > 0 && rect.size.h > 0 {
-            let dest_size = Size::<i32, BufferCoords>::from((rect.size.w, rect.size.h));
-            let src = Rectangle::from_size(dest_size.to_f64());
-            let c = group.border_color;
-            frame.render_pixel_shader_to(
-                &prepared.programs.border,
+
+        draw_elements(frame, &group.elements, scale)?;
+
+        // Restore the sharp background in the rounded corner cut-outs.
+        if radius > 0.0
+            && has_background
+            && let (Some(programs), Some(background)) = (&prepared.programs, &prepared.background)
+        {
+            frame.render_texture_from_to(
+                background,
                 src,
                 rect,
+                &damage,
+                &[],
+                Transform::Normal,
+                1.0,
+                Some(&programs.corner_mask),
+                &[
+                    Uniform::new(
+                        "rect_size",
+                        UniformValue::_2f(rect.size.w as f32, rect.size.h as f32),
+                    ),
+                    Uniform::new("radius", UniformValue::_1f(radius)),
+                ],
+            )?;
+        }
+
+        if border_width > 0.0
+            && let Some(programs) = &prepared.programs
+        {
+            let dest_size = Size::<i32, BufferCoords>::from((rect.size.w, rect.size.h));
+            let shader_src = Rectangle::from_size(dest_size.to_f64());
+            let c = group.border_color;
+            frame.render_pixel_shader_to(
+                &programs.border,
+                shader_src,
+                rect,
                 dest_size,
-                Some(&[Rectangle::from_size(rect.size)]),
+                Some(&damage),
                 1.0,
                 &[
                     Uniform::new("radius", UniformValue::_1f(radius)),
@@ -894,7 +1066,13 @@ pub fn render_frame(
         };
         crate::screencopy::capture_pending(state, renderer, &prepared, size, scale);
         let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
-        draw_prepared(&mut frame, &prepared, scale)?;
+        if let Err(err) = draw_prepared(&mut frame, &prepared, scale) {
+            warn_render_once(
+                err,
+                "effect compositing failed, falling back to plain frame",
+            );
+            draw_plain(&mut frame, &prepared.scene, size, scale)?;
+        }
         let _ = frame.finish()?;
     }
     finish_frame(state, start);
