@@ -180,6 +180,24 @@ Los registros usan `info` por defecto; cámbialo con `RUST_LOG`, p. ej.
 En `packaging/sora.desktop` hay una entrada de escritorio para pruebas
 anidadas.
 
+### Sesión nativa (DRM/KMS + libinput)
+
+```sh
+sora --drm            # o SORA_BACKEND=drm sora
+```
+
+Debe iniciarse desde un login activo en TTY (o un gestor de sesiones), no
+desde dentro de una sesión gráfica existente:
+
+```sh
+packaging/sora-session.sh
+sudo install -m644 packaging/sora-session.desktop \
+  /usr/share/wayland-sessions/sora.desktop
+```
+
+Por ahora un solo GPU/salida, sin hotplug, multi-GPU ni dmabuf/EGL en el
+backend nativo (los clientes usan `wl_shm`).
+
 ### Con un shell (barra de demostración Quickshell)
 
 ```sh
