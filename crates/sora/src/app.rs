@@ -129,6 +129,63 @@ impl App {
         for layout in &mut self.state.layouts {
             layout.set_gap(gap);
         }
+
+        // Update the XKB keymap in place.
+        let keyboard_cfg = self.state.config.input.keyboard.clone();
+        let keyboard = self.state.keyboard.clone();
+        if let Err(err) = keyboard.set_xkb_config(
+            &mut self.state,
+            smithay::input::keyboard::XkbConfig {
+                rules: "",
+                model: "",
+                layout: &keyboard_cfg.layout,
+                variant: &keyboard_cfg.variant,
+                options: keyboard_cfg.options.clone(),
+            },
+        ) {
+            tracing::warn!(error = ?err, "failed to apply xkb config");
+        }
+
+        // Apply monitor settings (scale, refresh, size, position).
+        let output_name = self.state.output.name();
+        if let Some(monitor) = self.state.config.monitor_for(&output_name).cloned() {
+            let output = self.state.output.clone();
+            let scale = monitor.scale.unwrap_or_else(|| self.backend.scale_factor());
+            let refresh = monitor
+                .refresh
+                .map(|hz| (hz * 1000.0).round() as i32)
+                .unwrap_or(60_000);
+            if let (Some(w), Some(h)) = (monitor.width, monitor.height) {
+                let _ = self.backend.window().request_inner_size(
+                    smithay::reexports::winit::dpi::PhysicalSize::new(
+                        w.max(1) as u32,
+                        h.max(1) as u32,
+                    ),
+                );
+            }
+            let mode_size = match (monitor.width, monitor.height) {
+                (Some(w), Some(h)) => smithay::utils::Size::from((w, h)),
+                _ => self.backend.window_size(),
+            };
+            output.change_current_state(
+                Some(smithay::output::Mode {
+                    size: mode_size,
+                    refresh,
+                }),
+                None,
+                Some(smithay::output::Scale::Fractional(scale)),
+                Some(smithay::utils::Point::from((
+                    monitor.x.unwrap_or(0),
+                    monitor.y.unwrap_or(0),
+                ))),
+            );
+            let size = self.backend.window_size();
+            self.state.output_size = smithay::utils::Size::from((
+                (size.w as f64 / scale).round() as i32,
+                (size.h as f64 / scale).round() as i32,
+            ));
+        }
+
         self.state.layout_dirty = true;
         self.state.full_damage = true;
         tracing::info!(gap, workspaces, "config reloaded");

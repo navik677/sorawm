@@ -1,0 +1,185 @@
+# sora example configuration.
+# Copy to ~/.config/sora/config.toml — the file is hot-reloaded on save.
+
+[general]
+# Number of workspaces (0-based indices in binds and IPC).
+workspaces = 5
+# Gap between tiled windows and around the tiling zone, in logical pixels.
+gap = 6
+
+[decoration]
+# Border thickness in logical pixels (0 disables borders).
+border_width = 2
+# Colors: "#rrggbb" or "#rrggbbaa".
+border_active = "#4c8cff"
+border_inactive = "#40404d"
+# Background clear color.
+background = "#1a1a1f"
+
+[input.keyboard]
+# XKB layout / variant / options. A comma-separated list enables multiple
+# layouts; use xkb options to switch between them.
+layout = "us"
+variant = ""
+options = ""
+repeat_rate = 25
+repeat_delay = 600
+
+[input.touchpad]
+natural_scroll = true
+tap_to_click = true
+# Pointer acceleration multiplier (1.0 = neutral).
+accel = 1.0
+
+[input.mouse]
+natural_scroll = false
+accel = 1.0
+
+# Per-output settings. The nested (winit) backend exposes one output named
+# NESTED-0; use name = "*" to match it without hard-coding the name.
+[[monitor]]
+name = "*"
+# Resolution in physical pixels; the nested window requests this size.
+width = 1280
+height = 800
+refresh = 60
+# Fractional scale (output logical size = physical size / scale).
+scale = 1.0
+# Output position in the compositor's logical layout.
+x = 0
+y = 0
+
+# Window rules are applied when a toplevel maps. Multiple matching rules are
+# applied in order; later fields override earlier ones.
+# app_id is matched case-insensitively and exactly; title is matched as a
+# case-insensitive substring.
+[[window_rule]]
+app_id = "kitty"
+title = "scratch"
+floating = true
+width = 900
+height = 600
+opacity = 0.95
+
+[[window_rule]]
+app_id = "pavucontrol"
+floating = true
+
+[[window_rule]]
+app_id = "mpv"
+workspace = 3
+
+# Commands run once when the compositor starts, with WAYLAND_DISPLAY
+# pointing at sora. They are not restarted on config reload.
+[autostart]
+exec-once = [
+  "quickshell -c sora-shell",
+  "swaybg -i ~/Pictures/wallpaper.png",
+  "wl-paste --watch cliphist store",
+  "mako",
+]
+
+# Key bindings: keys = modifier list (alt, super, shift, ctrl),
+# key = key name, action = one of close, togglefloating, togglemaximized,
+# togglefullscreen, toggleminimized, focusnext, focusprev, swapnext,
+# swapprev, workspace (arg = index), movetoworkspace (arg = index),
+# spawn (command = shell command), exit.
+[[bind]]
+keys = "alt"
+key = "q"
+action = "close"
+
+[[bind]]
+keys = "alt"
+key = "v"
+action = "togglefloating"
+
+[[bind]]
+keys = "alt"
+key = "f"
+action = "togglefullscreen"
+
+[[bind]]
+keys = "alt"
+key = "m"
+action = "toggleminimized"
+
+[[bind]]
+keys = "alt shift"
+key = "m"
+action = "togglemaximized"
+
+[[bind]]
+keys = "alt shift"
+key = "q"
+action = "exit"
+
+[[bind]]
+keys = "alt"
+key = "enter"
+action = "spawn"
+command = "kitty"
+
+[[bind]]
+keys = "alt"
+key = "1"
+action = "workspace"
+arg = 0
+
+[[bind]]
+keys = "alt"
+key = "2"
+action = "workspace"
+arg = 1
+
+[[bind]]
+keys = "alt shift"
+key = "1"
+action = "movetoworkspace"
+arg = 0
+
+[[bind]]
+keys = "alt shift"
+key = "2"
+action = "movetoworkspace"
+arg = 1
+
+[[bind]]
+keys = "alt"
+key = "h"
+action = "focusprev"
+
+[[bind]]
+keys = "alt"
+key = "j"
+action = "focusprev"
+
+[[bind]]
+keys = "alt"
+key = "k"
+action = "focusnext"
+
+[[bind]]
+keys = "alt"
+key = "l"
+action = "focusnext"
+
+[[bind]]
+keys = "alt shift"
+key = "h"
+action = "swapprev"
+
+[[bind]]
+keys = "alt shift"
+key = "j"
+action = "swapprev"
+
+[[bind]]
+keys = "alt shift"
+key = "k"
+action = "swapnext"
+
+[[bind]]
+keys = "alt shift"
+key = "l"
+action = "swapnext"

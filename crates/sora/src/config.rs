@@ -80,10 +80,168 @@ pub struct Bind {
     pub action: Action,
 }
 
-/// Input device settings.
-#[derive(Debug, Clone, Default)]
-pub struct InputConfig {
+/// Linear RGBA color parsed from `#rrggbb` or `#rrggbbaa`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rgba {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl Rgba {
+    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
+        Self { r, g, b, a }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        let hex = value.trim().strip_prefix('#')?;
+        if hex.len() != 6 && hex.len() != 8 {
+            return None;
+        }
+        let parse_byte = |range: std::ops::Range<usize>| -> Option<f32> {
+            u8::from_str_radix(hex.get(range)?, 16)
+                .ok()
+                .map(|byte| byte as f32 / 255.0)
+        };
+        Some(Self {
+            r: parse_byte(0..2)?,
+            g: parse_byte(2..4)?,
+            b: parse_byte(4..6)?,
+            a: if hex.len() == 8 {
+                parse_byte(6..8)?
+            } else {
+                1.0
+            },
+        })
+    }
+}
+
+/// Visual decoration settings (borders and background clear color).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecorationConfig {
+    pub border_width: i32,
+    pub border_active: Rgba,
+    pub border_inactive: Rgba,
+    pub background: Rgba,
+}
+
+impl Default for DecorationConfig {
+    fn default() -> Self {
+        Self {
+            border_width: 2,
+            border_active: Rgba::new(0.3, 0.55, 1.0, 1.0),
+            border_inactive: Rgba::new(0.25, 0.25, 0.3, 1.0),
+            background: Rgba::new(0.1, 0.1, 0.12, 1.0),
+        }
+    }
+}
+
+/// X keyboard layout / repeat settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyboardConfig {
+    pub layout: String,
+    pub variant: String,
+    pub options: Option<String>,
+    pub repeat_rate: i32,
+    pub repeat_delay: i32,
+}
+
+impl Default for KeyboardConfig {
+    fn default() -> Self {
+        Self {
+            layout: "us".to_string(),
+            variant: String::new(),
+            options: None,
+            repeat_rate: 25,
+            repeat_delay: 600,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TouchpadConfig {
     pub natural_scroll: bool,
+    pub tap_to_click: bool,
+    /// Pointer acceleration multiplier (1.0 = neutral).
+    pub accel: f64,
+}
+
+impl Default for TouchpadConfig {
+    fn default() -> Self {
+        Self {
+            natural_scroll: false,
+            tap_to_click: true,
+            accel: 1.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MouseConfig {
+    pub natural_scroll: bool,
+    pub accel: f64,
+}
+
+impl Default for MouseConfig {
+    fn default() -> Self {
+        Self {
+            natural_scroll: false,
+            accel: 1.0,
+        }
+    }
+}
+
+/// Input device settings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct InputConfig {
+    pub keyboard: KeyboardConfig,
+    pub touchpad: TouchpadConfig,
+    pub mouse: MouseConfig,
+}
+
+/// Per-output configuration. The winit backend exposes a single nested
+/// output (`NESTED-0`); `name = "*"` or an empty name matches it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MonitorConfig {
+    pub name: String,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    /// Refresh rate in Hz.
+    pub refresh: Option<f64>,
+    pub scale: Option<f64>,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+}
+
+/// A rule applied to new toplevels when its matchers succeed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WindowRule {
+    /// Case-insensitive exact app_id match.
+    pub app_id: Option<String>,
+    /// Case-insensitive title substring match.
+    pub title: Option<String>,
+    pub floating: Option<bool>,
+    pub workspace: Option<usize>,
+    pub opacity: Option<f32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+}
+
+impl WindowRule {
+    pub fn matches(&self, app_id: &str, title: &str) -> bool {
+        if let Some(pattern) = &self.app_id
+            && !app_id.eq_ignore_ascii_case(pattern)
+        {
+            return false;
+        }
+        if let Some(pattern) = &self.title
+            && !title.to_lowercase().contains(&pattern.to_lowercase())
+        {
+            return false;
+        }
+        true
+    }
 }
 
 /// Parsed configuration.
@@ -94,9 +252,32 @@ pub struct Config {
     /// pixels; each window is inset by `gap / 2` on every side. 0 = none.
     pub gap: i32,
     pub input: InputConfig,
+    pub monitors: Vec<MonitorConfig>,
+    pub decoration: DecorationConfig,
+    pub window_rules: Vec<WindowRule>,
     /// Commands executed once at compositor startup.
     pub autostart: Vec<String>,
     pub binds: Vec<Bind>,
+}
+
+impl Config {
+    /// First monitor rule matching `name` (or a wildcard/unnamed rule).
+    pub fn monitor_for(&self, name: &str) -> Option<&MonitorConfig> {
+        self.monitors
+            .iter()
+            .find(|m| m.name.is_empty() || m.name == "*" || m.name.eq_ignore_ascii_case(name))
+    }
+
+    /// All window rules matching the given app_id/title, in config order.
+    pub fn matching_rules<'a>(
+        &'a self,
+        app_id: &str,
+        title: &str,
+    ) -> impl Iterator<Item = &'a WindowRule> {
+        self.window_rules
+            .iter()
+            .filter(move |rule| rule.matches(app_id, title))
+    }
 }
 
 /// Last-modified time of a file, for the config watcher fallback.
@@ -215,6 +396,9 @@ pub fn default_config() -> Config {
         workspaces: 4,
         gap: 0,
         input: InputConfig::default(),
+        monitors: Vec::new(),
+        decoration: DecorationConfig::default(),
+        window_rules: Vec::new(),
         autostart: Vec::new(),
         binds: default_binds(),
     }
@@ -241,15 +425,115 @@ pub fn load(path: &Path) -> Result<Config, String> {
         }
     }
 
-    if let Some(input) = doc.get("input").and_then(|i| i.as_table())
-        && let Some(natural) = input.get("natural_scroll").and_then(|v| v.as_bool())
+    if let Some(decoration) = doc.get("decoration").and_then(|d| d.as_table()) {
+        if let Some(width) = decoration.get("border_width").and_then(|v| v.as_integer()) {
+            config.decoration.border_width = width.clamp(0, 32) as i32;
+        }
+        for (key, field) in [
+            ("border_active", &mut config.decoration.border_active),
+            ("border_inactive", &mut config.decoration.border_inactive),
+            ("background", &mut config.decoration.background),
+        ] {
+            if let Some(value) = decoration.get(key).and_then(|v| v.as_str()) {
+                match Rgba::parse(value) {
+                    Some(color) => *field = color,
+                    None => tracing::warn!(key, value, "config: invalid color"),
+                }
+            }
+        }
+    }
+
+    if let Some(input) = doc.get("input").and_then(|i| i.as_table()) {
+        if let Some(keyboard) = input.get("keyboard").and_then(|k| k.as_table()) {
+            if let Some(layout) = keyboard.get("layout").and_then(|v| v.as_str()) {
+                config.input.keyboard.layout = layout.to_string();
+            }
+            if let Some(variant) = keyboard.get("variant").and_then(|v| v.as_str()) {
+                config.input.keyboard.variant = variant.to_string();
+            }
+            if let Some(options) = keyboard.get("options").and_then(|v| v.as_str())
+                && !options.trim().is_empty()
+            {
+                config.input.keyboard.options = Some(options.to_string());
+            }
+            if let Some(rate) = keyboard.get("repeat_rate").and_then(|v| v.as_integer())
+                && rate > 0
+            {
+                config.input.keyboard.repeat_rate = rate as i32;
+            }
+            if let Some(delay) = keyboard.get("repeat_delay").and_then(|v| v.as_integer())
+                && delay >= 0
+            {
+                config.input.keyboard.repeat_delay = delay as i32;
+            }
+        }
+        if let Some(touchpad) = input.get("touchpad").and_then(|t| t.as_table()) {
+            if let Some(natural) = touchpad.get("natural_scroll").and_then(|v| v.as_bool()) {
+                config.input.touchpad.natural_scroll = natural;
+            }
+            if let Some(tap) = touchpad.get("tap_to_click").and_then(|v| v.as_bool()) {
+                config.input.touchpad.tap_to_click = tap;
+            }
+            if let Some(accel) = touchpad.get("accel").and_then(as_f64)
+                && accel >= 0.0
+            {
+                config.input.touchpad.accel = accel;
+            }
+        }
+        if let Some(mouse) = input.get("mouse").and_then(|m| m.as_table()) {
+            if let Some(natural) = mouse.get("natural_scroll").and_then(|v| v.as_bool()) {
+                config.input.mouse.natural_scroll = natural;
+            }
+            if let Some(accel) = mouse.get("accel").and_then(as_f64)
+                && accel >= 0.0
+            {
+                config.input.mouse.accel = accel;
+            }
+        }
+        // Convenience aliases at the [input] level.
+        if let Some(layout) = input.get("xkb_layout").and_then(|v| v.as_str()) {
+            config.input.keyboard.layout = layout.to_string();
+        }
+        if let Some(variant) = input.get("xkb_variant").and_then(|v| v.as_str()) {
+            config.input.keyboard.variant = variant.to_string();
+        }
+        if let Some(options) = input.get("xkb_options").and_then(|v| v.as_str())
+            && !options.trim().is_empty()
+        {
+            config.input.keyboard.options = Some(options.to_string());
+        }
+    }
+
+    if let Some(monitors) = doc.get("monitor").and_then(|m| m.as_array_of_tables()) {
+        for table in monitors.iter() {
+            config.monitors.push(parse_monitor(table));
+        }
+    } else if let Some(table) = doc.get("monitor").and_then(|m| m.as_table()) {
+        config.monitors.push(parse_monitor(table));
+    }
+
+    if let Some(rules) = doc.get("window_rule").and_then(|r| r.as_array_of_tables()) {
+        for table in rules.iter() {
+            if let Some(rule) = parse_window_rule(table) {
+                config.window_rules.push(rule);
+            }
+        }
+    } else if let Some(table) = doc.get("window_rule").and_then(|r| r.as_table())
+        && let Some(rule) = parse_window_rule(table)
     {
-        config.input.natural_scroll = natural;
+        config.window_rules.push(rule);
     }
 
     if let Some(autostart) = doc.get("autostart").and_then(|a| a.as_table())
         && let Some(commands) = autostart.get("exec-once").and_then(|v| v.as_array())
     {
+        for command in commands.iter().filter_map(|v| v.as_str()) {
+            if !command.trim().is_empty() {
+                config.autostart.push(command.to_string());
+            }
+        }
+    }
+    if let Some(commands) = doc.get("exec-once").and_then(|v| v.as_array()) {
         for command in commands.iter().filter_map(|v| v.as_str()) {
             if !command.trim().is_empty() {
                 config.autostart.push(command.to_string());
@@ -325,6 +609,80 @@ pub fn load(path: &Path) -> Result<Config, String> {
     }
 
     Ok(config)
+}
+
+fn as_f64(value: &toml_edit::Item) -> Option<f64> {
+    value
+        .as_float()
+        .or_else(|| value.as_integer().map(|v| v as f64))
+}
+
+fn parse_monitor(table: &toml_edit::Table) -> MonitorConfig {
+    let int = |key: &str| {
+        table
+            .get(key)
+            .and_then(|v| v.as_integer())
+            .filter(|v| *v > 0)
+            .map(|v| v as i32)
+    };
+    let signed = |key: &str| {
+        table
+            .get(key)
+            .and_then(|v| v.as_integer())
+            .map(|v| v as i32)
+    };
+    MonitorConfig {
+        name: table
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("*")
+            .to_string(),
+        width: int("width"),
+        height: int("height"),
+        refresh: table.get("refresh").and_then(as_f64).filter(|v| *v > 0.0),
+        scale: table.get("scale").and_then(as_f64).filter(|v| *v > 0.0),
+        x: signed("x"),
+        y: signed("y"),
+    }
+}
+
+fn parse_window_rule(table: &toml_edit::Table) -> Option<WindowRule> {
+    let string = |key: &str| {
+        table
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .filter(|s| !s.is_empty())
+    };
+    let rule = WindowRule {
+        app_id: string("app_id"),
+        title: string("title"),
+        floating: table.get("floating").and_then(|v| v.as_bool()),
+        workspace: table
+            .get("workspace")
+            .and_then(|v| v.as_integer())
+            .filter(|v| *v >= 0)
+            .map(|v| v as usize),
+        opacity: table
+            .get("opacity")
+            .and_then(as_f64)
+            .map(|v| v.clamp(0.0, 1.0) as f32),
+        width: table
+            .get("width")
+            .and_then(|v| v.as_integer())
+            .filter(|v| *v > 0)
+            .map(|v| v as i32),
+        height: table
+            .get("height")
+            .and_then(|v| v.as_integer())
+            .filter(|v| *v > 0)
+            .map(|v| v as i32),
+    };
+    if rule == WindowRule::default() {
+        tracing::warn!("config: empty window_rule ignored");
+        return None;
+    }
+    Some(rule)
 }
 
 /// Loads the config from `path`, falling back to defaults when missing.
@@ -443,6 +801,132 @@ mod tests {
                 .binds
                 .iter()
                 .any(|b| b.action == Action::ToggleMaximized)
+        );
+    }
+
+    #[test]
+    fn example_config_parses() {
+        let path = std::env::temp_dir().join("sora-example-config-test.toml");
+        std::fs::write(&path, include_str!("../../../config.example.toml")).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.workspaces, 5);
+        assert_eq!(config.gap, 6);
+        assert_eq!(config.monitors.len(), 1);
+        assert_eq!(config.window_rules.len(), 3);
+        assert_eq!(config.autostart.len(), 4);
+        assert!(!config.binds.is_empty());
+        assert!(!config.window_rules.is_empty());
+    }
+
+    #[test]
+    fn parses_colors() {
+        let c = Rgba::parse("#ff8000").unwrap();
+        assert!((c.r - 1.0).abs() < 0.01);
+        assert!((c.g - 0.502).abs() < 0.01);
+        assert_eq!(c.b, 0.0);
+        assert_eq!(c.a, 1.0);
+        let c = Rgba::parse("#00000080").unwrap();
+        assert!((c.a - 0.502).abs() < 0.01);
+        assert!(Rgba::parse("nope").is_none());
+        assert!(Rgba::parse("#12345").is_none());
+    }
+
+    #[test]
+    fn parses_full_daily_driver_config() {
+        let toml = r##"
+            [general]
+            workspaces = 5
+            gap = 8
+
+            [decoration]
+            border_width = 3
+            border_active = "#ff0000"
+            border_inactive = "#00ff00"
+            background = "#112233"
+
+            [input.keyboard]
+            layout = "us,ua"
+            variant = ",winkeys"
+            options = "grp:alt_shift_toggle"
+            repeat_rate = 40
+            repeat_delay = 300
+
+            [input.touchpad]
+            natural_scroll = true
+            tap_to_click = false
+            accel = 0.5
+
+            [input.mouse]
+            natural_scroll = true
+            accel = 1.5
+
+            [[monitor]]
+            name = "*"
+            width = 1600
+            height = 900
+            refresh = 75
+            scale = 1.25
+            x = 10
+            y = 20
+
+            [[window_rule]]
+            app_id = "kitty"
+            floating = true
+            opacity = 0.9
+            width = 900
+            height = 600
+
+            [[window_rule]]
+            app_id = "foot"
+            title = "scratch"
+            workspace = 2
+
+            [autostart]
+            exec-once = ["quickshell -c sora", "swaybg -i wall.png"]
+        "##;
+        let path = std::env::temp_dir().join("sora-config-full-test.toml");
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.workspaces, 5);
+        assert_eq!(config.gap, 8);
+        assert_eq!(config.decoration.border_width, 3);
+        assert_eq!(
+            config.decoration.border_active,
+            Rgba::new(1.0, 0.0, 0.0, 1.0)
+        );
+        assert_eq!(config.input.keyboard.layout, "us,ua");
+        assert_eq!(config.input.keyboard.variant, ",winkeys");
+        assert_eq!(
+            config.input.keyboard.options.as_deref(),
+            Some("grp:alt_shift_toggle")
+        );
+        assert_eq!(config.input.keyboard.repeat_rate, 40);
+        assert_eq!(config.input.keyboard.repeat_delay, 300);
+        assert!(config.input.touchpad.natural_scroll);
+        assert!(!config.input.touchpad.tap_to_click);
+        assert_eq!(config.input.mouse.accel, 1.5);
+        let monitor = config.monitor_for("NESTED-0").unwrap();
+        assert_eq!(monitor.width, Some(1600));
+        assert_eq!(monitor.height, Some(900));
+        assert_eq!(monitor.refresh, Some(75.0));
+        assert_eq!(monitor.scale, Some(1.25));
+        assert_eq!((monitor.x, monitor.y), (Some(10), Some(20)));
+        assert_eq!(config.window_rules.len(), 2);
+        let kitty = &config.window_rules[0];
+        assert!(kitty.matches("kitty", "anything"));
+        assert!(!kitty.matches("foot", "kitty"));
+        assert_eq!(kitty.floating, Some(true));
+        assert_eq!(kitty.opacity, Some(0.9));
+        assert_eq!((kitty.width, kitty.height), (Some(900), Some(600)));
+        let foot = &config.window_rules[1];
+        assert!(foot.matches("foot", "my scratch terminal"));
+        assert!(!foot.matches("foot", "other"));
+        assert_eq!(foot.workspace, Some(2));
+        assert_eq!(
+            config.autostart,
+            vec!["quickshell -c sora", "swaybg -i wall.png"]
         );
     }
 

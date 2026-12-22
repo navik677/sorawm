@@ -69,11 +69,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let display: Display<Sora> = Display::new()?;
     let dh = display.handle();
 
-    let mut seat_state = SeatState::new();
-    let mut seat = seat_state.new_wl_seat(&dh, "sora");
-    let keyboard = seat.add_keyboard(Default::default(), 200, 200)?;
-    let pointer = seat.add_pointer();
-
     let config_path = config_path();
     let config = config::load_or_default(&config_path);
     let workspaces = config.workspaces;
@@ -83,8 +78,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         workspaces,
         binds = config.binds.len(),
         autostart = config.autostart.len(),
+        monitors = config.monitors.len(),
+        window_rules = config.window_rules.len(),
         "config loaded"
     );
+
+    let mut seat_state = SeatState::new();
+    let mut seat = seat_state.new_wl_seat(&dh, "sora");
+    let keyboard_cfg = &config.input.keyboard;
+    let keyboard = seat.add_keyboard(
+        smithay::input::keyboard::XkbConfig {
+            rules: "",
+            model: "",
+            layout: &keyboard_cfg.layout,
+            variant: &keyboard_cfg.variant,
+            options: keyboard_cfg.options.clone(),
+        },
+        keyboard_cfg.repeat_delay,
+        keyboard_cfg.repeat_rate,
+    )?;
+    let pointer = seat.add_pointer();
 
     let (backend, winit) = winit::init::<GlesRenderer>()?;
 
@@ -98,15 +111,42 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             model: "nested".to_string(),
         },
     );
+    let output_name = output.name();
+    let monitor = config.monitor_for(&output_name).cloned();
+    let configured_mode = monitor.as_ref().and_then(|m| match (m.width, m.height) {
+        (Some(w), Some(h)) => Some(Size::from((w, h))),
+        _ => None,
+    });
+    if let Some(size) = configured_mode {
+        let _ =
+            backend
+                .window()
+                .request_inner_size(smithay::reexports::winit::dpi::PhysicalSize::new(
+                    size.w.max(1) as u32,
+                    size.h.max(1) as u32,
+                ));
+    }
+    let scale = monitor
+        .as_ref()
+        .and_then(|m| m.scale)
+        .unwrap_or_else(|| backend.scale_factor());
+    let refresh = monitor
+        .as_ref()
+        .and_then(|m| m.refresh)
+        .map(|hz| (hz * 1000.0).round() as i32)
+        .unwrap_or(60_000);
     let mode = OutputMode {
-        size: backend.window_size(),
-        refresh: 60_000,
+        size: configured_mode.unwrap_or_else(|| backend.window_size()),
+        refresh,
     };
+    let location = monitor
+        .as_ref()
+        .map(|m| smithay::utils::Point::from((m.x.unwrap_or(0), m.y.unwrap_or(0))));
     output.change_current_state(
         Some(mode),
         None,
-        Some(smithay::output::Scale::Fractional(backend.scale_factor())),
-        None,
+        Some(smithay::output::Scale::Fractional(scale)),
+        location,
     );
     output.set_preferred(mode);
     let _wl_output_global = output.create_global::<Sora>(&dh);
@@ -121,8 +161,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(socket = ?listener.socket_name(), "sora listening for Wayland clients");
 
     let output_size = Size::from((
-        (backend.window_size().w as f64 / backend.scale_factor()).round() as i32,
-        (backend.window_size().h as f64 / backend.scale_factor()).round() as i32,
+        (backend.window_size().w as f64 / scale).round() as i32,
+        (backend.window_size().h as f64 / scale).round() as i32,
     ));
 
     let state = Sora {

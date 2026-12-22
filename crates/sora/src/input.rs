@@ -111,21 +111,19 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
     match event {
         WinitEvent::Resized { .. } => {
             let output = app.state.output.clone();
+            let scale = crate::render::output_scale(&app.state, &app.backend);
+            let refresh = crate::render::output_refresh_mhz(&app.state);
             app.state.full_damage = true;
             app.state.layout_dirty = true;
+            let size = app.backend.window_size();
             app.state.output_size = Size::from((
-                (app.backend.window_size().w as f64 / app.backend.scale_factor()).round() as i32,
-                (app.backend.window_size().h as f64 / app.backend.scale_factor()).round() as i32,
+                (size.w as f64 / scale).round() as i32,
+                (size.h as f64 / scale).round() as i32,
             ));
             output.change_current_state(
-                Some(Mode {
-                    size: app.backend.window_size(),
-                    refresh: 60_000,
-                }),
+                Some(Mode { size, refresh }),
                 None,
-                Some(smithay::output::Scale::Fractional(
-                    app.backend.scale_factor(),
-                )),
+                Some(smithay::output::Scale::Fractional(scale)),
                 None,
             );
             if app.state.locked {
@@ -147,7 +145,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             app.state.full_damage = true;
         }
         WinitEvent::Input(InputEvent::PointerMotionAbsolute { event }) => {
-            let scale = Scale::from(app.backend.scale_factor());
+            let scale = Scale::from(crate::render::output_scale(&app.state, &app.backend));
             let pos = Point::<f64, Physical>::from((event.x(), event.y()));
             let logical = pos.to_logical(scale);
             tracing::debug!(?logical, "pointer motion");
@@ -175,7 +173,10 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             let App { state, pointer, .. } = app;
             let time = event.time() as u32;
             let source = event.source();
-            let natural = state.config.input.natural_scroll;
+            let natural = match source {
+                AxisSource::Finger => state.config.input.touchpad.natural_scroll,
+                _ => state.config.input.mouse.natural_scroll,
+            };
             let invert = |value: f64| if natural { -value } else { value };
             let mut frame = AxisFrame::new(time).source(source);
             if let Some(x) = event.amount(Axis::Horizontal) {
@@ -263,7 +264,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             let keycode = event.key_code();
             let code: u32 = keycode.raw().saturating_sub(8);
             let pressed = event.state() == KeyState::Pressed;
-            let factor = app.backend.scale_factor();
+            let factor = crate::render::output_scale(&app.state, &app.backend);
             let size = app.backend.window_size();
             let area = Rectangle::from_size(Size::from((
                 (size.w as f64 / factor).round() as i32,

@@ -18,13 +18,17 @@ use smithay::{
     wayland::{compositor::with_states, seat::WaylandFocus, shell::wlr_layer::Layer as WlrLayer},
 };
 
-use crate::state::{Sora, send_frames};
+use crate::{
+    config::Rgba,
+    state::{Sora, send_frames},
+};
 
-const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.12, 1.0);
-const BORDER_ACTIVE: Color32F = Color32F::new(0.3, 0.55, 1.0, 1.0);
-const BORDER_INACTIVE: Color32F = Color32F::new(0.25, 0.25, 0.3, 1.0);
 /// Offset of the floating-window drop shadow, in physical pixels.
 const SHADOW_OFFSET: i32 = 6;
+
+fn color(rgba: Rgba) -> Color32F {
+    Color32F::new(rgba.r, rgba.g, rgba.b, rgba.a)
+}
 
 /// Renders and submits a frame when damage is present. Returns whether a
 /// frame was drawn.
@@ -34,9 +38,13 @@ pub fn render_frame(
     start: Instant,
     render_debug: bool,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    let scale = Scale::from(backend.scale_factor());
+    let scale = Scale::from(output_scale(state, backend));
     let size = backend.window_size();
     let output = state.output.clone();
+    let clear_color = color(state.config.decoration.background);
+    let border_active = color(state.config.decoration.border_active);
+    let border_inactive = color(state.config.decoration.border_inactive);
+    let border_width = state.config.decoration.border_width;
 
     // Only the active workspace (plus the outgoing carousel workspace while
     // animating) renders.
@@ -116,7 +124,7 @@ pub fn render_frame(
                     renderer,
                     loc,
                     scale,
-                    entry.alpha.value as f32,
+                    (entry.alpha.value * entry.opacity as f64) as f32,
                 );
             prepared.push((entry.id, elements));
         }
@@ -173,9 +181,9 @@ pub fn render_frame(
         }
 
         let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
-        frame.clear(CLEAR_COLOR, &[Rectangle::from_size(size)])?;
+        frame.clear(clear_color, &[Rectangle::from_size(size)])?;
         let full = Rectangle::from_size(size);
-        let bw = (scale.x * 2.0).round().max(1.0) as i32;
+        let bw = (scale.x * border_width as f64).round().max(0.0) as i32;
 
         layer_below.sort_by_key(|(order, _)| *order);
         for (_, elements) in layer_below {
@@ -202,19 +210,23 @@ pub fn render_frame(
                         Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
                         win_size,
                     );
-                    frame.draw_solid(rect, &[full], Color32F::new(0.0, 0.0, 0.0, alpha))?;
+                    frame.draw_solid(
+                        rect,
+                        &[full],
+                        Color32F::new(0.0, 0.0, 0.0, alpha * entry.opacity),
+                    )?;
                 }
             }
 
             draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
 
-            if !visible {
+            if !visible || bw <= 0 {
                 continue;
             }
             let color = if state.focused_window() == Some(id) {
-                BORDER_ACTIVE
+                border_active
             } else {
-                BORDER_INACTIVE
+                border_inactive
             };
             let bars = [
                 Rectangle::new(outer.loc, Size::from((outer.size.w, bw))),
@@ -268,4 +280,23 @@ pub fn render_frame(
     // The frame is cleared and redrawn in full, so submit full damage.
     backend.submit(Some(&[Rectangle::from_size(size)]))?;
     Ok(true)
+}
+
+/// Effective output scale: monitor config overrides the host scale factor.
+pub fn output_scale(state: &Sora, backend: &WinitGraphicsBackend<GlesRenderer>) -> f64 {
+    state
+        .config
+        .monitor_for(&state.output.name())
+        .and_then(|monitor| monitor.scale)
+        .unwrap_or_else(|| backend.scale_factor())
+}
+
+/// Refresh rate in millihertz from the monitor rule (default 60 Hz).
+pub fn output_refresh_mhz(state: &Sora) -> i32 {
+    state
+        .config
+        .monitor_for(&state.output.name())
+        .and_then(|monitor| monitor.refresh)
+        .map(|hz| (hz * 1000.0).round() as i32)
+        .unwrap_or(60_000)
 }

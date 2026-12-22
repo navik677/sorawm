@@ -88,6 +88,8 @@ pub struct WindowEntry {
     /// Helper surface (wl-clipboard & friends): maps a 1×1 window that
     /// would steal a dwindle slot; evicted from tiling/render/focus.
     pub utility: bool,
+    /// Window opacity from `[[window_rule]]` (1.0 = fully opaque).
+    pub opacity: f32,
     /// Map time, used for the utility-eviction grace period.
     pub born: std::time::Instant,
     pub dirty: bool,
@@ -1195,9 +1197,6 @@ impl XdgShellHandler for Sora {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        surface.with_pending_state(|state| {
-            state.states.set(xdg_toplevel::State::Activated);
-        });
         // No configure here (Hyprland-style): a 0x0-sized initial configure
         // makes some clients (kitty) answer with set_maximized and escape
         // tiling. The first configure goes out with the real tile geometry
@@ -1206,7 +1205,6 @@ impl XdgShellHandler for Sora {
         self.next_window_id += 1;
         let id = self.next_window_id;
         let index = self.windows.len();
-        let workspace = self.active_workspace;
         let (title, app_id) = Self::toplevel_meta(surface.wl_surface());
         tracing::info!(
             title,
@@ -1214,6 +1212,54 @@ impl XdgShellHandler for Sora {
             surface = %surface.wl_surface().id(),
             "toplevel mapped"
         );
+
+        // Resolve matching window rules (applied in config order, later
+        // values win for fields that are set).
+        let rules: Vec<crate::config::WindowRule> = self
+            .config
+            .matching_rules(&app_id, &title)
+            .cloned()
+            .collect();
+        let mut workspace = self.active_workspace;
+        let mut floating = false;
+        let mut opacity = 1.0f32;
+        let mut rule_width = None;
+        let mut rule_height = None;
+        for rule in &rules {
+            if let Some(target) = rule.workspace {
+                workspace = target.min(self.layouts.len() - 1);
+            }
+            if let Some(value) = rule.floating {
+                floating = value;
+            }
+            if let Some(value) = rule.opacity {
+                opacity = value;
+            }
+            if let Some(value) = rule.width {
+                rule_width = Some(value);
+            }
+            if let Some(value) = rule.height {
+                rule_height = Some(value);
+            }
+        }
+        let zone = layer_map_for_output(&self.output).non_exclusive_zone();
+        let (loc, rect) = if floating {
+            let size = Size::from((
+                rule_width.unwrap_or(800).min(zone.size.w.max(1)),
+                rule_height.unwrap_or(600).min(zone.size.h.max(1)),
+            ));
+            let loc = Point::from((
+                zone.loc.x + (zone.size.w - size.w) / 2,
+                zone.loc.y + (zone.size.h - size.h) / 2,
+            ));
+            (loc, Rectangle::new(loc, size))
+        } else {
+            (
+                Point::from((0, 0)),
+                Rectangle::from_size(Size::from((0, 0))),
+            )
+        };
+
         let foreign = self
             .foreign_toplevel
             .new_toplevel::<Sora>(title.clone(), app_id.clone());
@@ -1232,29 +1278,48 @@ impl XdgShellHandler for Sora {
             app_id,
             foreign,
             zwlr,
-            loc: Point::from((0, 0)),
-            rect: Rectangle::from_size(Size::from((0, 0))),
+            loc,
+            rect,
             workspace,
-            floating: false,
+            floating,
             maximized: false,
             fullscreen: false,
             minimized: false,
             utility: false,
+            opacity,
             born: std::time::Instant::now(),
             dirty: true,
         });
-        let focus = self.layouts[workspace].focus();
-        let orientation = self.insert_orientation(workspace);
-        self.layouts[workspace].insert(id, focus, orientation);
+        if !floating {
+            let focus = self.layouts[workspace].focus();
+            let orientation = self.insert_orientation(workspace);
+            self.layouts[workspace].insert(id, focus, orientation);
+        }
         self.layout_dirty = true;
         self.full_damage = true;
-        let serial = self.next_serial();
-        self.focus_window(index, serial);
+        if workspace == self.active_workspace {
+            let serial = self.next_serial();
+            self.focus_window(index, serial);
+        } else {
+            // Hidden workspace: remember focus there and send one configure
+            // so the client can finish mapping; the layout pass on switch
+            // will send the real geometry.
+            self.workspace_focus[workspace] = Some(id);
+            let size = if floating { rect.size } else { zone.size };
+            if let Some(entry) = self.windows.get(index)
+                && let Some(toplevel) = entry.window.toplevel()
+            {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(size);
+                });
+                toplevel.send_configure();
+            }
+        }
     }
 
     fn new_popup(&mut self, popup: PopupSurface, _positioner: PositionerState) {
-        // Tracking lets the popup render above its parent. Grab handling and
-        // reposition requests are not implemented yet.
+        // Tracking lets the popup render above its parent and participate in
+        // grabs/repositioning.
         let _ = self
             .popup_manager
             .track_popup(PopupKind::Xdg(popup.clone()));
