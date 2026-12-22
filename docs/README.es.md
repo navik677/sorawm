@@ -6,7 +6,7 @@
 
 <p>
 <a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.3.0%20alpha-fe8019.svg" alt="0.3.0 alpha"></a>
 <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
 </p>
 
@@ -20,7 +20,7 @@
 
 </div>
 
-> **⚠️ Alpha 0.2** — software temprano: espera bugs, aristas ásperas y cambios
+> **⚠️ Alpha 0.3** — software temprano: espera bugs, aristas ásperas y cambios
 > incompatibles. Funciona como sesión nativa (`sora --drm`) o anidado en una
 > ventana. El backend nativo solo se ha probado en un portátil.
 
@@ -113,15 +113,15 @@
   nunca toca tu sesión
 - CI en GitHub Actions: fmt + clippy (`-D warnings`) + compilación + tests
 
-## Estado — Alpha 0.2
+## Estado — Alpha 0.3
 
 El mosaico, la entrada, el renderizado, las animaciones, la integración de
-shells y la sesión DRM nativa funcionan. Los cambios desde 0.1 están en el
+shells y la sesión DRM nativa funcionan. Los cambios desde 0.2 están en el
 [registro de cambios](../CHANGELOG.md) (en inglés).
 
 La última ejecución completa de wlcs se hizo con la alpha 0.1: **121 tests
 superados + 5 fallos esperados** (en la lista de excepciones con justificación
-escrita). No se ha repetido para 0.2.
+escrita). No se ha repetido desde entonces.
 
 Aún sin implementar: varios monitores, conexión en caliente de salidas,
 multi-GPU, gestos del touchpad y un portal integrado para compartir pantalla.
@@ -922,7 +922,7 @@ tu sesión.
 El CI (GitHub Actions) ejecuta fmt, clippy con `-D warnings`, compilación
 y tests en cada push.
 
-## Limitaciones conocidas (Alpha 0.2)
+## Limitaciones conocidas (Alpha 0.3)
 
 - **Un solo monitor**: la sesión nativa maneja una salida en una GPU, elegida al
   arrancar; las salidas conectadas después se ignoran.

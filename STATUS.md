@@ -1,7 +1,7 @@
 # STATUS — sora
 
 Snapshot of bugs, features, tests and open debt. The 2026-12-20 audit is
-fully closed as of **2026-12-22**. Current version: **0.2.0** (alpha).
+fully closed as of **2026-12-22**. Current version: **0.3.0** (alpha).
 
 ## Verification baseline
 

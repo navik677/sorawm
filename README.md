@@ -6,7 +6,7 @@
 
 <p>
 <a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.3.0%20alpha-fe8019.svg" alt="0.3.0 alpha"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
 </p>
 
@@ -20,7 +20,7 @@
 
 </div>
 
-> **⚠️ Alpha 0.2** — early software: expect bugs, rough edges and breaking
+> **⚠️ Alpha 0.3** — early software: expect bugs, rough edges and breaking
 > changes. It runs as a native session (`sora --drm`) or nested in a window.
 > The native backend has only been tested on one laptop so far.
 
@@ -112,14 +112,14 @@
   session)
 - GitHub Actions CI: fmt + clippy (`-D warnings`) + build + tests
 
-## Status — Alpha 0.2
+## Status — Alpha 0.3
 
 Tiling, input, rendering, animations, shell integration and the native DRM
-session work. What changed since 0.1 is in the [changelog](CHANGELOG.md).
+session work. What changed since 0.2 is in the [changelog](CHANGELOG.md).
 
 The last full wlcs conformance run was made on alpha 0.1: **121 tests passed +
 5 expected failures** (allowlisted with written justification). It has not been
-repeated for 0.2.
+repeated since.
 
 Not implemented yet: multiple monitors, output hotplug, multi-GPU, touchpad
 gestures and a built-in screen-sharing portal.
@@ -905,7 +905,7 @@ session.
 CI (GitHub Actions) runs fmt, clippy with `-D warnings`, build and tests on
 every push.
 
-## Known limitations (Alpha 0.2)
+## Known limitations (Alpha 0.3)
 
 - **Single monitor**: the native session drives one output on one GPU, chosen
   at startup; outputs plugged in later are ignored.

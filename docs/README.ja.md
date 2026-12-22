@@ -6,7 +6,7 @@
 
 <p>
 <a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.3.0%20alpha-fe8019.svg" alt="0.3.0 alpha"></a>
 <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
 </p>
 
@@ -20,7 +20,7 @@
 
 </div>
 
-> **⚠️ アルファ 0.2** — 初期段階のソフトウェアです。バグ、荒削りな箇所、破壊的
+> **⚠️ アルファ 0.3** — 初期段階のソフトウェアです。バグ、荒削りな箇所、破壊的
 > 変更があり得ます。ネイティブセッション（`sora --drm`）でも、ウィンドウ内の
 > ネストでも動作します。ネイティブバックエンドの検証はまだノート PC 1 台のみです。
 
@@ -100,14 +100,14 @@
   絶対に触れない）
 - GitHub Actions CI: fmt + clippy（`-D warnings`）+ ビルド + テスト
 
-## 状態 — アルファ 0.2
+## 状態 — アルファ 0.3
 
 タイリング、入力、レンダリング、アニメーション、シェル統合、ネイティブ DRM
-セッションが動作します。0.1 からの変更点は[変更履歴](../CHANGELOG.md)（英語）を
+セッションが動作します。0.2 からの変更点は[変更履歴](../CHANGELOG.md)（英語）を
 参照してください。
 
 wlcs の最後の完全な実行はアルファ 0.1 で行ったものです: **121 テスト通過 +
-5 件の期待失敗**（書面による理由付き allowlist 済み）。0.2 では再実行して
+5 件の期待失敗**（書面による理由付き allowlist 済み）。それ以降は再実行して
 いません。
 
 未実装: 複数モニター、出力のホットプラグ、multi-GPU、タッチパッドジェスチャー、
@@ -892,7 +892,7 @@ Wayland 互換性スイートをそれに向けて実行し、失敗を
 CI（GitHub Actions）は push ごとに fmt、`-D warnings` 付き clippy、ビルド、
 テストを実行します。
 
-## 既知の制限（アルファ 0.2）
+## 既知の制限（アルファ 0.3）
 
 - **単一モニター**: ネイティブセッションは起動時に選んだ 1 つの GPU の 1 出力
   だけを使います。後から接続した出力は無視されます。

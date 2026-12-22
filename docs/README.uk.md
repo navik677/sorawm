@@ -6,7 +6,7 @@
 
 <p>
 <a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.3.0%20alpha-fe8019.svg" alt="0.3.0 alpha"></a>
 <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
 </p>
 
@@ -20,7 +20,7 @@
 
 </div>
 
-> **⚠️ Альфа 0.2** — рання версія: очікуйте багів, шорстких країв і ламких
+> **⚠️ Альфа 0.3** — рання версія: очікуйте багів, шорстких країв і ламких
 > змін. Працює як нативна сесія (`sora --drm`) або вкладено у вікні. Нативний
 > бекенд поки перевірено лише на одному ноутбуці.
 
@@ -107,15 +107,15 @@
   зачіпає вашу сесію)
 - CI на GitHub Actions: fmt + clippy (`-D warnings`) + збірка + тести
 
-## Стан — Альфа 0.2
+## Стан — Альфа 0.3
 
 Тайлинг, ввід, рендеринг, анімації, інтеграція оболонок і нативна DRM-сесія
-працюють. Що змінилося після 0.1, описано в [журналі змін](../CHANGELOG.md)
+працюють. Що змінилося після 0.2, описано в [журналі змін](../CHANGELOG.md)
 (англійською).
 
 Останній повний прогін конформансу wlcs зроблено на альфі 0.1: **121 тест
 пройдено + 5 очікуваних невдач** (в allowlist-і з письмовим обґрунтуванням).
-Для 0.2 його не повторювали.
+Відтоді його не повторювали.
 
 Ще не реалізовано: кілька моніторів, hotplug виходів, multi-GPU, жести
 тачпада та вбудований портал демонстрації екрана.
@@ -899,7 +899,7 @@ WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
 CI (GitHub Actions) ганяє fmt, clippy з `-D warnings`, збірку і тести на
 кожен push.
 
-## Відомі обмеження (Альфа 0.2)
+## Відомі обмеження (Альфа 0.3)
 
 - **Один монітор**: нативна сесія керує одним виходом на одному GPU, обраним
   під час запуску; під'єднані пізніше виходи ігноруються.

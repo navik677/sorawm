@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/sora", "crates/sora-cli", "crates/sora-config", "crates/sora-lock", "crates/sora-wallpaper", "crates/test-client", "crates/sora-wlcs"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/navik677/sorawm"

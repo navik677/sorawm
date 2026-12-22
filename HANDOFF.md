@@ -6,6 +6,8 @@ file map. The roadmap (milestones M0–M6) lives in
 
 ## Release
 
+- **2026-12-23 — 0.3.0** (`v0.3.0`): the shell, settings window, presets, light/dark, touch, lock screen
+  and wallpaper programs. README pictures and video are still those of 0.2.0; wlcs was not run.
 - **2026-12-22 — 0.2.0**: first tagged release (`v0.2.0`), notes from
   `CHANGELOG.md`. READMEs got a header, screenshots and an animation from
   `docs/assets/`; the 1080p video is a release asset, not in git. Both were
