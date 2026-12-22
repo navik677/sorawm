@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "sora"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calloop 0.14.5",
  "notify",
@@ -1681,7 +1681,7 @@ dependencies = [
 
 [[package]]
 name = "sora-cli"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "sora-client"
@@ -1694,7 +1694,7 @@ dependencies = [
 
 [[package]]
 name = "sora-wlcs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "wayland-sys",
  "wlcs",

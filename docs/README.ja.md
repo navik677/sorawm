@@ -1,21 +1,35 @@
-# sora
+<div align="center">
 
-**[🇬🇧 English](../README.md)** · **[🇺🇦 Українська](README.uk.md)** · **[🇯🇵 日本語](README.ja.md)** · **[🇪🇸 Español](README.es.md)**
+<h1>空 sora</h1>
 
-[![CI](https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg)](https://github.com/navik677/sorawm/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
-![Status](https://img.shields.io/badge/status-alpha%200.1-orange.svg)
+<p><a href="https://github.com/Smithay/smithay">smithay</a> 上に Rust で書かれた、アニメーション付きタイリング Wayland コンポジター。<br>名前の <em>sora</em> は「空」です。</p>
 
-> **⚠️ アルファ 0.1** — 初期のプレリリースです。バグ、荒削りな箇所、
-> 破壊的な変更があり得ます。ネストされた環境での実用的なデイリー
-> ドライバーとしてはすでに使えますが、ログインマネージャーの唯一の
-> セッションとして組み込むのはまだ時期尚早です。
+<p>
+<a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
+</p>
 
-アニメーションを備えた、
-[smithay](https://github.com/Smithay/smithay) 上に書かれた Rust 製の
-タイリング Wayland コンポジターです。
+<p><a href="../README.md">English</a> · <a href="README.uk.md">Українська</a> · <b>日本語</b> · <a href="README.es.md">Español</a></p>
 
-名前 *sora*（空）は日本語で「空」を意味します。
+<p><a href="#インストール">インストール</a> · <a href="#設定">設定</a> · <a href="#ipc">IPC</a> · <a href="../CHANGELOG.md">変更履歴</a></p>
+
+<img src="assets/demo.webp" alt="同梱の Gruvbox 設定と Quickshell バーを使い、sora 0.2.0 で録画。" width="100%">
+
+<sub>同梱の Gruvbox 設定と Quickshell バーを使い、sora 0.2.0 で録画。 <a href="https://github.com/navik677/sorawm/releases/download/v0.2.0/sora-0.2-demo.mp4">フル品質の動画（1080p、60 fps）</a></sub>
+
+</div>
+
+> **⚠️ アルファ 0.2** — 初期段階のソフトウェアです。バグ、荒削りな箇所、破壊的
+> 変更があり得ます。ネイティブセッション（`sora --drm`）でも、ウィンドウ内の
+> ネストでも動作します。ネイティブバックエンドの検証はまだノート PC 1 台のみです。
+
+## スクリーンショット
+
+<table>
+<tr><td width="50%"><img src="assets/spiral.webp" alt="Spiral (dwindle)"><br><sub>Spiral (dwindle)</sub></td><td width="50%"><img src="assets/master.webp" alt="Master"><br><sub>Master</sub></td></tr>
+<tr><td width="50%"><img src="assets/grid.webp" alt="Grid"><br><sub>Grid</sub></td><td width="50%"><img src="assets/floating.webp" alt="フローティングウィンドウ"><br><sub>フローティングウィンドウ</sub></td></tr>
+</table>
 
 ## 目的
 
@@ -42,7 +56,8 @@
   z-order とフォーカス
 - 外観設定: 内側／外側の gap、角丸、細いアクティブ／非アクティブ枠線、
   透過、Dual Kawase 背景ブラー
-- フォーカス循環、隣接ウィンドウとの入れ替え
+- 順番または方向によるフォーカスと入れ替え、キーボードでのリサイズ、分割方向の
+  反転、疑似タイル、special ワークスペース（オーバーレイ）
 - ウィンドウ状態: クライアントからの maximize / fullscreen / minimize 要求
   （`xdg_toplevel` 要求を尊重し、タスクバーへミラーリング）
 
@@ -68,12 +83,12 @@
   フローティング配置とタスクバーに参加。`DISPLAY` は autostart と
   キーバインド起動コマンドへ渡され、Wayland↔X11 のクリップボードと
   プライマリ選択を同期
-- IPC 制御ソケット + `sora-cli` フロントエンド
+- IPC 制御ソケット + `sora-cli` フロントエンド（`subscribe` イベントストリーム付き）
 
 ### レンダリング
 - damage 追跡付きの独自 GLES レンダリングパイプライン
-- 出力のリフレッシュレートに合わせたばねベースのアニメーション: ウィンドウの
-  開閉とタイル移動、ワークスペース切替のスライド
+- 出力のリフレッシュレートで動くアニメーション: ウィンドウ、レイヤー、
+  ワークスペース、枠線、フォーカスごとにスタイルとカーブ（ばね／ベジェ）を設定可能
 - 角丸、SDF のアクティブ／非アクティブ枠線、フローティングシャドウ、
   半透明ウィンドウ／レイヤー背後の Dual Kawase ブラー
 - `[appearance]` による外観設定（ホットリロード）
@@ -85,46 +100,55 @@
   絶対に触れない）
 - GitHub Actions CI: fmt + clippy（`-D warnings`）+ ビルド + テスト
 
-## 状態 — アルファ 0.1
+## 状態 — アルファ 0.2
 
-ロードマップの M0〜M6 は機能として完了しています（基盤、タイリング、
-入力/フォーカス、レンダリングとアニメーション、シェル統合、仕上げ）。
-互換性ゲートは green: **121 テスト通過 + 5 件の期待失敗**
-（書面による理由付き allowlist 済み）。
+タイリング、入力、レンダリング、アニメーション、シェル統合、ネイティブ DRM
+セッションが動作します。0.1 からの変更点は[変更履歴](../CHANGELOG.md)（英語）を
+参照してください。
 
-意図的に先送り（バックログ）: 画面共有用の外部 PipeWire ポータル、真の
-マルチモニター（winit バックエンドはウインドウ1つ分; 前提として DRM
-バックエンドが必要）。ブラー・角丸・枠線・透過のエフェクト、XWayland、
-`wlr_screencopy` は実装済みです。
+wlcs の最後の完全な実行はアルファ 0.1 で行ったものです: **121 テスト通過 +
+5 件の期待失敗**（書面による理由付き allowlist 済み）。0.2 では再実行して
+いません。
 
-`HANDOFF.md` に完全な意思決定ログ、検証済みの挙動、既知の制限を記録して
-います。`PLAN.md` はマイルストーンロードマップへの案内です。
+未実装: 複数モニター、出力のホットプラグ、multi-GPU、タッチパッドジェスチャー、
+内蔵の画面共有ポータル。
+
+`HANDOFF.md` に完全な意思決定ログ、検証済みの挙動、既知の制限を、`STATUS.md` に
+未完了の作業を記録しています。
 
 ## アーキテクチャ
 
 ```
 crates/
-  sora/               コンポジター
-    main.rs             イベントループ、レンダリング経路、キーバインド処理
-    state.rs            プロトコルハンドラ、ウィンドウマップ、フォーカス、
-                        レイアウトとの橋渡し
-    render.rs           GLES シーン、角丸、枠線、ブラー、winit フレーム
+  sora/                 コンポジター
+    main.rs             calloop の設定とイベントソース
+    app.rs              共有状態、tick、設定リロード、autostart
+    drm.rs              ネイティブセッション: DRM/KMS、libinput、libseat
+    input.rs            ポインタ/キーボード入力、バインド、コマンド起動
+    actions.rs          方向フォーカス/交換、リサイズ、special ワークスペース
+    render.rs           GLES シーン、角丸、枠線、影、ブラー
+    state.rs            プロトコルハンドラ、ウィンドウマップ、フォーカス
     layout.rs           純粋なレイアウトエンジン: spiral/master/grid（wayland 非依存）
+    effects.rs          [animations] の設定、スタイル、カーブ（純粋）
+    anim.rs             アニメーションの実行: ばね、ベジェ、最後の画像
+    session_lock.rs     ext-session-lock の所有権、ロッカー再起動
+    xwayland.rs         Xwayland と X11 ウィンドウ
+    screencopy.rs       zwlr-screencopy（grim、wf-recorder）
+    idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    zwlr-foreign-toplevel サーバー
     ipc.rs              unix ソケット制御インターフェース
-    config.rs           TOML 設定（キーバインド、ワークスペース、gap）
-    effects.rs          [animations] config, styles and curves (pure)
-    anim.rs             ばねアニメーションヘルパー
-  sora-cli/           薄い IPC クライアント（`sora-cli workspaces` 等）
-  sora-wlcs/           wlcs 互換性ゲートのハーネス
-  test-client/         プロトコルプローブ: --lock, --toplevels, --inhibit
+    config.rs           TOML 設定（バインド、モニター、入力、ルール等）
+    test_support.rs     テスト用 headless Wayland クライアント
+  sora-cli/             薄い IPC クライアント（`sora-cli workspaces` 等）
+  sora-wlcs/            wlcs 互換性ゲートのハーネス
+  test-client/          プロトコルプローブ: --lock, --toplevels, --inhibit
+packaging/              インストーラー、ログインセッション、ポータル設定
 examples/
-  quickshell-sora-demo/ Gruvbox/amber の暖色系ボトムバー（Quickshell）
-    Osd.qml             音量・輝度・配列・電源・ネットワーク・メディアの OSD
-  config.gruvbox.toml   対応する暖色系テーマ設定例
+  quickshell-sora-demo/ Gruvbox/amber のボトムバーと OSD（Quickshell）
+  config.gruvbox.toml   対応する設定例（既定でインストール）
 ```
 
-データフロー: キーボード/ポインタの入力は winit バックエンドから届き、
+データフロー: キーボード/ポインタの入力は winit（ネスト）または libinput（ネイティブ）から届き、
 smithay の入力機構を経て `state.rs` に届きます。`state.rs` がウィンドウ
 マップを所有し、純粋な `layout.rs` エンジンにウィンドウの配置位置を問い
 ます。クライアントには標準準拠の Wayland コンポジターとして見え、シェル
@@ -135,14 +159,17 @@ smithay の入力機構を経て `state.rs` に届きます。`state.rs` がウ�
 
 ### 要件
 
-- Wayland セッションのある Linux（sora は現在 **ネスト**、すなわち既存の
-  セッションの中で動作します — 開発・日常使いの構成です）
-- 新しい安定版 Rust（edition 2024 → Rust **1.85+**; 開発は 1.100 で実施）
+- Linux。既存の Wayland/X11 セッション内でのネスト（winit）と、libseat/logind
+  経由の DRM/KMS + libinput によるネイティブ動作（`--drm`）の両方に対応
+- ネイティブセッションには、アクティブな TTY またはログインマネージャーと、KMS
+  対応 GPU が必要
+- 新しい安定版 Rust（edition 2024 → Rust **1.88+**; 開発は 1.100 で実施）
 - システムライブラリ（Fedora）:
 
 ```sh
-sudo dnf install rust cargo libwayland libxkbcommon libinput libseat \
-  gbm mesa-libEGL mesa-libGL libdrm systemd-udev
+sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+  libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
+  libdrm-devel systemd-devel
 ```
 
 他のディストリビューション: `libwayland`、`libxkbcommon`、`libinput`、
@@ -213,8 +240,9 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 または直接 `command = "sora-session"` を指定します。`ctrl+alt+F1`…`F12` で仮想
 端末を切り替えます。
 
-出力のホットプラグと multi-GPU は未実装で、ネイティブバックエンドは実機での
-検証がまだ必要です。別のセッションも残しておいてください。
+出力のホットプラグと multi-GPU は未実装で、ネイティブバックエンドの検証は
+ノート PC 1 台（2880×1800、120 Hz）のみです。別のセッションも残しておいて
+ください。
 
 ### ロック画面
 
@@ -431,7 +459,7 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | フィールド | 意味 |
 | --- | --- |
 | `keys` | 修飾キー（スペース区切り）: `super`、`shift`、`ctrl`、`alt` のいずれか（既定: `alt`） |
-| `key` | キー名: 英字 `a`〜`z`、数字 `1`〜`9`、`enter`. ほかに `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`。`keys = ""` で修飾キーなし |
+| `key` | キー名: 英字 `a`〜`z`、数字 `0`〜`9`、`enter`、`escape`、`tab`、`space`、`print`、矢印（`up`…）、`volumeup`/`volumedown`/`mute`/`micmute`、`playpause`、`brightnessup`/`brightnessdown`。ほかに `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`。`keys = ""` で修飾キーなし |
 | `action` | アクション（下の表） |
 | `arg` | `workspace` / `movetoworkspace` の数値引数（ワークスペースインデックス、0 始まり） |
 | `command` | `action = "spawn"` のシェルコマンド（必須） |
@@ -472,7 +500,7 @@ commit（`app_id` とタイトル送信後）に適用されます。
 
 | キー | アクション |
 | --- | --- |
-| `alt` + `enter` | kitty を起動（既定ターミナル） |
+| `alt` + `enter` | ターミナルを開く（kitty、foot、alacritty、wezterm、xterm のうち最初に見つかったもの） |
 | `alt` + `q` | フォーカス中ウィンドウを閉じる |
 | `alt` + `v` | フローティング切り替え |
 | `alt` + `f` | フルスクリーン切り替え |
@@ -515,8 +543,10 @@ focus_follows_mouse = true # ポインタを重ねるとフォーカス（既定
 ### ウィンドウ状態
 
 クライアントは `xdg_toplevel` 経由で maximize / fullscreen / minimize を
-要求できます; sora はそれらを適用します（maximized はバーより下のタイリングゾーン、
-fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入力対象外）し、
+要求できます; sora はそれらを適用し（最大化したフローティングウィンドウはバーの間の
+領域を満たし、タイルは元の位置を保ちます。fullscreen はバーも含めて出力全体を
+覆い、その上に残るのは overlay レイヤーとランチャーだけです。最小化ウィンドウは
+非表示・入力対象外）、
 フラグを `zwlr_foreign_toplevel_management_v1` 経由でタスクバーへ
 ミラーリングします。
 
@@ -547,7 +577,8 @@ fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入
 どんなプログラムもソケットに直接話しかけられます（通常の unix ソケット、
 接続ごとに1リクエスト）。`subscribe` を送ると接続はイベントストリームに
 切り替わり、現在の `workspace active=N count=M`、
-`tags active=N occupied=... layout=... count=M`、`activewindow <info>` の行を
+`tags active=N occupied=... layout=... count=M`、`activewindow <info>`、
+`keyboard ...` の行を
 即座に受け取った後、いずれかの値が変わるたびに 1 行ずつ受信します
 （ポーリング不要）。
 
@@ -556,10 +587,10 @@ fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入
 ```sh
 cargo fmt
 cargo clippy --all-targets
-cargo test                     # 単体テスト（レイアウトエンジン、設定パーサー）
+cargo test                     # 単体テスト（レイアウト、設定、IPC、状態、描画）
 ```
 
-wlcs 互換性ゲート（事前ビルド済みの [wlcs](https://github.com/Smithay/wlcs)
+wlcs 互換性ゲート（事前ビルド済みの [wlcs](https://github.com/canonical/wlcs)
 が必要）:
 
 ```sh
@@ -569,16 +600,16 @@ WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
 これは実物の `sora` バイナリを **headless cage 親の下**で起動し、公式の
 Wayland 互換性スイートをそれに向けて実行し、失敗を
 `crates/sora-wlcs/conformance/expected-failures.txt` と照合します（各項目
-には書面による理由; 古い項目はフラグされます）。現状: **121 通過、5 件の
-期待失敗、exit 0**。自分のセッションには決して触れません。
+には書面による理由; 古い項目はフラグされます）。最後の完全な実行（アルファ 0.1）:
+**121 通過、5 件の期待失敗、exit 0**。自分のセッションには決して触れません。
 
 CI（GitHub Actions）は push ごとに fmt、`-D warnings` 付き clippy、ビルド、
 テストを実行します。
 
-## 既知の制限（アルファ 0.1）
+## 既知の制限（アルファ 0.2）
 
-- **単一モニター**: winit バックエンドはウインドウ内; 真のマルチモニターに
-  は DRM バックエンドが必要（バックログ）。
+- **単一モニター**: ネイティブセッションは起動時に選んだ 1 つの GPU の 1 出力
+  だけを使います。後から接続した出力は無視されます。
 - **画面共有ポータルは未同梱**: 画面キャプチャは `wlr-screencopy` で動作
   しますが、PipeWire 画面共有には外部ポータル（例:
   `xdg-desktop-portal-wlr`）が必要です。XWayland は実装済みです。
@@ -586,7 +617,8 @@ CI（GitHub Actions）は push ごとに fmt、`-D warnings` 付き clippy、ビ
   `zxdg_decoration_manager_v1` を公開し、常に `Mode::ServerSide` を返します
   （装飾は細い SDF 枠線のみ）。プロトコル未対応のクライアントは自前の
   タイトルバーを描く場合があります。
-- **分数スケーリング**は親セッションのウィンドウから継承。
+- **スケール**の既定値は、ネスト時は親セッションの値、ネイティブでは 1.0 です。
+  `[[monitor]]` の `scale` で変更できます。
 - ポインタ入力互換性テスト（合成注入）は未実施 — uinput または
   プロセス内ハーネスが必要。
 

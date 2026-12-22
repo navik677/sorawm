@@ -1,21 +1,35 @@
-# sora
+<div align="center">
 
-**[🇬🇧 English](../README.md)** · **[🇺🇦 Українська](README.uk.md)** · **[🇯🇵 日本語](README.ja.md)** · **[🇪🇸 Español](README.es.md)**
+<h1>空 sora</h1>
 
-[![CI](https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg)](https://github.com/navik677/sorawm/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
-![Status](https://img.shields.io/badge/status-alpha%200.1-orange.svg)
+<p>Un compositor de Wayland en mosaico (tiling) con animaciones, escrito en Rust sobre <a href="https://github.com/Smithay/smithay">smithay</a>.<br><em>sora</em> (空) significa «cielo» en japonés.</p>
 
-> **⚠️ Alpha 0.1** — software en versión preliminar temprana. Espera bugs,
-> aristas ásperas y cambios incompatibles. Ya es utilizable como compositor
-> diario anidado, pero todavía no conviene convertirlo en *la* sesión de tu
-> gestor de inicio.
+<p>
+<a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
+</p>
 
-Un compositor de Wayland con disposición en mosaico (tiling) y
-animaciones, escrito en Rust sobre
-[smithay](https://github.com/Smithay/smithay).
+<p><a href="../README.md">English</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <b>Español</b></p>
 
-El nombre *sora* (空) significa «cielo» en japonés.
+<p><a href="#instalar">Instalar</a> · <a href="#configuración">Configuración</a> · <a href="#ipc">IPC</a> · <a href="../CHANGELOG.md">Cambios</a></p>
+
+<img src="assets/demo.webp" alt="Grabado en sora 0.2.0 con la configuración Gruvbox y la barra Quickshell incluidas." width="100%">
+
+<sub>Grabado en sora 0.2.0 con la configuración Gruvbox y la barra Quickshell incluidas. <a href="https://github.com/navik677/sorawm/releases/download/v0.2.0/sora-0.2-demo.mp4">Vídeo en calidad completa (1080p, 60 fps)</a></sub>
+
+</div>
+
+> **⚠️ Alpha 0.2** — software temprano: espera bugs, aristas ásperas y cambios
+> incompatibles. Funciona como sesión nativa (`sora --drm`) o anidado en una
+> ventana. El backend nativo solo se ha probado en un portátil.
+
+## Capturas
+
+<table>
+<tr><td width="50%"><img src="assets/spiral.webp" alt="Spiral (dwindle)"><br><sub>Spiral (dwindle)</sub></td><td width="50%"><img src="assets/master.webp" alt="Master"><br><sub>Master</sub></td></tr>
+<tr><td width="50%"><img src="assets/grid.webp" alt="Grid"><br><sub>Grid</sub></td><td width="50%"><img src="assets/floating.webp" alt="Ventana flotante"><br><sub>Ventana flotante</sub></td></tr>
+</table>
 
 ## Objetivo
 
@@ -47,7 +61,8 @@ El nombre *sora* (空) significa «cielo» en japonés.
   desde los bordes, orden z y foco
 - Apariencia configurable: gaps internos/externos, esquinas redondeadas,
   bordes finos activo/inactivo, opacidad y desenfoque Dual Kawase
-- Ciclo de foco e intercambio de ventanas con las vecinas
+- Foco e intercambio por orden o por dirección, tamaño desde el teclado, giro de
+  la división, pseudomosaico y un espacio especial (superpuesto)
 - Estados de ventana: maximizar / pantalla completa / minimizar pedidos por
   el cliente (las peticiones `xdg_toplevel` se honran y se reflejan en las
   barras de tareas)
@@ -80,13 +95,12 @@ El nombre *sora* (空) significa «cielo» en japonés.
   en el mismo mosaico/flotantes y barras de tareas, y `DISPLAY` se exporta
   a autostart y comandos lanzados por atajos; portapapeles y selección
   primaria se sincronizan entre Wayland y X11
-- Socket de control IPC + front-end `sora-cli`
+- Socket de control IPC + front-end `sora-cli` con flujo de eventos `subscribe`
 
 ### Renderizado
 - Pipeline de renderizado GLES propio con seguimiento de daños (damage)
-- Animaciones basadas en muelles a la frecuencia de la pantalla: apertura,
-  cierre y movimiento suave de ventanas, deslizamiento al cambiar de espacio
-  de trabajo
+- Animaciones a la frecuencia de la pantalla para ventanas, capas, espacios de
+  trabajo, bordes y foco, cada una con su estilo y su curva (muelle o bezier)
 - Esquinas redondeadas, bordes SDF activo/inactivo, sombras flotantes y
   desenfoque Dual Kawase detrás de ventanas/capas translúcidas
 - Apariencia configurable en `[appearance]` (recarga en caliente)
@@ -99,50 +113,56 @@ El nombre *sora* (空) significa «cielo» en japonés.
   nunca toca tu sesión
 - CI en GitHub Actions: fmt + clippy (`-D warnings`) + compilación + tests
 
-## Estado — Alpha 0.1
+## Estado — Alpha 0.2
 
-Los hitos M0–M6 de la hoja de ruta están funcionalmente completos
-(base, mosaico, entrada/foco, renderizado y animaciones, integración de
-shells, pulido). El gate de conformidad está en verde: **121 tests
-superados + 5 fallos esperados** (en la lista de excepciones con
-justificación escrita).
+El mosaico, la entrada, el renderizado, las animaciones, la integración de
+shells y la sesión DRM nativa funcionan. Los cambios desde 0.1 están en el
+[registro de cambios](../CHANGELOG.md) (en inglés).
 
-Pospuesto a propósito (backlog): portal PipeWire externo para compartir
-pantalla y verdadero multi-monitor (el backend winit es de una sola
-ventana; el prerrequisito sería un backend DRM). Los efectos (desenfoque,
-esquinas redondeadas, bordes, opacidad), Xwayland y `wlr-screencopy` están
-implementados.
+La última ejecución completa de wlcs se hizo con la alpha 0.1: **121 tests
+superados + 5 fallos esperados** (en la lista de excepciones con justificación
+escrita). No se ha repetido para 0.2.
+
+Aún sin implementar: varios monitores, conexión en caliente de salidas,
+multi-GPU, gestos del touchpad y un portal integrado para compartir pantalla.
 
 `HANDOFF.md` registra el diario completo de decisiones, el comportamiento
-verificado y las limitaciones conocidas. `PLAN.md` enlaza la hoja de ruta
-de hitos.
+verificado y las limitaciones conocidas; `STATUS.md`, el trabajo pendiente.
 
 ## Arquitectura
 
 ```
 crates/
-  sora/               el compositor
-    main.rs             bucle de eventos, ruta de renderizado, despacho de atajos
-    state.rs            manejadores de protocolos, mapa de ventanas, foco,
-                        pegamento con la disposición
-    render.rs           escena GLES, esquinas redondeadas, bordes, blur, fotograma winit
+  sora/                 el compositor
+    main.rs             configuración de calloop y fuentes de eventos
+    app.rs              estado compartido, ciclo, recarga, autostart
+    drm.rs              sesión nativa: DRM/KMS, libinput, libseat
+    input.rs            puntero/teclado, atajos, lanzamiento de comandos
+    actions.rs          foco/intercambio direccional, tamaño, espacio especial
+    render.rs           escena GLES, esquinas, bordes, sombras, blur
+    state.rs            manejadores de protocolos, mapa de ventanas, foco
     layout.rs           motor puro de disposición: spiral/master/grid (sin wayland)
+    effects.rs          configuración [animations], estilos y curvas (puro)
+    anim.rs             ejecuta las animaciones: muelles, beziers, últimas imágenes
+    session_lock.rs     propiedad de ext-session-lock, reinicio del bloqueador
+    xwayland.rs         Xwayland y ventanas X11
+    screencopy.rs       zwlr-screencopy (grim, wf-recorder)
+    idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    servidor zwlr-foreign-toplevel
     ipc.rs              interfaz de control por socket unix
-    config.rs           configuración TOML (atajos, espacios, gaps)
-    effects.rs          [animations] config, styles and curves (pure)
-    anim.rs             ayudante de animaciones con muelle
-  sora-cli/           cliente IPC delgado (`sora-cli workspaces`, …)
-  sora-wlcs/           arnés del gate de conformidad wlcs
-  test-client/         sondas de protocolo: --lock, --toplevels, --inhibit
+    config.rs           configuración TOML (atajos, monitores, entrada, reglas, ...)
+    test_support.rs     cliente Wayland headless para tests
+  sora-cli/             cliente IPC delgado (`sora-cli workspaces`, …)
+  sora-wlcs/            arnés del gate de conformidad wlcs
+  test-client/          sondas de protocolo: --lock, --toplevels, --inhibit
+packaging/              instalador, sesión de inicio, preferencias de portales
 examples/
-  quickshell-sora-demo/  barra inferior cálida Gruvbox/ámbar (Quickshell)
-    Osd.qml             indicadores en pantalla de sonido, brillo, idioma, energía, red y multimedia
-  config.gruvbox.toml    ejemplo de configuración cálida a juego
+  quickshell-sora-demo/ barra inferior Gruvbox/ámbar y OSD (Quickshell)
+  config.gruvbox.toml   configuración a juego, instalada por defecto
 ```
 
-Flujo de datos: los eventos de teclado/puntero llegan del backend winit, se
-despachan a través de la maquinaria de entrada de smithay hacia `state.rs`,
+Flujo de datos: los eventos de teclado/puntero llegan de winit (anidado) o
+libinput (nativo), se despachan a través de la maquinaria de entrada de smithay hacia `state.rs`,
 que posee el mapa de ventanas y pregunta al motor puro `layout.rs` dónde
 colocar las ventanas. Los clientes ven un compositor Wayland conforme a los
 estándares; los shells ven top levels externos + el socket IPC. Nada
@@ -152,16 +172,17 @@ propio del shell se compila dentro.
 
 ### Requisitos
 
-- Linux con una sesión Wayland (sora funciona actualmente **anidado**,
-  dentro de una sesión existente — la configuración de desarrollo y de
-  uso diario)
-- Rust estable reciente (edition 2024 → Rust **1.85+**; desarrollado con
+- Linux; funciona anidado en una sesión Wayland/X11 existente (winit) y de forma
+  nativa sobre DRM/KMS + libinput mediante libseat/logind (`--drm`)
+- Para la sesión nativa: una TTY activa o un gestor de inicio, y una GPU con KMS
+- Rust estable reciente (edition 2024 → Rust **1.88+**; desarrollado con
   1.100)
 - Bibliotecas del sistema (Fedora):
 
 ```sh
-sudo dnf install rust cargo libwayland libxkbcommon libinput libseat \
-  gbm mesa-libEGL mesa-libGL libdrm systemd-udev
+sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+  libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
+  libdrm-devel systemd-devel
 ```
 
 Otros distros: los equivalentes de `libwayland`, `libxkbcommon`,
@@ -234,8 +255,8 @@ directamente `command = "sora-session"`. `ctrl+alt+F1`…`F12` cambian de termin
 virtual.
 
 La conexión en caliente de salidas y multi-GPU aún no están implementadas, y el
-backend nativo todavía necesita pruebas en hardware real: conserva otra sesión
-instalada.
+backend nativo solo se ha probado en un portátil (2880×1800, 120 Hz): conserva
+otra sesión instalada.
 
 ### Pantalla de bloqueo
 
@@ -456,7 +477,7 @@ envió `app_id` y título).
 | Campo | Significado |
 | --- | --- |
 | `keys` | Modificadores separados por espacios: cualquiera de `super`, `shift`, `ctrl`, `alt` (predeterminado: `alt`) |
-| `key` | Nombre de tecla: letras `a`–`z`, dígitos `1`–`9`, `enter`. También `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`; `keys = ""` asigna una tecla sin modificadores |
+| `key` | Nombre de tecla: letras `a`–`z`, dígitos `0`–`9`, `enter`, `escape`, `tab`, `space`, `print`, flechas (`up`…), `volumeup`/`volumedown`/`mute`/`micmute`, `playpause`, `brightnessup`/`brightnessdown`. También `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`; `keys = ""` asigna una tecla sin modificadores |
 | `action` | Acción (tabla más abajo) |
 | `arg` | Argumento numérico (índice de espacio, basado en 0) para `workspace` / `movetoworkspace` |
 | `command` | Comando de shell para `action = "spawn"` (obligatorio) |
@@ -497,7 +518,7 @@ una sesión independiente mediante entradas `[[bind]]`.
 
 | Teclas | Acción |
 | --- | --- |
-| `alt` + `enter` | abre kitty (terminal predeterminada) |
+| `alt` + `enter` | abre una terminal (la primera de kitty, foot, alacritty, wezterm, xterm) |
 | `alt` + `q` | cierra la ventana enfocada |
 | `alt` + `v` | alterna flotante |
 | `alt` + `f` | alterna pantalla completa |
@@ -543,9 +564,10 @@ focus_follows_mouse = true # pasar el puntero sobre una ventana la enfoca (por d
 ### Estados de ventana
 
 Los clientes pueden pedir maximizar / pantalla completa / minimizar mediante
-`xdg_toplevel`; sora los aplica (maximizado llena la zona de mosaico bajo
-las barras, pantalla completa cubre toda la salida; las ventanas minimizadas
-se ocultan y omiten la entrada) y refleja los estados a las barras de tareas mediante
+`xdg_toplevel`; sora los aplica (una ventana flotante maximizada llena la zona
+entre las barras, una en mosaico conserva su sitio; la pantalla completa cubre
+toda la salida, barras incluidas, y solo las capas overlay y los lanzadores
+quedan encima; las ventanas minimizadas se ocultan y omiten la entrada) y refleja los estados a las barras de tareas mediante
 `zwlr_foreign_toplevel_management_v1`.
 
 ## IPC
@@ -576,19 +598,19 @@ Cualquier programa puede hablar con el socket directamente (es un socket
 unix normal, una petición por conexión). Enviar `subscribe` convierte la
 conexión en un flujo de eventos: recibe de inmediato las líneas actuales
 `workspace active=N count=M`,
-`tags active=N occupied=... layout=... count=M` y `activewindow <info>`, y
-después una línea cada vez que cambie alguno de los valores (sin sondeo).
+`tags active=N occupied=... layout=... count=M`, `activewindow <info>` y
+`keyboard ...`, y después una línea cada vez que cambie alguno de los valores (sin sondeo).
 
 ## Desarrollo y pruebas
 
 ```sh
 cargo fmt
 cargo clippy --all-targets
-cargo test                     # tests unitarios (motor de disposición, analizador)
+cargo test                     # tests unitarios (disposición, config, IPC, estado, render)
 ```
 
 El gate de conformidad wlcs (necesita un wlcs ya compilado:
-[wlcs](https://github.com/Smithay/wlcs)):
+[wlcs](https://github.com/canonical/wlcs)):
 
 ```sh
 WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
@@ -598,16 +620,17 @@ Lanza el binario real de `sora` bajo un **padre cage headless**, ejecuta
 contra él el suite oficial de conformidad de Wayland y compara los fallos
 con `crates/sora-wlcs/conformance/expected-failures.txt` (cada entrada
 lleva una justificación escrita; las entradas obsoletas se señalan).
-Estado actual: **121 superados, 5 fallos esperados, exit 0**. Nunca toca
+Última ejecución
+completa (alpha 0.1): **121 superados, 5 fallos esperados, exit 0**. Nunca toca
 tu sesión.
 
 El CI (GitHub Actions) ejecuta fmt, clippy con `-D warnings`, compilación
 y tests en cada push.
 
-## Limitaciones conocidas (Alpha 0.1)
+## Limitaciones conocidas (Alpha 0.2)
 
-- **Un solo monitor**: el backend winit es de ventana; el verdadero
-  multi-monitor necesita un backend DRM (backlog).
+- **Un solo monitor**: la sesión nativa maneja una salida en una GPU, elegida al
+  arrancar; las salidas conectadas después se ignoran.
 - **Sin portal de compartición de pantalla integrado**: la captura funciona
   con `wlr-screencopy`, pero compartir por PipeWire requiere un portal
   externo (p. ej. `xdg-desktop-portal-wlr`). XWayland está implementado.
@@ -615,7 +638,8 @@ y tests en cada push.
   `zxdg_decoration_manager_v1` y responde siempre `Mode::ServerSide`
   (la única decoración es el fino borde SDF). Los clientes que no
   implementan el protocolo aún pueden dibujar su propia barra de título.
-- **La escala fraccionaria** se hereda de la ventana de la sesión padre.
+- **La escala** se hereda de la sesión padre en modo anidado y es 1.0 en una
+  sesión nativa; se cambia con `scale` en `[[monitor]]`.
 - Los tests de conformidad de entrada de puntero (inyección sintética) no
   se ejecutan — se necesita uinput o un arnés dentro del proceso.
 

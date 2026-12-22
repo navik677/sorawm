@@ -1,19 +1,35 @@
-# sora
+<div align="center">
 
-**[🇬🇧 English](README.md)** · **[🇺🇦 Українська](docs/README.uk.md)** · **[🇯🇵 日本語](docs/README.ja.md)** · **[🇪🇸 Español](docs/README.es.md)**
+<h1>空 sora</h1>
 
-[![CI](https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg)](https://github.com/navik677/sorawm/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-alpha%200.1-orange.svg)
+<p>A tiling Wayland compositor with animations, written in Rust on top of <a href="https://github.com/Smithay/smithay">smithay</a>.<br><em>sora</em> (空) means “sky” in Japanese.</p>
 
-> **⚠️ Alpha 0.1** — early pre-release software. Expect bugs, rough edges and
-> breaking changes. It works as a nested daily driver and ships an
-> experimental native DRM/KMS + libinput session backend (`sora --drm`).
+<p>
+<a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
+</p>
 
-A tiling Wayland compositor with animations, written in Rust on top of
-[smithay](https://github.com/Smithay/smithay).
+<p><b>English</b> · <a href="docs/README.uk.md">Українська</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.es.md">Español</a></p>
 
-The name *sora* (空) means "sky" in Japanese.
+<p><a href="#install">Install</a> · <a href="#configuration">Configuration</a> · <a href="#ipc">IPC</a> · <a href="CHANGELOG.md">Changelog</a></p>
+
+<img src="docs/assets/demo.webp" alt="Recorded in sora 0.2.0 with the bundled Gruvbox config and Quickshell bar." width="100%">
+
+<sub>Recorded in sora 0.2.0 with the bundled Gruvbox config and Quickshell bar. <a href="https://github.com/navik677/sorawm/releases/download/v0.2.0/sora-0.2-demo.mp4">Full-quality video (1080p, 60 fps)</a></sub>
+
+</div>
+
+> **⚠️ Alpha 0.2** — early software: expect bugs, rough edges and breaking
+> changes. It runs as a native session (`sora --drm`) or nested in a window.
+> The native backend has only been tested on one laptop so far.
+
+## Screenshots
+
+<table>
+<tr><td width="50%"><img src="docs/assets/spiral.webp" alt="Spiral (dwindle)"><br><sub>Spiral (dwindle)</sub></td><td width="50%"><img src="docs/assets/master.webp" alt="Master"><br><sub>Master</sub></td></tr>
+<tr><td width="50%"><img src="docs/assets/grid.webp" alt="Grid"><br><sub>Grid</sub></td><td width="50%"><img src="docs/assets/floating.webp" alt="Floating window"><br><sub>Floating window</sub></td></tr>
+</table>
 
 ## Purpose
 
@@ -39,7 +55,8 @@ The name *sora* (空) means "sky" in Japanese.
 - Floating windows: toggle, pointer drag, edge resize, z-order and focus
 - Configurable appearance: inner/outer gaps, rounded corners, thin
   active/inactive borders, opacity and Dual Kawase background blur
-- Focus cycling, window swapping with neighbours
+- Focus and swap by order or by direction, keyboard resize, split toggle,
+  pseudotiling and a special (overlay) workspace
 - Window states: client-requested maximize / fullscreen / minimize
   (`xdg_toplevel` requests honored, mirrored to taskbars)
 - Window rules: floating, workspace, opacity and size by `app_id` / title
@@ -74,8 +91,8 @@ The name *sora* (空) means "sky" in Japanese.
 
 ### Rendering
 - Custom GLES render pipeline with damage tracking
-- Spring-based animations at the output refresh rate: windows open, close and
-  glide to new tiles smoothly, workspaces slide
+- Animations at the output refresh rate for windows, layers, workspaces, borders
+  and focus, each with its own style and spring or bezier curve
 - Rounded corners, SDF active/inactive borders, floating shadows and
   Dual Kawase blur behind translucent windows/layer surfaces
 - Configurable appearance via `[appearance]` (hot-reloaded)
@@ -94,49 +111,55 @@ The name *sora* (空) means "sky" in Japanese.
   session)
 - GitHub Actions CI: fmt + clippy (`-D warnings`) + build + tests
 
-## Status — Alpha 0.1
+## Status — Alpha 0.2
 
-Milestones M0–M6 of the roadmap are functionally complete (foundation,
-tiling, input/focus, rendering & animations, shell integration, polish).
-The conformance gate is green: **121 tests passed + 5 expected failures**
-(allowlisted with written justification).
+Tiling, input, rendering, animations, shell integration and the native DRM
+session work. What changed since 0.1 is in the [changelog](CHANGELOG.md).
 
-Deferred by design (backlog): PipeWire portal screen-sharing daemon and
-true multi-monitor (the winit backend is single-window; a DRM backend
-would be the prerequisite). Eye candy (blur, rounded corners, borders,
-opacity), XWayland and `wlr-screencopy` are implemented.
+The last full wlcs conformance run was made on alpha 0.1: **121 tests passed +
+5 expected failures** (allowlisted with written justification). It has not been
+repeated for 0.2.
+
+Not implemented yet: multiple monitors, output hotplug, multi-GPU, touchpad
+gestures and a built-in screen-sharing portal.
 
 `HANDOFF.md` records the full decision log, verified behaviour and known
-limitations. `PLAN.md` points at the milestone roadmap.
+limitations; `STATUS.md` tracks open work.
 
 ## Architecture
 
 ```
 crates/
-  sora/               the compositor
+  sora/                 the compositor
     main.rs             calloop setup and event sources
     app.rs              shared state, tick, config reload, autostart
+    drm.rs              native session: DRM/KMS, libinput, libseat
     input.rs            pointer/keyboard input, keybinds, spawn
-    render.rs           GLES scene, rounded corners, borders, blur, winit frame
+    actions.rs          directional focus/swap, resize, special workspace
+    render.rs           GLES scene, corners, borders, shadows, blur
     state.rs            protocol handlers, window map, focus, layout glue
     layout.rs           pure layout engine: spiral/master/grid (no wayland deps)
-    zwlr_toplevel.rs    zwlr-foreign-toplevel server
-    ipc.rs              unix-socket control interface (calloop sources)
-    config.rs           TOML config (binds, monitors, input, rules, ...)
     effects.rs          [animations] config, styles and curves (pure)
-    anim.rs             spring animation helper
+    anim.rs             runs the animations: springs, beziers, last pictures
+    session_lock.rs     ext-session-lock ownership, locker restart
+    xwayland.rs         Xwayland and X11 windows
+    screencopy.rs       zwlr-screencopy (grim, wf-recorder)
+    idle_notify.rs      ext-idle-notify
+    zwlr_toplevel.rs    zwlr-foreign-toplevel server
+    ipc.rs              unix-socket control interface
+    config.rs           TOML config (binds, monitors, input, rules, ...)
     test_support.rs     headless Wayland client harness for tests
-  sora-cli/           thin IPC client (`sora-cli workspaces`, …)
-  sora-wlcs/           wlcs conformance gate harness
-  test-client/         protocol probes: --lock, --toplevels, --inhibit
+  sora-cli/             thin IPC client (`sora-cli workspaces`, …)
+  sora-wlcs/            wlcs conformance gate harness
+  test-client/          protocol probes: --lock, --toplevels, --inhibit
+packaging/              installer, login session, portal preferences
 examples/
-  quickshell-sora-demo/  warm Gruvbox/amber bottom bar (Quickshell)
-    Osd.qml             on-screen display for sound, brightness, layout, power, network and media
-  config.gruvbox.toml    matching warm theme configuration example
+  quickshell-sora-demo/ warm Gruvbox/amber bottom bar and OSD (Quickshell)
+  config.gruvbox.toml   matching configuration, installed by default
 ```
 
-Data flow: keyboard/pointer events arrive from the winit backend, are
-dispatched through smithay's input machinery into `state.rs`, which owns
+Data flow: keyboard/pointer events arrive from winit (nested) or libinput
+(native), are dispatched through smithay's input machinery into `state.rs`, which owns
 the window map and asks the pure `layout.rs` engine where windows go.
 Clients see a standards-compliant Wayland compositor; shells see foreign
 toplevels + the IPC socket. Nothing shell-specific is compiled in.
@@ -149,12 +172,13 @@ toplevels + the IPC socket. Nothing shell-specific is compiled in.
   backend) and natively on DRM/KMS + libinput via libseat/logind (`--drm`)
 - For the native session: a seat/logind session on an active TTY or xdg
   seat manager, and a GPU with KMS support
-- Recent stable Rust (edition 2024 → Rust **1.85+**; developed on 1.100)
+- Recent stable Rust (edition 2024 → Rust **1.88+**; developed on 1.100)
 - System libraries (Fedora):
 
 ```sh
-sudo dnf install rust cargo libwayland libxkbcommon libinput libseat \
-  gbm mesa-libEGL mesa-libGL libdrm systemd-udev
+sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+  libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
+  libdrm-devel systemd-devel
 ```
 
 Other distros: the equivalents of `libwayland`, `libxkbcommon`, `libinput`,
@@ -226,7 +250,8 @@ set `command = "sora-session"` directly. `ctrl+alt+F1`…`F12` switch virtual
 terminals.
 
 Hot-plugging outputs and multi-GPU are not implemented yet, and the native
-backend still needs real-hardware testing: keep another session installed.
+backend has only been tested on one laptop (2880×1800, 120 Hz): keep another
+session installed.
 
 ### Lock screen
 
@@ -524,8 +549,10 @@ focus_follows_mouse = true # hovering a window focuses it (default: true)
 ### Window states
 
 Clients may request maximized / fullscreen / minimized via `xdg_toplevel`;
-sora applies them (maximized fills the tiling zone below bars, fullscreen
-covers the whole output, minimized windows are hidden and skip input) and
+sora applies them (a maximized floating window fills the area between the bars,
+a tiled one keeps its tile; fullscreen covers the whole output including bars,
+only overlay layers and launchers stay above it; minimized windows are hidden
+and skip input) and
 mirrors the flags to taskbars through `zwlr_foreign_toplevel_management_v1`.
 
 ## IPC
@@ -555,8 +582,8 @@ verbatim:
 Any program can talk to the socket directly (it is a plain unix socket,
 one request per connection). Sending `subscribe` switches the connection
 to an event stream: it immediately receives the current `workspace
-active=N count=M`, `tags active=N occupied=... layout=... count=M` and
-`activewindow <info>` lines, then a line whenever any value changes (no
+active=N count=M`, `tags active=N occupied=... layout=... count=M`,
+`activewindow <info>` and `keyboard ...` lines, then a line whenever any value changes (no
 polling needed).
 
 ## Development & testing
@@ -567,7 +594,7 @@ cargo clippy --all-targets
 cargo test                     # unit tests (layout, config, IPC, state)
 ```
 
-The wlcs conformance gate (needs a prebuilt [wlcs](https://github.com/Smithay/wlcs)):
+The wlcs conformance gate (needs a prebuilt [wlcs](https://github.com/canonical/wlcs)):
 
 ```sh
 WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
@@ -576,17 +603,17 @@ WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
 It spawns the real `sora` binary under a **headless cage parent**, runs the
 official Wayland conformance suite against it, and compares failures to
 `crates/sora-wlcs/conformance/expected-failures.txt` (each entry carries a
-written justification; stale entries are flagged). Current state:
-**121 passed, 5 expected failures, exit 0**. It never touches your own
+written justification; stale entries are flagged). Last full run
+(alpha 0.1): **121 passed, 5 expected failures, exit 0**. It never touches your own
 session.
 
 CI (GitHub Actions) runs fmt, clippy with `-D warnings`, build and tests on
 every push.
 
-## Known limitations (Alpha 0.1)
+## Known limitations (Alpha 0.2)
 
-- **Single monitor**: the winit backend is windowed; true multi-monitor
-  needs a DRM backend (backlog).
+- **Single monitor**: the native session drives one output on one GPU, chosen
+  at startup; outputs plugged in later are ignored.
 - **No integrated screen-sharing portal**: screen capture works via
   `zwlr_screencopy_v1`, but PipeWire screen sharing still needs an external
   desktop portal daemon (e.g. `xdg-desktop-portal-wlr`). XWayland requires
@@ -595,8 +622,8 @@ every push.
   `zxdg_decoration_manager_v1` and answers `Mode::ServerSide` (the thin SDF
   border is the only decoration). Clients that do not implement the protocol
   may still draw their own titlebars.
-- **Fractional scaling** defaults to the parent session's window factor and
-  can be overridden per monitor in `config.toml`.
+- **Scaling** defaults to the parent's factor when nested and to 1.0 in a native
+  session; set `scale` in `[[monitor]]` to change it.
 - Pointer-input conformance tests (synthetic injection) are not exercised —
   needs uinput or an in-process harness.
 

@@ -1,15 +1,14 @@
 # STATUS — sora
 
 Snapshot of bugs, features, tests and open debt. The 2026-12-20 audit is
-fully closed as of **2026-12-22**; the daily-driver milestone is tracked
-below.
+fully closed as of **2026-12-22**. Current version: **0.2.0** (alpha).
 
 ## Verification baseline
 
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 86/86 passed (layout, config, anim, state, ipc, xwayland,
+- `cargo test` — 107 passed, 1 ignored (the `frame_time` benchmark) (layout, config, anim, state, ipc, xwayland,
   session lock, and render pixel tests on a surfaceless EGL context; the
   latter skip themselves where EGL is unavailable)
 - `cargo build --release` — pass
@@ -139,9 +138,9 @@ below.
   shared calloop sources (DRM notifier, session notifier, libinput).
 - [x] Packaging: `packaging/sora-session.sh`,
   `packaging/sora-session.desktop` (Wayland session entry).
-- [ ] Native backend not yet exercised on real hardware from this
-  environment; next: test from TTY, dmabuf/EGL client protocol, multi-output
-  hotplug, multi-GPU.
+- [x] Runs on real hardware: the owner's laptop, eDP-1 at 2880x1800, 120 Hz,
+  scale 1.5, with Xwayland and dmabuf clients (session log, 2026-12-22).
+- [ ] Other GPUs, multiple outputs, hotplug, multi-GPU.
 
 ## Daily-driver protocol pack (2026-12-22)
 
@@ -241,10 +240,9 @@ below.
 
 - [ ] Per-element rounded clipping so floating corners show the window below.
 
-- [ ] True multi-monitor and DRM/libinput backend (winit nested backend
-  cannot apply hardware touchpad tap-to-click or real per-device accel;
-  config values are parsed and stored, natural scroll is applied to winit
-  pointer axis events).
+- [ ] True multi-monitor and output hotplug on the DRM backend. (Nested, sora
+  cannot apply hardware tap-to-click or per-device accel.)
 - [ ] External PipeWire screen-sharing portal (deliberate backlog;
   XWayland, `wlr-screencopy`, blur and rounded corners are implemented).
-- [ ] wlcs conformance gate re-run on a machine with the wlcs binary.
+- [ ] wlcs conformance gate re-run on a machine with the wlcs binary (last run:
+  alpha 0.1, 121 passed + 5 expected failures).

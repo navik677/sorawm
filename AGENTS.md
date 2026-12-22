@@ -30,7 +30,7 @@ before making changes; keep it up to date when conventions change.
 # Validators — all must be clean before reporting done
 cargo fmt
 cargo clippy --all-targets        # expect zero warnings
-cargo test                        # unit tests (layout engine, config parser)
+cargo test                        # layout, config, IPC, state, render tests
 cargo build
 
 # Run nested (inside the owner's existing session)
@@ -51,24 +51,34 @@ every push; a red CI run is a bug — fix it before starting new work.
 ```
 crates/
   sora/                 the compositor (core only — see philosophy below)
-    main.rs               event loop, input routing, render passes, keybind dispatch
+    main.rs               setup and calloop event sources
+    app.rs                shared state, tick, config reload, autostart
+    drm.rs                native backend: DRM/KMS, libinput, libseat
+    input.rs              pointer/keyboard input, keybind dispatch, spawn
+    actions.rs            directional focus/swap, resize, special workspace
+    render.rs             GLES scene, corners, borders, shadows, blur
     state.rs              protocol handlers, window map, focus, layout glue
     session_lock.rs       ext-session-lock ownership, locker restart
-    layout.rs             pure dwindle/spiral engine — NO wayland deps, unit-tested
+    layout.rs             pure spiral/master/grid engine — NO wayland deps, unit-tested
+    xwayland.rs           Xwayland and X11 windows
+    screencopy.rs         zwlr-screencopy
+    idle_notify.rs        ext-idle-notify
     zwlr_toplevel.rs      zwlr-foreign-toplevel-manager server
     ipc.rs                unix-socket control interface (one line in, one line out)
     config.rs             TOML config + defaults (~/.config/sora/config.toml)
     effects.rs            [animations] config, styles, curves — pure, unit-tested
     anim.rs               runs the animations (springs, motions, last pictures)
+    test_support.rs       headless Wayland client harness for tests
   sora-cli/             thin IPC client
-  sora-wlcs/             conformance gate harness (out-of-process cdylib)
-  test-client/           protocol probes: --lock, --toplevels, --inhibit
+  sora-wlcs/            conformance gate harness (out-of-process cdylib)
+  test-client/          protocol probes: --lock, --toplevels, --inhibit
+packaging/              installer, login session, portal preferences
 examples/
   quickshell-sora-demo/ demo bar shell (Quickshell) — lives outside the
                         compositor by design; shells are never compiled in
 ```
 
-Data flow: winit backend → smithay input machinery → `state.rs` (owns the
+Data flow: winit (nested) or libinput (native) → smithay input machinery → `state.rs` (owns the
 window map) → pure `layout.rs` decides geometry. Render passes draw
 windows, layer surfaces, focus borders, then the lock screen on top.
 
@@ -80,7 +90,7 @@ windows, layer surfaces, focus borders, then the lock screen on top.
 - **`layout.rs` stays pure**: no wayland/smithay-runtime imports in it;
   every layout change needs a unit test.
 - **Keycode boundary**: smithay delivers xkb keycodes (evdev + 8).
-  `main.rs` converts back with `saturating_sub(8)` before matching
+  `input.rs` converts back with `saturating_sub(8)` before matching
   config key names. Never compare raw keycodes across that boundary.
 - **No configure at map time**: sora deliberately never sends a
   placeholder configure when a toplevel maps; the first configure carries
@@ -106,13 +116,14 @@ windows, layer surfaces, focus borders, then the lock screen on top.
 
 ## Never disturb the user's session
 
-The owner develops nested: sora runs inside their parent compositor.
+The owner may be logged in to a native `sora --drm` session or run sora nested
+in another compositor. Check with `pgrep -a sora` before touching processes.
 
 - The wlcs gate already handles this: it spawns the real `sora` binary
   under a **headless cage parent** (`run.sh`). Keep it that way; the gate
   must never open windows on the owner's display.
-- When restarting the nested stand for manual checks, kill only exact
-  process names (`pkill -x sora`, `pkill -x kitty`, …). **Never use
+- When restarting the nested stand for manual checks, kill only the
+  PIDs you started: `pkill -x sora` would also end a native session. **Never use
   `pkill -f` patterns that can match your own shell** — this has killed
   the agent's shell once (exit 143).
 - Verify visual changes with screenshots you look at yourself
@@ -129,17 +140,20 @@ The owner develops nested: sora runs inside their parent compositor.
   `tiled_*` xdg states so clients like foot fill the tile exactly.
 - **Workspace indices**: bind digits are human-facing (alt+1 = first
   workspace) but `arg` and IPC indices are 0-based.
-- **Fractional scaling** comes from the parent window; single monitor
-  only (winit backend is windowed — true multi-monitor needs a DRM
-  backend, planned backlog).
-- Backlog (deliberately out of scope): blur, Xwayland, portal/screen
-  sharing, input injection for wlcs pointer tests.
+- **Scale** defaults to the parent window's when nested and to 1.0 on DRM.
+  Both backends drive a single output; no hotplug or multi-GPU.
+- Backlog: multi-monitor, a built-in screen-sharing portal, touchpad gestures,
+  input injection for wlcs pointer tests.
 
 ## Docs map
 
 - `README.md` — full English docs (purpose, config guide, IPC reference)
 - `docs/README.{uk,ja,es}.md` — translations; **update all four when
   user-facing behaviour or config changes**
+- `CHANGELOG.md` — user-facing changes per release
+- `docs/assets/` — screenshots and the README animation. Record them in a
+  headless cage with a throwaway `HOME`, never from the owner's desktop.
+- `STATUS.md` — verification baseline and open work
 - `HANDOFF.md` — decision log, verified behaviour, known limitations,
   file map
 - `crates/sora-wlcs/conformance/expected-failures.txt` — allowlist with

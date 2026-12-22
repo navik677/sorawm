@@ -1,0 +1,66 @@
+# Changelog
+
+## 0.2.0 (alpha), 2026-12-22
+
+The first tagged release. sora can now be the session you log in to, not only a
+window inside another compositor.
+
+### Added
+
+- **Native session** (`sora --drm`): DRM/KMS output, libinput, libseat, hardware
+  mode selection, software cursor, virtual terminal switching.
+- **Installer and login session**: `packaging/install.sh` builds and installs
+  sora, registers it with login managers and creates a default config and bar.
+- **Appearance**: rounded corners, active/inactive borders, shadows, opacity,
+  Dual Kawase blur, inner and outer gaps.
+- **Animations** for windows, layers, workspaces, borders and focus, each with
+  its own style and spring or bezier curve (`[animations]`).
+- **Layouts** `master` and `grid` next to `spiral`, per workspace.
+- **Binds**: focus and swap by direction, keyboard resize, split toggle,
+  pseudotiling, special workspace, scroll wheel, repeating and lock-screen
+  binds, `nested_modifier`, `drag_modifier`.
+- **Focus follows mouse**, on by default (`focus_follows_mouse = false` for
+  click to focus).
+- **XWayland** with shared clipboard and output scale.
+- **Protocols**: screencopy, primary selection, data control, activation,
+  fractional scale, viewporter, idle notify, cursor shape, linux-dmabuf,
+  server-side decorations, popup grabs.
+- **Config**: monitors, keyboard layouts, touchpad and mouse settings, window
+  rules, autostart, locker command.
+- **IPC**: `subscribe` event stream, `tags`, `layout`, `keyboard`, `lock`,
+  `lockstatus`.
+- On-screen display for volume, brightness, layout, power, network and media in
+  the demo Quickshell shell.
+
+### Changed
+
+- The main loop is event driven (calloop) instead of polling every 2 ms.
+- The output runs at the panel's or the parent monitor's real refresh rate.
+- A native session can use tiled scanout buffers. Compositing into linear ones
+  took about 9 ms per frame at 2880×1800 and missed every second vblank at 120 Hz.
+- A crashed locker leaves the session locked. `ctrl+alt+l` or `sora-cli lock`
+  starts it again.
+- Fullscreen windows cover bars.
+
+### Fixed
+
+- Scrolling: input timestamps, `axis_stop` when fingers leave the touchpad, and
+  pointer focus after the content under a resting pointer changes.
+- Focus, minimize, maximize and floating geometry around bars and across
+  workspaces.
+- A client can no longer unlock a session that another client locked.
+- `sora-cli subscribe` streams events instead of ending at once.
+
+### Known gaps
+
+- One output on one GPU; no hotplug.
+- The native session has only been tested on one laptop.
+- The wlcs conformance gate was last run on alpha 0.1.
+- PipeWire screen sharing needs an external portal such as
+  `xdg-desktop-portal-wlr`.
+
+## 0.1 (alpha), 2026-12-20
+
+First public version: a nested tiling compositor with spiral layout, workspaces,
+floating windows, animations, layer shell, foreign toplevels, session lock, IPC
+and a wlcs conformance gate. It was not tagged.

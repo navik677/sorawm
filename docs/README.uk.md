@@ -1,25 +1,40 @@
-# sora
+<div align="center">
 
-**[🇬🇧 English](../README.md)** · **[🇺🇦 Українська](README.uk.md)** · **[🇯🇵 日本語](README.ja.md)** · **[🇪🇸 Español](README.es.md)**
+<h1>空 sora</h1>
 
-[![CI](https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg)](https://github.com/navik677/sorawm/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
-![Status](https://img.shields.io/badge/status-alpha%200.1-orange.svg)
+<p>Тайловий композитор Wayland з анімаціями, написаний мовою Rust поверх <a href="https://github.com/Smithay/smithay">smithay</a>.<br><em>sora</em> (空) означає «небо» японською.</p>
 
-> **⚠️ Альфа 0.1** — ранній попередній випуск. Очікуйте багів, шорстких
-> країв і ламких змін інтерфейсу. Він уже придатний як вкладений
-> повсякденний композитор, але ще не варто ставити його єдиною сесією в
-> менеджері входу.
+<p>
+<a href="https://github.com/navik677/sorawm/actions/workflows/ci.yml"><img src="https://github.com/navik677/sorawm/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/navik677/sorawm/releases/latest"><img src="https://img.shields.io/badge/release-0.2.0%20alpha-fe8019.svg" alt="0.2.0 alpha"></a>
+<a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-fabd2f.svg" alt="MIT"></a>
+</p>
 
-Тайловий композитор Wayland з анімаціями, написаний мовою Rust поверх
-[smithay](https://github.com/Smithay/smithay).
+<p><a href="../README.md">English</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a></p>
 
-Назва *sora* (空) означає «небо» японською.
+<p><a href="#встановлення">Встановлення</a> · <a href="#налаштування">Налаштування</a> · <a href="#ipc">IPC</a> · <a href="../CHANGELOG.md">Зміни</a></p>
+
+<img src="assets/demo.webp" alt="Записано в sora 0.2.0 із комплектним конфігом Gruvbox і баром Quickshell." width="100%">
+
+<sub>Записано в sora 0.2.0 із комплектним конфігом Gruvbox і баром Quickshell. <a href="https://github.com/navik677/sorawm/releases/download/v0.2.0/sora-0.2-demo.mp4">Відео в повній якості (1080p, 60 fps)</a></sub>
+
+</div>
+
+> **⚠️ Альфа 0.2** — рання версія: очікуйте багів, шорстких країв і ламких
+> змін. Працює як нативна сесія (`sora --drm`) або вкладено у вікні. Нативний
+> бекенд поки перевірено лише на одному ноутбуці.
+
+## Знімки екрана
+
+<table>
+<tr><td width="50%"><img src="assets/spiral.webp" alt="Spiral (dwindle)"><br><sub>Spiral (dwindle)</sub></td><td width="50%"><img src="assets/master.webp" alt="Master"><br><sub>Master</sub></td></tr>
+<tr><td width="50%"><img src="assets/grid.webp" alt="Grid"><br><sub>Grid</sub></td><td width="50%"><img src="assets/floating.webp" alt="Плаваюче вікно"><br><sub>Плаваюче вікно</sub></td></tr>
+</table>
 
 ## Мета
 
 - **Плавний тайлінг на чистому Wayland**: розкладки spiral dwindle, master і grid,
-  схема, воркспейси, швидкі бінди, плавні анімації — проєктований для
+  воркспейси, швидкі бінди, плавні анімації — проєктований для
   Wayland від початку, без «пришитих» звичок X11.
 - **Композитор як ядро**: sora реалізує лише ядро керування вікнами. Бари,
   лончери, екрани блокування та таскбари — це *зовнішні* модулі оболонки
@@ -44,7 +59,8 @@
   край, z-order і фокус
 - Налаштовуваний вигляд: внутрішні/зовнішні відступи (gaps), заокруглені
   кути, тонкі активна/неактивна рамки, прозорість і розмиття фону Dual Kawase
-- Циклічний фокус, обмін вікон із сусідами
+- Фокус і обмін вікон по колу або за напрямком, зміна розміру з клавіатури,
+  поворот поділу, псевдотайлинг і special-воркспейс (шар поверх)
 - Стани вікон: запити maximize / fullscreen / minimize від клієнта
   (`xdg_toplevel` поважаються, прапорці віддзеркалюються в таскбари)
 
@@ -74,14 +90,14 @@
   той самий тайлинг/плаваючі вікна й таскбари, а `DISPLAY` передається
   autostart-командам і командам із клавіш; буфер обміну та primary
   selection між Wayland і X11 синхронізуються
-- IPC-сокет керування + фронтенд `sora-cli`
+- IPC-сокет керування + фронтенд `sora-cli` з потоком подій `subscribe`
 
 ### Рендеринг
 - Власний конвейєр рендерингу GLES із відстеженням пошкоджень (damage)
-- Пружинні анімації з частотою оновлення монітора: плавне відкриття, закриття
-  та переміщення вікон, прокрутка при перемиканні воркспейсів
+- Анімації з частотою оновлення монітора для вікон, шарів, воркспейсів, рамок і
+  фокуса; кожна має власний стиль і криву (пружина або Безьє)
 - Заокруглені кути, SDF-рамки активної/неактивної межі, тіні плаваючих
-  вікон і розмиття Dual Kawase позаду прозорих вікон/шейрів
+  вікон і розмиття Dual Kawase позаду прозорих вікон/шарів
 - Налаштовуваний вигляд у `[appearance]` (з гарячим перезавантаженням)
 
 ### Інженерія
@@ -91,46 +107,56 @@
   зачіпає вашу сесію)
 - CI на GitHub Actions: fmt + clippy (`-D warnings`) + збірка + тести
 
-## Стан — Альфа 0.1
+## Стан — Альфа 0.2
 
-Етапи M0–M6 дорожньої мапи функціонально завершені (фундамент, тайлинг,
-ввід/фокус, рендеринг й анімації, інтеграція оболонок, шліфовка). Гейт
-конформансу зелений: **121 тест пройдено + 5 очікуваних невдач** (в
-allowlist-і з письмовим обґрунтуванням).
+Тайлинг, ввід, рендеринг, анімації, інтеграція оболонок і нативна DRM-сесія
+працюють. Що змінилося після 0.1, описано в [журналі змін](../CHANGELOG.md)
+(англійською).
 
-Свідомо відкладено (беклог): зовнішній PipeWire-портал для демонстрації
-екрана та справжній мультимонітор (бекенд winit одновіконний; потрібен
-DRM-бекенд). Ефекти (blur, заокруглені кути, рамки, прозорість), XWayland і
-`wlr-screencopy` реалізовано.
+Останній повний прогін конформансу wlcs зроблено на альфі 0.1: **121 тест
+пройдено + 5 очікуваних невдач** (в allowlist-і з письмовим обґрунтуванням).
+Для 0.2 його не повторювали.
+
+Ще не реалізовано: кілька моніторів, hotplug виходів, multi-GPU, жести
+тачпада та вбудований портал демонстрації екрана.
 
 `HANDOFF.md` містить повний журнал рішень, перевірену поведінку та відомі
-обмеження. `PLAN.md` вказує на дорожню карту етапів.
+обмеження; `STATUS.md` — відкриті завдання.
 
 ## Архітектура
 
 ```
 crates/
-  sora/               композитор
-    main.rs             цикл подій, рендер-шлях, диспетчер біндів
-    state.rs            обробники протоколів, мапа вікон, фокус, зв'язка з layout
-    render.rs           GLES-сцена, заокруглені кути, рамки, blur, winit-кадр
+  sora/                 композитор
+    main.rs             налаштування calloop і джерела подій
+    app.rs              спільний стан, такт, перезавантаження конфіга, автозапуск
+    drm.rs              нативна сесія: DRM/KMS, libinput, libseat
+    input.rs            вказівник/клавіатура, бінди, запуск команд
+    actions.rs          фокус/обмін за напрямком, розмір, special-воркспейс
+    render.rs           GLES-сцена, кути, рамки, тіні, blur
+    state.rs            обробники протоколів, мапа вікон, фокус
     layout.rs           чистий рушій розкладки: spiral/master/grid (без wayland)
+    effects.rs          конфіг [animations], стилі та криві (чистий)
+    anim.rs             виконує анімації: пружини, криві Безьє, останні кадри
+    session_lock.rs     володіння ext-session-lock, перезапуск локера
+    xwayland.rs         Xwayland і вікна X11
+    screencopy.rs       zwlr-screencopy (grim, wf-recorder)
+    idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    сервер zwlr-foreign-toplevel
     ipc.rs              інтерфейс керування через unix-сокет
-    config.rs           TOML-конфіг (бінди, воркспейси, відступи)
-    effects.rs          [animations] config, styles and curves (pure)
-    anim.rs             пружинний хелпер анімацій
-  sora-cli/           тонкий IPC-клієнт (`sora-cli workspaces`, …)
-  sora-wlcs/           обв'язка гейта конформансу wlcs
-  test-client/         протокольні зонди: --lock, --toplevels, --inhibit
+    config.rs           TOML-конфіг (бінди, монітори, ввід, правила, ...)
+    test_support.rs     headless-клієнт Wayland для тестів
+  sora-cli/             тонкий IPC-клієнт (`sora-cli workspaces`, …)
+  sora-wlcs/            обв'язка гейта конформансу wlcs
+  test-client/          протокольні зонди: --lock, --toplevels, --inhibit
+packaging/              інсталятор, сесія для менеджера входу, портали
 examples/
-  quickshell-sora-demo/ тепла нижня панель Gruvbox/amber (Quickshell)
-    Osd.qml             спливні індикатори звуку, яскравості, мови, живлення, мережі та медіа
-  config.gruvbox.toml   відповідний приклад теплової теми
+  quickshell-sora-demo/ тепла нижня панель Gruvbox/amber та OSD (Quickshell)
+  config.gruvbox.toml   відповідний конфіг, встановлюється типово
 ```
 
-Потік даних: події клавіатури/вказівника надходять із бекенда winit,
-диспетчеризуються через механізм вводу smithay у `state.rs`, який володіє
+Потік даних: події клавіатури/вказівника надходять із winit
+(вкладено) або libinput (нативно), диспетчеризуються через механізм вводу smithay у `state.rs`, який володіє
 мапою вікон і питає чистий рушій `layout.rs`, куди ставити вікна. Клієнти
 бачать стандартно сумісний композитор Wayland; оболонки бачать зовнішні
 толевели + IPC-сокет. Нічого «оболонкового» не компілюється всередину.
@@ -139,15 +165,17 @@ examples/
 
 ### Вимоги
 
-- Linux із Wayland-сесією (sora зараз працює **вкладено**, усередині
-  наявної сесії — це сесія розробки й повсякденного використання)
-- Свіжий стабільний Rust (edition 2024 → Rust **1.85+**; розроблено на
+- Linux; працює і вкладено в наявній сесії Wayland/X11 (winit), і нативно на
+  DRM/KMS + libinput через libseat/logind (`--drm`)
+- Для нативної сесії: активний TTY або менеджер входу та GPU з підтримкою KMS
+- Свіжий стабільний Rust (edition 2024 → Rust **1.88+**; розроблено на
   1.100)
 - Системні бібліотеки (Fedora):
 
 ```sh
-sudo dnf install rust cargo libwayland libxkbcommon libinput libseat \
-  gbm mesa-libEGL mesa-libGL libdrm systemd-udev
+sudo dnf install rust cargo wayland-devel libxkbcommon-devel libinput-devel \
+  libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
+  libdrm-devel systemd-devel
 ```
 
 Інші дистрибутиви: еквіваленти `libwayland`, `libxkbcommon`, `libinput`,
@@ -216,8 +244,8 @@ greetd із tuigreet: `tuigreet --sessions /usr/share/wayland-sessions` або
 напряму `command = "sora-session"`. `ctrl+alt+F1`…`F12` перемикають віртуальні
 термінали.
 
-Hotplug виходів і multi-GPU ще не реалізовані, а нативний бекенд ще потребує
-перевірки на реальному залізі: тримайте встановленою іншу сесію.
+Hotplug виходів і multi-GPU ще не реалізовані, а нативний бекенд перевірено
+лише на одному ноутбуці (2880×1800, 120 Гц): тримайте встановленою іншу сесію.
 
 ### Екран блокування
 
@@ -434,7 +462,7 @@ scale/refresh монітора без перезапуску; `exec-once` вик
 | Поле | Значення |
 | --- | --- |
 | `keys` | Модифікатори через пробіл: будь-які з `super`, `shift`, `ctrl`, `alt` (замовчування: `alt`) |
-| `key` | Назва клавіші: літери `a`–`z`, цифри `1`–`9`, `enter`. Також `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`; `keys = ""` — клавіша без модифікаторів |
+| `key` | Назва клавіші: літери `a`–`z`, цифри `0`–`9`, `enter`, `escape`, `tab`, `space`, `print`, стрілки (`up`…), `volumeup`/`volumedown`/`mute`/`micmute`, `playpause`, `brightnessup`/`brightnessdown`. Також `comma`, `period`, `slash`, `semicolon`, `minus`, `equal`, `nexttrack`, `prevtrack`, `play`, `pause`, `wheelup`, `wheeldown`; `keys = ""` — клавіша без модифікаторів |
 | `action` | Дія (таблиця нижче) |
 | `arg` | Числовий аргумент (індекс воркспейсу, 0-базований) для `workspace` / `movetoworkspace` |
 | `command` | Shell-команда для `action = "spawn"` (обов'язкова) |
@@ -475,7 +503,7 @@ scale/refresh монітора без перезапуску; `exec-once` вик
 
 | Клавіші | Дія |
 | --- | --- |
-| `alt` + `enter` | запустити kitty (термінал замовчування) |
+| `alt` + `enter` | відкрити термінал (перший із kitty, foot, alacritty, wezterm, xterm) |
 | `alt` + `q` | закрити фокусне вікно |
 | `alt` + `v` | перемкнути плаваючий режим |
 | `alt` + `f` | перемкнути повноекранний режим |
@@ -519,8 +547,10 @@ focus_follows_mouse = true # наведення на вікно дає йому 
 ### Стани вікон
 
 Клієнти можуть просити maximize / fullscreen / minimize через
-`xdg_toplevel`; sora застосовує їх (maximized заповнює зону під панелями,
-fullscreen — увесь вихід; згорнуті вікна приховані й не отримують ввід) і
+`xdg_toplevel`; sora застосовує їх (розгорнуте плаваюче вікно заповнює зону між
+панелями, тайл лишається у своєму тайлі; fullscreen займає весь вихід разом із
+панелями, вище лишаються тільки overlay-шари й лаунчери; згорнуті вікна
+приховані й не отримують ввід) і
 віддзеркалює прапорці в таскбари через
 `zwlr_foreign_toplevel_management_v1`.
 
@@ -551,7 +581,8 @@ fullscreen — увесь вихід; згорнуті вікна прихова
 Будь-яка програма може говорити з сокетом напряму (звичайний unix-сокет,
 один запит на з'єднання). Запит `subscribe` перемикає з'єднання в потік
 подій: одразу надсилаються поточні рядки `workspace active=N count=M`,
-`tags active=N occupied=... layout=... count=M` і `activewindow <info>`, далі —
+`tags active=N occupied=... layout=... count=M`, `activewindow <info>` і
+`keyboard ...`, далі —
 рядок щоразу, коли якесь із значень змінюється (без опитування).
 
 ## Розробка та тестування
@@ -559,11 +590,11 @@ fullscreen — увесь вихід; згорнуті вікна прихова
 ```sh
 cargo fmt
 cargo clippy --all-targets
-cargo test                     # юніт-тести (рушій розкладки, парсер конфіга)
+cargo test                     # юніт-тести (розкладка, конфіг, IPC, стан, рендеринг)
 ```
 
 Гейт конформансу wlcs (потрібен попередньо зібраний
-[wlcs](https://github.com/Smithay/wlcs)):
+[wlcs](https://github.com/canonical/wlcs)):
 
 ```sh
 WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
@@ -572,17 +603,17 @@ WLCS_BIN=/path/to/wlcs bash crates/sora-wlcs/conformance/run.sh
 Він запускає справжній бінарник `sora` під **безголовим cage-батьком**,
 ганяє офіційний конформанс-сьют Wayland проти нього і порівнює невдачі з
 `crates/sora-wlcs/conformance/expected-failures.txt` (кожен запис несе
-письмове обґрунтування; застарілі записи позначаються). Поточний стан:
-**121 пройдено, 5 очікуваних невдач, exit 0**. Ваша сесія ніколи не
+письмове обґрунтування; застарілі записи позначаються). Останній повний
+прогін (альфа 0.1): **121 пройдено, 5 очікуваних невдач, exit 0**. Ваша сесія ніколи не
 зачіпається.
 
 CI (GitHub Actions) ганяє fmt, clippy з `-D warnings`, збірку і тести на
 кожен push.
 
-## Відомі обмеження (Альфа 0.1)
+## Відомі обмеження (Альфа 0.2)
 
-- **Один монітор**: бекенд winit віконний; справжній мультимонітор потребує
-  DRM-бекенд (беклог).
+- **Один монітор**: нативна сесія керує одним виходом на одному GPU, обраним
+  під час запуску; під'єднані пізніше виходи ігноруються.
 - **Без вбудованого порталу демонстрації екрана**: захоплення працює через
   `wlr-screencopy`, але для PipeWire-демонстрації потрібен зовнішній портал
   (наприклад, `xdg-desktop-portal-wlr`). XWayland реалізовано.
@@ -590,7 +621,8 @@ CI (GitHub Actions) ганяє fmt, clippy з `-D warnings`, збірку і т�
   `zxdg_decoration_manager_v1` і завжди відповідає `Mode::ServerSide`
   (єдина декорація — тонка SDF-рамка). Клієнти без підтримки протоколу
   можуть усе ще малювати власні заголовки.
-- **Дробове масштабування** успадковується від вікна батьківської сесії.
+- **Масштаб** типово береться від батьківської сесії (вкладено) або дорівнює 1.0
+  (нативно); змінюється через `scale` у `[[monitor]]`.
 - Тести конформансу вказівника (синтетична інжекція) не покриті —
   потрібен uinput або внутрішньо-процесний harness.
 

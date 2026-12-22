@@ -202,7 +202,9 @@ command = "swaylock"
 # Key bindings: keys = modifier list (alt, super, shift, ctrl),
 # key = key name, action = one of close, togglefloating, togglemaximized,
 # togglefullscreen, toggleminimized, focusnext, focusprev, swapnext,
-# swapprev, layoutnext, workspace (arg = index), movetoworkspace
+# swapprev, focusleft/right/up/down, swapleft/right/up/down, resize (x, y),
+# togglesplit, togglepseudo, togglespecial, movetospecial, workspacenext,
+# workspaceprev, layoutnext, workspace (arg = index), movetoworkspace
 # (arg = index), spawn (command = shell command), lock, exit. Keys: a-z, 0-9,
 # enter, escape, tab, space, print, up/down/left/right, volumeup, volumedown,
 # mute, micmute, playpause, wheelup, wheeldown, brightnessup, brightnessdown. keys = "" binds a key

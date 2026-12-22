@@ -6,6 +6,16 @@ file map. The roadmap (milestones M0–M6) lives in
 
 ## Release
 
+- **2026-12-22 — 0.2.0**: first tagged release (`v0.2.0`), notes from
+  `CHANGELOG.md`. READMEs got a header, screenshots and an animation from
+  `docs/assets/`; the 1080p video is a release asset, not in git. Both were
+  recorded from sora in a headless cage with a throwaway `HOME`, a private
+  D-Bus and stubbed `nmcli`/`wpctl`, so nothing personal is visible (the WLAN
+  name and volume in the bar are placeholders).
+  Corrected on the way: minimum Rust is 1.88 (let chains), Fedora package names,
+  the wlcs link.
+  To release: bump `version` in `Cargo.toml`, build (updates `Cargo.lock`), add
+  a `CHANGELOG.md` section, update badges in the four READMEs, wait for CI, tag.
 - **2026-12-20 — public repo**: created https://github.com/navik677/sorawm
   (alpha 0.1) and pushed the full history on branch `main` (local branch
   renamed master → main). Documentation pass shipped with it:
@@ -577,49 +587,11 @@ file map. The roadmap (milestones M0–M6) lives in
 
 ## Next
 
-- Test native DRM session from a real TTY; remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor
-  + hardware touchpad settings, xdg-decoration negotiation, wlcs gate re-run
-  with the external binary, Xwayland/portal/blur backlog.
-- M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
-  docs, packaging). Remaining plan items are deferred by design: blur,
-  Xwayland, portal/screen sharing, true multi-monitor (winit backend is
-  single-window; a DRM/headless backend is prerequisite), wlcs input
-  injection (needs uinput or an in-process refactor like smithay's
-  wlcs_anvil).
-- Daily-driver polish: parts 1–6 done (state keybinds, gaps, swap
-  keybinds, floating drag/resize, workspace carousel, alt defaults,
-  spiral dwindle, xkb fix, zone re-tile, utility eviction, spawn bind,
-  kitty no-map-configure fix). Focus borders already existed. Remaining:
-  manual pointer verification of the drag/resize and click paths (no
-  injection tool on this machine), then the deferred heavy items (blur,
-  Xwayland, portal, multi-monitor, wlcs input injection).
-- **Code audit (2026-12-20 findings)**: all High/Medium bugs fixed on
-  2026-12-22 (see Done above and `STATUS.md`); remaining debt is the
-  `calloop` idle-loop migration, `state.rs`/`ipc.rs` unit tests, and
-  splitting the largest files.
-- **Quickshell shell adaptation guide (2026-12-20, added to `README.md` and
-  `docs/README.{uk,ja,es}.md`)**:
-  - Ready-made minimal Quickshell bars/shells work out of the box for
-    layer-shell panels (`zwlr_layer_shell_v1` + exclusive zones + frame
-    callbacks), taskbars (`zwlr_foreign_toplevel_manager_v1` v3 via
-    `ToplevelManager`), and compositor-independent modules (clock,
-    PipeWire/WirePlumber, battery, NetworkManager, Bluetooth, MPRIS,
-    D-Bus notifications, SNI tray).
-  - Adaptation steps: swap compositor-specific workspace backends for
-    `sora-cli workspaces` / `sora-cli workspace N` (0-based), use
-    `ToplevelManager` (preferred) or `sora-cli activewindow` for active
-    window, disable Quickshell 0.3.1 lock screen (not `ext-session-lock-v1`
-    compliant), disable previews/screenshots/blur, pass
-    `WAYLAND_DISPLAY=sora-0` when nested.
-  - Biggest sora-side improvements for third-party shells: fix maximized
-    `area.loc` (`STATUS.md`), implement popup grabs/`reposition_request`
-    and layer keyboard interactivity, and add an event-stream/subscribe
-    IPC command to drop polling.
-- Concrete gaps the conformance run surfaced: all implemented except xdg
-  configure ack validation order (smithay 0.7.1 internals, not sora's code).
-- Open: pointer click verification (needs injection tool or focused-window
-  manual test); manual keybind check; taskbar `activate()` click path is
-  code-reviewed but not click-tested (no click injection on this machine).
+- Multi-monitor and hotplug on the DRM backend; multi-GPU.
+- Re-run the wlcs gate (needs the external binary); last run was alpha 0.1.
+- Per-element rounded clipping, so floating corners show the window below.
+- Touchpad workspace gestures, a built-in screen-sharing portal.
+- Test on hardware other than the owner's laptop; greetd/SDDM login.
 
 ## Resolved: "client surfaces render partially" was a misdiagnosis
 
@@ -946,7 +918,12 @@ wlcs gate (no binary on this machine).
 
 - `crates/sora/src/actions.rs` — directional/resize/special workspace actions
 - `Cargo.toml` — workspace root
-- `crates/sora/src/main.rs` — entry, event loop, input routing, rendering
+- `crates/sora/src/main.rs` — setup, calloop event sources
+- `crates/sora/src/app.rs` — shared state, tick, config reload, autostart
+- `crates/sora/src/input.rs` — input handling, keybinds, spawn
+- `crates/sora/src/drm.rs` — native DRM/libinput backend
+- `crates/sora/src/xwayland.rs`, `screencopy.rs`, `idle_notify.rs` — protocols
+- `CHANGELOG.md` — changes per release; `docs/assets/` — README images
 - `crates/sora/src/render.rs` — GLES scene, rounded corners, borders, blur, winit frame
 - `crates/sora/src/state.rs` — compositor state, window map, protocol handlers, focus
 - `crates/sora/src/session_lock.rs` — ext-session-lock: ownership, crash handling, locker restart
