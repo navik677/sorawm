@@ -12,7 +12,7 @@ Drawer {
     edge: "right"
     panelWidth: 380
 
-    /// Unfolded list: "wifi", "bluetooth" or none.
+    /// Unfolded list: "wifi", "bluetooth", "sound" or none.
     property string list: ""
     /// Network that waits for its password.
     property string asking: ""
@@ -101,30 +101,30 @@ Drawer {
                 onToggled: sidebar.adapter.enabled = !sidebar.adapter.enabled
             }
             Switch {
-                name: "QUIET"
-                detail: on ? "No popups" : "Popups on"
-                on: Notifications.silent
-                onToggled: Notifications.silent = !Notifications.silent
-            }
-            Switch {
                 name: "NIGHT LIGHT"
                 detail: Sora.nightMode === "auto" ? (on ? "On until morning" : "On in the evening") : on ? "Warm colours" : "Off"
                 on: Sora.night
                 onToggled: Sora.call("nightlight", "toggle")
             }
             Switch {
-                name: "AWAKE"
-                detail: on ? "No sleep, no lock" : "Sleeps when idle"
-                on: Sora.awake
-                onToggled: Sora.call("awake", "toggle")
+                name: "POWER"
+                detail: ({ PowerSaver: "Saver", Balanced: "Balanced", Performance: "Performance" })[System.profile] ?? System.profile
+                on: System.profile === "Performance"
+                onToggled: System.nextProfile()
             }
-            Switch {
-                visible: Recorder.available
-                name: "RECORD"
-                detail: on ? "Click to stop" : "Whole screen"
-                on: Recorder.running
-                onToggled: Recorder.toggle()
-            }
+        }
+        GridLayout {
+            Layout.fillWidth: true
+            columns: 3
+            columnSpacing: 8
+            rowSpacing: 8
+            component Small: Box { Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 28 }
+            Small { text: "QUIET"; on: Notifications.silent; onClicked: Notifications.silent = !Notifications.silent }
+            Small { text: "AWAKE"; on: Sora.awake; onClicked: Sora.call("awake", "toggle") }
+            Small { text: "GAME"; on: Sora.game; onClicked: Sora.call("gamemode", "toggle") }
+            Small { visible: !!System.input; text: System.input?.muted ? "MIC OFF" : "MIC"; on: !(System.input?.muted ?? true); onClicked: System.input.muted = !System.input.muted }
+            Small { visible: !!System.wifi || !!sidebar.adapter; text: "AIRPLANE"; on: System.airplane; onClicked: System.setAirplane(!System.airplane) }
+            Small { visible: Recorder.available; text: Recorder.running ? "STOP" : "RECORD"; on: Recorder.running; tint: on ? Theme.alert : Theme.accent; onClicked: Recorder.toggle() }
         }
 
         RowLayout {
@@ -252,6 +252,19 @@ Drawer {
                 interactive: true
                 value: Math.max(0, System.brightness)
                 onMoved: value => System.setBrightness(value)
+            }
+            Fold {
+                open: sidebar.list === "sound"
+                spacing: 8
+                Loader { Layout.fillWidth: true; active: parent.parent.visible; sourceComponent: Mixer {} }
+            }
+            Box {
+                visible: !!System.output || !!System.input
+                Layout.fillWidth: true
+                text: sidebar.list === "sound" ? "- LESS" : "+ PROGRAMS AND DEVICES"
+                flat: true
+                tint: Theme.accentDim
+                onClicked: sidebar.list = sidebar.list === "sound" ? "" : "sound"
             }
         }
 

@@ -240,6 +240,21 @@ impl App {
         }
     }
 
+    /// `gamemode on`: no effects, no sleep, until it is switched off.
+    pub fn set_game_mode(&mut self, on: bool) -> Result<(), String> {
+        if self.state.game_mode == on {
+            return Ok(());
+        }
+        self.state.game_mode = on;
+        self.state.set_awake(on);
+        self.reload_config().inspect_err(|_| {
+            // The file is broken: the effects can at least be switched off.
+            if on {
+                self.state.config.without_effects();
+            }
+        })
+    }
+
     /// The display, for settings.
     pub fn output_line(&self) -> String {
         let output = &self.state.output;
@@ -274,6 +289,10 @@ impl App {
             }
             Err(_) => config::default_config(),
         };
+        let mut new_config = new_config;
+        if self.state.game_mode {
+            new_config.without_effects();
+        }
         // A new colour or gap must not undo what was switched at runtime.
         let old = std::mem::replace(&mut self.state.config, new_config);
         if old.night.mode != self.state.config.night.mode {

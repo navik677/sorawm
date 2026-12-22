@@ -41,7 +41,7 @@ struct Subscriber {
     last: [String; EVENTS],
 }
 
-const EVENTS: usize = 7;
+const EVENTS: usize = 8;
 
 /// One line for each thing that subscribers are told about.
 fn event_lines(state: &Sora) -> [String; EVENTS] {
@@ -53,6 +53,7 @@ fn event_lines(state: &Sora) -> [String; EVENTS] {
         theme_line(state),
         awake_line(state),
         state.night_line(),
+        game_line(state),
     ]
 }
 
@@ -69,6 +70,10 @@ fn theme_line(state: &Sora) -> String {
 /// Whether `awake on` holds back `[idle]`.
 fn awake_line(state: &Sora) -> String {
     format!("awake {}", if state.idle.awake { "on" } else { "off" })
+}
+
+fn game_line(state: &Sora) -> String {
+    format!("gamemode {}", if state.game_mode { "on" } else { "off" })
 }
 
 /// `on`, `off` or `toggle`, seen from what it is now.
@@ -280,6 +285,15 @@ impl IpcConn {
             match app.reload_config() {
                 Ok(()) => "ok".to_string(),
                 Err(err) => format!("error: {}", err.replace(char::is_control, " ")),
+            }
+        } else if let Some(word) = request.strip_prefix("gamemode") {
+            match (word.trim(), switch(word.trim(), app.state.game_mode)) {
+                ("", _) => game_line(&app.state),
+                (_, Some(on)) => match app.set_game_mode(on) {
+                    Ok(()) => game_line(&app.state),
+                    Err(err) => format!("error: {}", err.replace(char::is_control, " ")),
+                },
+                _ => "error: gamemode needs on|off|toggle".to_string(),
             }
         } else if request == "output" {
             app.output_line()

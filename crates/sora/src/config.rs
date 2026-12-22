@@ -446,6 +446,21 @@ impl Config {
 }
 
 /// Last change of the config or its theme, for the config watcher fallback.
+impl Config {
+    /// For games: every frame belongs to the window, nothing moves or shines
+    /// through.
+    pub fn without_effects(&mut self) {
+        let mut off = toml_edit::Table::new();
+        off.insert("enabled", toml_edit::value(false));
+        self.animations = AnimationsConfig::parse(&off);
+        self.appearance.blur_enabled = false;
+        self.appearance.opacity = 1.0;
+        for rule in &mut self.window_rules {
+            rule.opacity = None;
+        }
+    }
+}
+
 pub fn mtime_of(path: &Path) -> Option<std::time::SystemTime> {
     [
         path,
@@ -1030,6 +1045,16 @@ pub fn load_or_default(path: &Path) -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn games_get_a_picture_without_effects() {
+        let mut config = default_config();
+        config.appearance.blur_enabled = true;
+        config.appearance.opacity = 0.8;
+        config.without_effects();
+        assert!(!config.animations.window_open.enabled && !config.animations.workspace.enabled);
+        assert!(!config.appearance.blur_enabled && config.appearance.opacity == 1.0);
+    }
 
     #[test]
     fn defaults_cover_the_classic_keymap() {

@@ -2,6 +2,7 @@
 pragma Singleton
 import Quickshell
 import Quickshell.Io
+import Quickshell.Bluetooth
 import Quickshell.Networking
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
@@ -73,6 +74,18 @@ Singleton {
         id: dim
         interval: 40
         onTriggered: Quickshell.execDetached(["brightnessctl", "-q", "set", Math.round(system.brightness * 100) + "%"])
+    }
+
+    /// Wi-Fi and Bluetooth off together; back to what was on before.
+    readonly property var adapter: Bluetooth.defaultAdapter
+    readonly property bool airplane: (!!wifi || !!adapter) && !(wifi && Networking.wifiEnabled) && !(adapter?.enabled ?? false)
+    property var radios: ({ wifi: true, bluetooth: false })
+    function setAirplane(on) {
+        if (on) radios = { wifi: Networking.wifiEnabled, bluetooth: adapter?.enabled ?? false };
+        // Nothing was on before: Wi-Fi is what people want back.
+        const nothing = !radios.wifi && !radios.bluetooth;
+        if (wifi) Networking.wifiEnabled = !on && (radios.wifi || nothing);
+        if (adapter) adapter.enabled = !on && radios.bluetooth;
     }
 
     readonly property string profile: PowerProfile.toString(PowerProfiles.profile)

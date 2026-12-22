@@ -29,7 +29,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Dashboard: load, traffic, processes | yes | yes | yes | done | | |
 | Dashboard: GPU | no | yes | yes | missing | S | 3 |
 | Control center: Wi-Fi, Bluetooth, sliders, quiet, record, theme | yes | yes | yes | done | | |
-| Control center: night light, keep awake, power profile, microphone, screenshot, colour picker, airplane, game mode | yes | yes | yes | missing (profile in the bar only) | M | 1 |
+| Control center: night light, keep awake, power profile, microphone, screenshot, colour picker, airplane, game mode | yes | yes | yes | partial: screenshot and colour picker missing | M | 1 |
 | Notifications: popups, actions, list, quiet, critical | yes | yes | yes | done | | |
 | Notifications: grouped by program, time, history over a restart | yes | yes | yes | missing | M | 1 |
 | Notifications: inline reply | no | no | yes | missing | S | 3 |
@@ -111,7 +111,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Bluetooth: list, pair, connect, battery | yes | yes | yes | done | | |
 | Bluetooth: forget | yes | yes | yes | missing | S | 2 |
 | Sound: volume and microphone | yes | yes | yes | done | | |
-| Sound: volume of each program, choice of device | yes | yes | yes | missing | M | 1 |
+| Sound: volume of each program, choice of device | yes | yes | yes | done: `Mixer.qml` | | |
 
 ## Compositor
 

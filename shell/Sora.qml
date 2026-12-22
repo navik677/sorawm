@@ -16,6 +16,8 @@ Singleton {
     property string keyboard: ""
     property string keyboardName: ""
     property bool caps: false
+    /// No effects, no sleep.
+    property bool game: false
     /// `[idle]` is held back.
     property bool awake: false
     /// "off", "on" or "auto", and whether the night light is on now.
@@ -46,6 +48,8 @@ Singleton {
             scheme = m[2];
         } else if ((m = line.match(/^awake (on|off)$/))) {
             awake = m[1] === "on";
+        } else if ((m = line.match(/^gamemode (on|off)$/))) {
+            game = m[1] === "on";
         } else if ((m = line.match(/^nightlight mode=(\S+) on=(\S+)/))) {
             nightMode = m[1];
             night = m[2] === "true";

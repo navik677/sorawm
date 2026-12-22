@@ -271,6 +271,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         viewporter_state,
         screencopy: crate::screencopy::ScreencopyState::new(&dh),
         idle: Default::default(),
+        game_mode: false,
         night: Default::default(),
         idle_notify: crate::idle_notify::IdleNotifyState::new(&dh),
         shortcuts_inhibit:

@@ -533,8 +533,9 @@ panels. Frames follow `[appearance]`, colours follow the wallpaper.
 
 **Rest the pointer at the edge of the screen** for half a second to open a panel; it closes when
 the pointer leaves it. Top, in the middle third of the edge: clock, calendar, media,
-weather. Left: system load, network traffic, busiest programs, AI. Right: Wi-Fi, Bluetooth, do not disturb, recording,
-volume, microphone, brightness, notifications.
+weather. Left: system load, network traffic, busiest programs, AI. Right: Wi-Fi, Bluetooth, night light, power profile, do not disturb, stay
+awake, game mode, airplane mode, recording, volume (of each program too), devices, microphone,
+brightness, notifications.
 Opened by a click on the bar or a key, a panel stays until Esc or a click elsewhere.
 
 ```toml
@@ -907,6 +908,7 @@ verbatim:
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |
 | `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | Hold back everything in `[idle]` |
 | `sora-cli nightlight [on\|off\|auto\|toggle]` | `nightlight mode=… on=… temperature=…` | Warm colours |
+| `sora-cli gamemode [on\|off\|toggle]` | `gamemode on\|off` | No effects, no sleep |
 | `sora-cli screen [on\|off\|toggle]` | `screen on\|off` | The display; any input turns it on |
 | `sora-cli exit` | `ok` | Quit sora |
 | `sora-cli version` | `sora X.Y.Z` | Version |

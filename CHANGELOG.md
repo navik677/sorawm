@@ -4,6 +4,10 @@
 
 ### Added
 
+- **More switches in the right panel**: night light, power profile, stay awake, game mode, microphone, airplane
+  mode; under the sliders the volume of every program and the choice of output and input.
+- **Game mode**: `sora-cli gamemode on` switches off animations, blur, transparency and sleep until it is
+  switched off again.
 - **Password dialog**: `sora-shell` is a polkit agent, so programs can ask for administrator rights
   without another agent running.
 - **Night light**: `[night_light]`, `sora-cli nightlight`, in the right panel and in the bar; by hand or by
