@@ -17,6 +17,7 @@ mod screencopy;
 mod state;
 #[cfg(test)]
 mod test_support;
+mod xwayland;
 mod zwlr_toplevel;
 
 use std::{
@@ -218,6 +219,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let xdg_activation_state = XdgActivationState::new::<Sora>(&dh);
     let fractional_scale_state = FractionalScaleManagerState::new::<Sora>(&dh);
     let viewporter_state = ViewporterState::new::<Sora>(&dh);
+    let xwayland_shell_state =
+        smithay::wayland::xwayland_shell::XWaylandShellState::new::<Sora>(&dh);
 
     let state = Sora {
         compositor_state: CompositorState::new::<Sora>(&dh),
@@ -253,6 +256,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Sora>(
             &dh,
         ),
+        xwayland_shell_state,
+        xwm: None,
+        xwm_handle: None,
+        x_display: None,
         seat,
         keyboard,
         windows: Vec::new(),
@@ -379,6 +386,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         |_, _, _: &mut App| TimeoutAction::ToDuration(Duration::from_secs(1)),
     )?;
 
+    xwayland::start(&mut app, &handle);
     app::run_autostart(&app.state);
 
     // Initial frame/layout before blocking for the first event.

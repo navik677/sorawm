@@ -269,6 +269,6 @@ pub fn install_config_watcher(
 /// Spawns all configured autostart commands once.
 pub fn run_autostart(state: &Sora) {
     for command in &state.config.autostart {
-        input::spawn_command(command, &state.wayland_display);
+        input::spawn_command(command, &state.wayland_display, state.x_display);
     }
 }

@@ -7,6 +7,7 @@ use smithay::{
     backend::{
         allocator::{Buffer as _, dmabuf::Dmabuf, format::FormatSet},
         drm::DrmNode,
+        input::KeyState,
         renderer::{
             element::{memory::MemoryRenderBuffer, solid::SolidColorBuffer},
             utils::on_commit_buffer_handler,
@@ -16,7 +17,7 @@ use smithay::{
     delegate_dmabuf, delegate_ext_data_control, delegate_foreign_toplevel_list,
     delegate_fractional_scale, delegate_idle_inhibit, delegate_layer_shell, delegate_output,
     delegate_primary_selection, delegate_seat, delegate_session_lock, delegate_shm,
-    delegate_viewporter, delegate_xdg_activation, delegate_xdg_shell,
+    delegate_viewporter, delegate_xdg_activation, delegate_xdg_shell, delegate_xwayland_shell,
     desktop::{
         LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind, PopupManager,
         PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
@@ -24,8 +25,14 @@ use smithay::{
     },
     input::{
         Seat, SeatHandler, SeatState,
-        keyboard::KeyboardHandle,
-        pointer::{CursorImageStatus, Focus as PointerFocus},
+        keyboard::{KeyboardHandle, KeyboardTarget, KeysymHandle, ModifiersState},
+        pointer::{
+            AxisFrame, ButtonEvent, CursorImageStatus, Focus as PointerFocus,
+            GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
+            GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent,
+            GestureSwipeEndEvent, GestureSwipeUpdateEvent, MotionEvent, PointerTarget,
+            RelativeMotionEvent,
+        },
     },
     output::Output,
     reexports::{
@@ -36,7 +43,7 @@ use smithay::{
             protocol::{wl_buffer, wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::{Logical, Point, Rectangle, Serial, Size},
+    utils::{IsAlive, Logical, Point, Rectangle, Serial, Size},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -51,7 +58,7 @@ use smithay::{
         idle_inhibit::IdleInhibitHandler,
         seat::WaylandFocus,
         selection::{
-            SelectionHandler,
+            SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
                 set_data_device_focus,
@@ -78,8 +85,271 @@ use smithay::{
         xdg_activation::{
             XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
         },
+        xwayland_shell::XWaylandShellState,
     },
+    xwayland::X11Surface,
 };
+
+/// Keyboard focus target: a regular Wayland surface (toplevel, layer, lock,
+/// popup) or an XWayland window (which additionally updates X11 input focus).
+#[derive(Debug, Clone)]
+pub enum FocusTarget {
+    Surface(WlSurface),
+    X11(X11Surface),
+}
+
+impl PartialEq for FocusTarget {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Surface(a), Self::Surface(b)) => a == b,
+            (Self::X11(a), Self::X11(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl IsAlive for FocusTarget {
+    fn alive(&self) -> bool {
+        match self {
+            Self::Surface(surface) => surface.alive(),
+            Self::X11(surface) => surface.alive(),
+        }
+    }
+}
+
+impl WaylandFocus for FocusTarget {
+    fn wl_surface(&self) -> Option<Cow<'_, WlSurface>> {
+        match self {
+            Self::Surface(surface) => Some(Cow::Borrowed(surface)),
+            Self::X11(surface) => surface.wl_surface().map(Cow::Owned),
+        }
+    }
+}
+
+impl From<smithay::desktop::PopupKind> for FocusTarget {
+    fn from(kind: smithay::desktop::PopupKind) -> Self {
+        Self::Surface(WlSurface::from(kind))
+    }
+}
+
+/// Pointer focus target matching [`FocusTarget`]; popup grabs require the
+/// pointer focus type to be constructible from the keyboard focus type.
+#[derive(Debug, Clone)]
+pub enum PointerTargetFocus {
+    Surface(WlSurface),
+    X11(X11Surface),
+}
+
+impl PartialEq for PointerTargetFocus {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Surface(a), Self::Surface(b)) => a == b,
+            (Self::X11(a), Self::X11(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl IsAlive for PointerTargetFocus {
+    fn alive(&self) -> bool {
+        match self {
+            Self::Surface(surface) => surface.alive(),
+            Self::X11(surface) => surface.alive(),
+        }
+    }
+}
+
+impl WaylandFocus for PointerTargetFocus {
+    fn wl_surface(&self) -> Option<Cow<'_, WlSurface>> {
+        match self {
+            Self::Surface(surface) => Some(Cow::Borrowed(surface)),
+            Self::X11(surface) => surface.wl_surface().map(Cow::Owned),
+        }
+    }
+}
+
+impl From<FocusTarget> for PointerTargetFocus {
+    fn from(target: FocusTarget) -> Self {
+        match target {
+            FocusTarget::Surface(surface) => Self::Surface(surface),
+            FocusTarget::X11(surface) => Self::X11(surface),
+        }
+    }
+}
+
+impl PointerTarget<Sora> for PointerTargetFocus {
+    fn enter(&self, seat: &Seat<Sora>, data: &mut Sora, event: &MotionEvent) {
+        match self {
+            Self::Surface(s) => PointerTarget::enter(s, seat, data, event),
+            Self::X11(s) => PointerTarget::enter(s, seat, data, event),
+        }
+    }
+    fn motion(&self, seat: &Seat<Sora>, data: &mut Sora, event: &MotionEvent) {
+        match self {
+            Self::Surface(s) => PointerTarget::motion(s, seat, data, event),
+            Self::X11(s) => PointerTarget::motion(s, seat, data, event),
+        }
+    }
+    fn relative_motion(&self, seat: &Seat<Sora>, data: &mut Sora, event: &RelativeMotionEvent) {
+        match self {
+            Self::Surface(s) => PointerTarget::relative_motion(s, seat, data, event),
+            Self::X11(s) => PointerTarget::relative_motion(s, seat, data, event),
+        }
+    }
+    fn button(&self, seat: &Seat<Sora>, data: &mut Sora, event: &ButtonEvent) {
+        match self {
+            Self::Surface(s) => PointerTarget::button(s, seat, data, event),
+            Self::X11(s) => PointerTarget::button(s, seat, data, event),
+        }
+    }
+    fn axis(&self, seat: &Seat<Sora>, data: &mut Sora, frame: AxisFrame) {
+        match self {
+            Self::Surface(s) => PointerTarget::axis(s, seat, data, frame),
+            Self::X11(s) => PointerTarget::axis(s, seat, data, frame),
+        }
+    }
+    fn frame(&self, seat: &Seat<Sora>, data: &mut Sora) {
+        match self {
+            Self::Surface(s) => PointerTarget::frame(s, seat, data),
+            Self::X11(s) => PointerTarget::frame(s, seat, data),
+        }
+    }
+    fn gesture_swipe_begin(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        event: &GestureSwipeBeginEvent,
+    ) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_swipe_begin(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_swipe_begin(s, seat, data, event),
+        }
+    }
+    fn gesture_swipe_update(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        event: &GestureSwipeUpdateEvent,
+    ) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_swipe_update(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_swipe_update(s, seat, data, event),
+        }
+    }
+    fn gesture_swipe_end(&self, seat: &Seat<Sora>, data: &mut Sora, event: &GestureSwipeEndEvent) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_swipe_end(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_swipe_end(s, seat, data, event),
+        }
+    }
+    fn gesture_pinch_begin(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        event: &GesturePinchBeginEvent,
+    ) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_pinch_begin(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_pinch_begin(s, seat, data, event),
+        }
+    }
+    fn gesture_pinch_update(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        event: &GesturePinchUpdateEvent,
+    ) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_pinch_update(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_pinch_update(s, seat, data, event),
+        }
+    }
+    fn gesture_pinch_end(&self, seat: &Seat<Sora>, data: &mut Sora, event: &GesturePinchEndEvent) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_pinch_end(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_pinch_end(s, seat, data, event),
+        }
+    }
+    fn gesture_hold_begin(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        event: &GestureHoldBeginEvent,
+    ) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_hold_begin(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_hold_begin(s, seat, data, event),
+        }
+    }
+    fn gesture_hold_end(&self, seat: &Seat<Sora>, data: &mut Sora, event: &GestureHoldEndEvent) {
+        match self {
+            Self::Surface(s) => PointerTarget::gesture_hold_end(s, seat, data, event),
+            Self::X11(s) => PointerTarget::gesture_hold_end(s, seat, data, event),
+        }
+    }
+    fn leave(&self, seat: &Seat<Sora>, data: &mut Sora, serial: Serial, time: u32) {
+        match self {
+            Self::Surface(s) => PointerTarget::leave(s, seat, data, serial, time),
+            Self::X11(s) => PointerTarget::leave(s, seat, data, serial, time),
+        }
+    }
+}
+
+impl KeyboardTarget<Sora> for FocusTarget {
+    fn enter(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        keys: Vec<KeysymHandle<'_>>,
+        serial: Serial,
+    ) {
+        match self {
+            Self::Surface(surface) => KeyboardTarget::enter(surface, seat, data, keys, serial),
+            Self::X11(surface) => KeyboardTarget::enter(surface, seat, data, keys, serial),
+        }
+    }
+
+    fn leave(&self, seat: &Seat<Sora>, data: &mut Sora, serial: Serial) {
+        match self {
+            Self::Surface(surface) => KeyboardTarget::leave(surface, seat, data, serial),
+            Self::X11(surface) => KeyboardTarget::leave(surface, seat, data, serial),
+        }
+    }
+
+    fn key(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        key: KeysymHandle<'_>,
+        state: KeyState,
+        serial: Serial,
+        time: u32,
+    ) {
+        match self {
+            Self::Surface(surface) => {
+                KeyboardTarget::key(surface, seat, data, key, state, serial, time)
+            }
+            Self::X11(surface) => {
+                KeyboardTarget::key(surface, seat, data, key, state, serial, time)
+            }
+        }
+    }
+
+    fn modifiers(
+        &self,
+        seat: &Seat<Sora>,
+        data: &mut Sora,
+        modifiers: ModifiersState,
+        serial: Serial,
+    ) {
+        match self {
+            Self::Surface(surface) => {
+                KeyboardTarget::modifiers(surface, seat, data, modifiers, serial)
+            }
+            Self::X11(surface) => KeyboardTarget::modifiers(surface, seat, data, modifiers, serial),
+        }
+    }
+}
 
 /// A mapped toplevel with compositor-controlled placement.
 pub struct WindowEntry {
@@ -121,6 +391,9 @@ pub struct WindowEntry {
     /// Floating geometry saved while a floating window is maximized or
     /// fullscreen, restored when it leaves that state.
     pub restore_rect: Option<Rectangle<i32, Logical>>,
+    /// X11 override-redirect surface (menus, tooltips): positioned by the
+    /// X client, never tiled or focused.
+    pub override_redirect: bool,
     pub dirty: bool,
 }
 
@@ -214,6 +487,14 @@ pub struct Sora {
     /// wp-cursor-shape-v1 global (kept alive for dispatch).
     #[allow(dead_code)]
     pub cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
+    /// xwayland-shell-v1 global (XWayland window association).
+    pub xwayland_shell_state: XWaylandShellState,
+    /// X11 window manager once XWayland is ready.
+    pub xwm: Option<smithay::xwayland::X11Wm>,
+    /// Calloop handle for XWM selection transfers.
+    pub xwm_handle: Option<calloop::LoopHandle<'static, crate::app::App>>,
+    /// XWayland display number (`DISPLAY=:N`).
+    pub x_display: Option<u32>,
     /// Kept for dispatch commands and grabs (M2+).
     #[allow(dead_code)]
     pub seat: Seat<Self>,
@@ -300,7 +581,10 @@ impl Sora {
     /// Updates clipboard/primary-selection focus to the current keyboard
     /// focus client (also called when focus is cleared).
     fn sync_selection_focus(&self) {
-        let client = self.keyboard.current_focus().and_then(|s| s.client());
+        let client = self
+            .keyboard
+            .current_focus()
+            .and_then(|target| target.wl_surface().and_then(|surface| surface.client()));
         set_data_device_focus(&self.display_handle, &self.seat, client.clone());
         set_primary_focus(&self.display_handle, &self.seat, client);
     }
@@ -313,11 +597,7 @@ impl Sora {
         let mut dead: Vec<ForeignToplevelHandle> = Vec::new();
         let mut dead_zwlr: Vec<crate::zwlr_toplevel::ZwlrHandle> = Vec::new();
         self.windows.retain_mut(|entry| {
-            let alive = entry
-                .window
-                .toplevel()
-                .map(|toplevel| toplevel.wl_surface().is_alive())
-                .unwrap_or(false);
+            let alive = entry.window.alive();
             if !alive {
                 dead.push(entry.foreign.clone());
                 dead_zwlr.push(entry.zwlr.clone());
@@ -483,7 +763,11 @@ impl Sora {
             && layer.can_receive_keyboard_focus()
         {
             let keyboard = self.keyboard.clone();
-            keyboard.set_focus(self, Some(layer.wl_surface().clone()), serial);
+            keyboard.set_focus(
+                self,
+                Some(FocusTarget::Surface(layer.wl_surface().clone())),
+                serial,
+            );
         }
         true
     }
@@ -492,7 +776,10 @@ impl Sora {
     /// surface with keyboard interactivity goes away or session unlock).
     pub fn restore_window_keyboard_focus(&mut self, serial: Serial) {
         if self.locked {
-            let target = self.lock_surfaces.first().map(|s| s.wl_surface().clone());
+            let target = self
+                .lock_surfaces
+                .first()
+                .map(|s| FocusTarget::Surface(s.wl_surface().clone()));
             let keyboard = self.keyboard.clone();
             keyboard.set_focus(self, target, serial);
             return;
@@ -500,9 +787,20 @@ impl Sora {
         let target = self
             .focused_window()
             .and_then(|id| self.windows.iter().find(|entry| entry.id == id))
-            .and_then(|entry| entry.window.wl_surface().map(Cow::into_owned));
+            .and_then(|entry| self.focus_target_of(entry));
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, target, serial);
+    }
+
+    fn focus_target_of(&self, entry: &WindowEntry) -> Option<FocusTarget> {
+        if let Some(x11) = entry.window.x11_surface() {
+            Some(FocusTarget::X11(x11.clone()))
+        } else {
+            entry
+                .window
+                .wl_surface()
+                .map(|surface| FocusTarget::Surface(surface.into_owned()))
+        }
     }
 
     /// Starts full pointer + keyboard seat grabs for an xdg_popup grab
@@ -512,10 +810,12 @@ impl Sora {
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
         };
-        let grab = match self
-            .popup_manager
-            .grab_popup(root, kind, &self.seat, serial)
-        {
+        let grab = match self.popup_manager.grab_popup(
+            FocusTarget::Surface(root),
+            kind,
+            &self.seat,
+            serial,
+        ) {
             Ok(grab) => grab,
             Err(err) => {
                 tracing::warn!(error = %err, "popup grab denied");
@@ -566,7 +866,7 @@ impl Sora {
         let id = entry.id;
         let workspace = entry.workspace;
         entry.dirty = true;
-        let surface = entry.window.wl_surface().map(Cow::into_owned);
+        let target = self.focus_target_of(&entry);
         self.windows.push(entry);
         // Raising exposes pixels that belonged to the window underneath.
         self.full_damage = true;
@@ -574,8 +874,8 @@ impl Sora {
         self.layouts[workspace].set_focus(id);
         self.workspace_focus[workspace] = Some(id);
         let keyboard = self.keyboard.clone();
-        if let Some(surface) = surface {
-            keyboard.set_focus(self, Some(surface), serial);
+        if let Some(target) = target {
+            keyboard.set_focus(self, Some(target), serial);
         }
         for entry in &self.windows {
             let active = entry.id == id;
@@ -604,10 +904,14 @@ impl Sora {
     /// Visible windows of `workspace` in a stable focus order: tiled windows
     /// in layout tree order followed by floating windows ordered by id.
     /// Minimized and utility windows are skipped.
-    fn focus_order(&self, workspace: usize) -> Vec<WindowId> {
+    pub(crate) fn focus_order(&self, workspace: usize) -> Vec<WindowId> {
         let visible = |id: WindowId| {
             self.windows.iter().any(|entry| {
-                entry.id == id && entry.workspace == workspace && !entry.minimized && !entry.utility
+                entry.id == id
+                    && entry.workspace == workspace
+                    && !entry.minimized
+                    && !entry.utility
+                    && !entry.override_redirect
             })
         };
         let mut order: Vec<WindowId> = self.layouts[workspace]
@@ -619,7 +923,11 @@ impl Sora {
             .windows
             .iter()
             .filter(|entry| {
-                entry.workspace == workspace && entry.floating && !entry.minimized && !entry.utility
+                entry.workspace == workspace
+                    && entry.floating
+                    && !entry.minimized
+                    && !entry.utility
+                    && !entry.override_redirect
             })
             .map(|entry| entry.id)
             .collect();
@@ -633,7 +941,7 @@ impl Sora {
     }
 
     /// Drops keyboard focus and clears activation on every window.
-    fn clear_focus(&mut self, serial: Serial) {
+    pub(crate) fn clear_focus(&mut self, serial: Serial) {
         self.focused = None;
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, None, serial);
@@ -968,6 +1276,10 @@ impl Sora {
                     }
                 });
                 toplevel.send_configure();
+            } else if let Some(x11) = entry.window.x11_surface() {
+                let _ = x11.set_maximized(states.maximized);
+                let _ = x11.set_fullscreen(states.fullscreen);
+                let _ = x11.set_suspended(states.minimized);
             }
             if changed {
                 entry.dirty = true;
@@ -1056,7 +1368,7 @@ impl Sora {
     /// focused window splits side-by-side (Horizontal), a tall one stacks
     /// (Vertical). Chaining this over successive inserts produces the
     /// Hyprland-style spiral. Unknown focus falls back to Horizontal.
-    fn insert_orientation(&self, workspace: usize) -> Orientation {
+    pub(crate) fn insert_orientation(&self, workspace: usize) -> Orientation {
         let Some(id) = self.layouts[workspace].focus() else {
             return Orientation::Horizontal;
         };
@@ -1295,6 +1607,8 @@ impl Sora {
             self.full_damage = true;
             if let Some(toplevel) = entry.window.toplevel() {
                 toplevel.send_close();
+            } else if let Some(x11) = entry.window.x11_surface() {
+                let _ = x11.close();
             }
         }
     }
@@ -1371,7 +1685,7 @@ impl Sora {
 
     /// Applies matching `[[window_rule]]` entries once, on the first commit
     /// (the client sends title/app_id after creating the toplevel role).
-    fn apply_window_rules(&mut self, id: WindowId) {
+    pub(crate) fn apply_window_rules(&mut self, id: WindowId) {
         let Some(index) = self.windows.iter().position(|entry| entry.id == id) else {
             return;
         };
@@ -1472,6 +1786,7 @@ impl Sora {
         self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
         let apply_rect = |entry: &mut WindowEntry, rect: Rectangle<i32, Logical>| {
+            let old_rect = entry.rect;
             entry.loc = rect.loc;
             entry.rect = rect;
             tracing::debug!(
@@ -1480,13 +1795,17 @@ impl Sora {
                 ?rect,
                 "apply_layout window"
             );
-            if entry.window.geometry().size != rect.size
-                && let Some(toplevel) = entry.window.toplevel()
+            if let Some(toplevel) = entry.window.toplevel() {
+                if entry.window.geometry().size != rect.size {
+                    toplevel.with_pending_state(|state| {
+                        state.size = Some(rect.size);
+                    });
+                    toplevel.send_configure();
+                }
+            } else if let Some(x11) = entry.window.x11_surface()
+                && (old_rect != rect || x11.geometry() != rect)
             {
-                toplevel.with_pending_state(|state| {
-                    state.size = Some(rect.size);
-                });
-                toplevel.send_configure();
+                let _ = x11.configure(Some(rect));
             }
             entry.dirty = true;
         };
@@ -1510,7 +1829,11 @@ impl Sora {
         // fullscreen and auto-fit the current workarea: when a bar maps,
         // disappears or changes height, floating windows are scaled down
         // (aspect-preserving) and clamped back inside the usable zone.
-        for entry in self.windows.iter_mut().filter(|entry| entry.floating) {
+        for entry in self
+            .windows
+            .iter_mut()
+            .filter(|entry| entry.floating && !entry.override_redirect)
+        {
             if entry.fullscreen || entry.maximized {
                 if entry.restore_rect.is_none() {
                     entry.restore_rect = Some(entry.rect);
@@ -1637,6 +1960,7 @@ impl XdgShellHandler for Sora {
             born: std::time::Instant::now(),
             rules_applied: false,
             restore_rect: None,
+            override_redirect: false,
             dirty: true,
         });
         let focus = self.layouts[workspace].focus();
@@ -1741,6 +2065,26 @@ impl XdgShellHandler for Sora {
 
 impl SelectionHandler for Sora {
     type SelectionUserData = ();
+
+    fn new_selection(
+        &mut self,
+        ty: SelectionTarget,
+        source: Option<SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        crate::xwayland::wayland_selection_changed(self, ty, source);
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        _user_data: &(),
+    ) {
+        crate::xwayland::send_wayland_selection_to_x11(self, ty, mime_type, fd);
+    }
 }
 
 impl smithay::wayland::tablet_manager::TabletSeatHandler for Sora {}
@@ -1854,10 +2198,13 @@ impl CompositorHandler for Sora {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        &client
-            .get_data::<ClientState>()
-            .expect("client without state")
-            .compositor_state
+        if let Some(state) = client.get_data::<ClientState>() {
+            &state.compositor_state
+        } else if let Some(xwayland) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+            &xwayland.compositor_state
+        } else {
+            panic!("client without state")
+        }
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -1949,12 +2296,17 @@ impl CompositorHandler for Sora {
                 && !self.locked
             {
                 let keyboard = self.keyboard.clone();
-                let focused = keyboard
-                    .current_focus()
-                    .is_some_and(|f| f.id() == layer.wl_surface().id());
+                let focused = keyboard.current_focus().is_some_and(|f| {
+                    f.wl_surface()
+                        .is_some_and(|surface| surface.id() == layer.wl_surface().id())
+                });
                 if !focused {
                     let serial = self.next_serial();
-                    keyboard.set_focus(self, Some(layer.wl_surface().clone()), serial);
+                    keyboard.set_focus(
+                        self,
+                        Some(FocusTarget::Surface(layer.wl_surface().clone())),
+                        serial,
+                    );
                 }
             }
             self.full_damage = true;
@@ -2092,7 +2444,7 @@ impl SessionLockHandler for Sora {
         let keyboard = self.keyboard.clone();
         let owned = surface.wl_surface().clone();
         let serial = self.next_serial();
-        keyboard.set_focus(self, Some(owned), serial);
+        keyboard.set_focus(self, Some(FocusTarget::Surface(owned)), serial);
         self.full_damage = true;
     }
 }
@@ -2130,10 +2482,11 @@ impl WlrLayerShellHandler for Sora {
             .cloned();
         if let Some(layer) = found {
             let surface_id = layer.layer_surface().wl_surface().id();
-            let had_focus = self
-                .keyboard
-                .current_focus()
-                .is_some_and(|focused| focused.id() == surface_id);
+            let had_focus = self.keyboard.current_focus().is_some_and(|focused| {
+                focused
+                    .wl_surface()
+                    .is_some_and(|surface| surface.id() == surface_id)
+            });
             layer_map_for_output(&self.output).unmap_layer(&layer);
             if had_focus {
                 let serial = self.next_serial();
@@ -2185,16 +2538,17 @@ impl smithay::wayland::output::OutputHandler for Sora {
 }
 
 impl SeatHandler for Sora {
-    type KeyboardFocus = WlSurface;
-    type PointerFocus = WlSurface;
+    type KeyboardFocus = FocusTarget;
+    type PointerFocus = PointerTargetFocus;
     type TouchFocus = WlSurface;
 
     fn seat_state(&mut self) -> &mut SeatState<Self> {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
-        let client = focused.and_then(|surface| surface.client());
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&FocusTarget>) {
+        let client =
+            focused.and_then(|target| target.wl_surface().and_then(|surface| surface.client()));
         set_data_device_focus(&self.display_handle, seat, client.clone());
         set_primary_focus(&self.display_handle, seat, client);
     }
@@ -2865,6 +3219,7 @@ mod tests {
 
 // Macros used to delegate protocol handling to types in the app state.
 delegate_xdg_shell!(Sora);
+delegate_xwayland_shell!(Sora);
 delegate_cursor_shape!(Sora);
 delegate_xdg_activation!(Sora);
 delegate_fractional_scale!(Sora);

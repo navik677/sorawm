@@ -402,6 +402,8 @@ impl TestServer {
         let fractional_scale_state =
             smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Sora>(&dh);
         let viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Sora>(&dh);
+        let xwayland_shell_state =
+            smithay::wayland::xwayland_shell::XWaylandShellState::new::<Sora>(&dh);
 
         let state = Sora {
             compositor_state: CompositorState::new::<Sora>(&dh),
@@ -437,6 +439,10 @@ impl TestServer {
             cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Sora>(
                 &dh,
             ),
+            xwayland_shell_state,
+            xwm: None,
+            xwm_handle: None,
+            x_display: None,
             seat,
             keyboard,
             windows: Vec::new(),

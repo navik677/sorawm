@@ -75,6 +75,10 @@ El nombre *sora* (空) significa «cielo» en japonés.
   `wp_cursor_shape_v1`
 - Captura de pantalla: `zwlr_screencopy_v1` (shm) — compatible con `grim`,
   grabadoras y `xdg-desktop-portal-wlr`
+- XWayland: `Xwayland` se inicia automáticamente, las ventanas X11 entran
+  en el mismo mosaico/flotantes y barras de tareas, y `DISPLAY` se exporta
+  a autostart y comandos lanzados por atajos; portapapeles y selección
+  primaria se sincronizan entre Wayland y X11
 - Socket de control IPC + front-end `sora-cli`
 
 ### Renderizado
@@ -99,9 +103,10 @@ shells, pulido). El gate de conformidad está en verde: **121 tests
 superados + 5 fallos esperados** (en la lista de excepciones con
 justificación escrita).
 
-Pospuesto a propósito (backlog): blur, Xwayland, portal/compartición de
-pantalla, verdadero multi-monitor (el backend winit es de una sola
-ventana; el prerrequisito sería un backend DRM).
+Pospuesto a propósito (backlog): blur, portal PipeWire externo para
+compartir pantalla, verdadero multi-monitor (el backend winit es de una
+sola ventana; el prerrequisito sería un backend DRM). Xwayland y
+`wlr-screencopy` están implementados.
 
 `HANDOFF.md` registra el diario completo de decisiones, el comportamiento
 verificado y las limitaciones conocidas. `PLAN.md` enlaza la hoja de ruta
@@ -471,8 +476,8 @@ y tests en cada push.
 
 - **Un solo monitor**: el backend winit es de ventana; el verdadero
   multi-monitor necesita un backend DRM (backlog).
-- **Sin Xwayland, sin portal/compartición de pantalla, sin blur** (backlog
-  deliberado).
+- **Sin blur y sin portal de compartición integrado** (backlog
+  deliberado; `wlr-screencopy` y XWayland están implementados).
 - **Sin `xdg-decoration`**: los clientes CSD (kitty, apps GTK de
   layer-shell) dibujan sus propias decoraciones; sora no dibuja ninguna.
 - **La escala fraccionaria** se hereda de la ventana de la sesión padre.

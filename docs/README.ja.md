@@ -63,6 +63,10 @@
   `wp_cursor_shape_v1`
 - 画面キャプチャ: `zwlr_screencopy_v1`（shm）— `grim`、録画ツール、
   `xdg-desktop-portal-wlr` に対応
+- XWayland: `Xwayland` を自動起動し、X11 ウィンドウも同じタイル／
+  フローティング配置とタスクバーに参加。`DISPLAY` は autostart と
+  キーバインド起動コマンドへ渡され、Wayland↔X11 のクリップボードと
+  プライマリ選択を同期
 - IPC 制御ソケット + `sora-cli` フロントエンド
 
 ### レンダリング
@@ -85,9 +89,9 @@
 互換性ゲートは green: **121 テスト通過 + 5 件の期待失敗**
 （書面による理由付き allowlist 済み）。
 
-意図的に先送り（バックログ）: blur、Xwayland、portal/画面共有、真の
-マルチモニター（winit バックエンドはウインドウ1つ分; 前提として DRM
-バックエンドが必要）。
+意図的に先送り（バックログ）: blur、画面共有用の外部 PipeWire ポータル、
+真のマルチモニター（winit バックエンドはウインドウ1つ分; 前提として DRM
+バックエンドが必要）。XWayland と `wlr-screencopy` は実装済みです。
 
 `HANDOFF.md` に完全な意思決定ログ、検証済みの挙動、既知の制限を記録して
 います。`PLAN.md` はマイルストーンロードマップへの案内です。
@@ -449,7 +453,8 @@ CI（GitHub Actions）は push ごとに fmt、`-D warnings` 付き clippy、ビ
 
 - **単一モニター**: winit バックエンドはウインドウ内; 真のマルチモニターに
   は DRM バックエンドが必要（バックログ）。
-- **Xwayland なし、portal/画面共有なし、blur なし**（意図的なバックログ）。
+- **blur なし、画面共有ポータルは未同梱**（意図的なバックログ;
+  `wlr-screencopy` と XWayland は実装済み）。
 - **`xdg-decoration` なし**: CSD クライアント（kitty、GTK レイヤーシェル
   アプリ）は自前の装飾を描画; sora は描画しません。
 - **分数スケーリング**は親セッションのウィンドウから継承。

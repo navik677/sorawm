@@ -19,6 +19,7 @@ smithay = { workspace = true, features = [
     "renderer_multi",
     "wayland_frontend",
     "desktop",
+    "xwayland",
 ] }
 calloop = "0.14"
 notify = { version = "6.1", default-features = false }

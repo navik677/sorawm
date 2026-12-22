@@ -554,6 +554,27 @@ file map. The roadmap (milestones M0–M6) lives in
     input notifications; ticked from `App::tick`.
   - `wp_cursor_shape_v1` for named cursor requests from clients.
 
+- XWayland support (2026-12-22): smithay `xwayland` feature enabled; new
+  `xwayland.rs` spawns `Xwayland` at startup (picks a free display, exports
+  `DISPLAY=:N` to autostart/keybind-spawned commands) and starts `X11Wm`
+  on the calloop `App` loop (XwmHandler/XWaylandShellHandler implemented
+  for both `Sora` and forwarding `App`, since XWayland avoids the nested
+  window model). X11 windows are mapped into the normal `WindowEntry` list,
+  tiled or floating (dialogs/menus/tooltips), get foreign/zwlr taskbar
+  handles, apply window rules, are configured via `X11Surface::configure`
+  and support maximize/fullscreen/minimize/close. Override-redirect
+  windows are tracked separately (`override_redirect` flag), kept out of
+  tiling/focus cycles and positioned by the X client. Keyboard focus uses
+  a new `FocusTarget` enum (Wayland surface or X11 surface) and
+  `PointerTargetFocus` to satisfy popup-grab bounds; `X11Surface`'s
+  `KeyboardTarget` sets X11 input focus, and X11 windows re-focus when
+  their wl_surface gets associated. Wayland↔X11 clipboard and primary
+  selection are bridged (`SelectionHandler::new_selection/send_selection`
+  and `XwmHandler::new_selection/send_selection/cleared_selection`).
+  Verified in nested sora under headless cage: `xdpyinfo -display :N`
+  succeeds and `xmessage` maps as a tiled window with full rendering
+  (screenshot check).
+
 ## Next
 
 - Test native DRM session from a real TTY; remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor

@@ -64,6 +64,10 @@ The name *sora* (空) means "sky" in Japanese.
 - HiDPI & cursors: `wp_fractional_scale_v1`, `wp_viewporter`, `wp_cursor_shape_v1`
 - Screen capture: `zwlr_screencopy_v1` (shm) — works with `grim`,
   recording tools and `xdg-desktop-portal-wlr`
+- XWayland: `Xwayland` is spawned automatically, X11 windows join the same
+  tiling/floating layout and taskbars, and `DISPLAY` is exported to
+  autostart and keybind-spawned commands; clipboard/primary selection are
+  bridged between Wayland and X11 clients
 - IPC control socket + `sora-cli` frontend with a `subscribe` event stream
 
 ### Rendering
@@ -92,9 +96,9 @@ tiling, input/focus, rendering & animations, shell integration, polish).
 The conformance gate is green: **121 tests passed + 5 expected failures**
 (allowlisted with written justification).
 
-Deferred by design (backlog): blur, Xwayland, portal/screen-sharing, true
-multi-monitor (the winit backend is single-window; a DRM backend would be
-the prerequisite).
+Deferred by design (backlog): blur, PipeWire portal screen-sharing daemon,
+true multi-monitor (the winit backend is single-window; a DRM backend
+would be the prerequisite). XWayland and `wlr-screencopy` are implemented.
 
 `HANDOFF.md` records the full decision log, verified behaviour and known
 limitations. `PLAN.md` points at the milestone roadmap.
@@ -458,9 +462,10 @@ every push.
 
 - **Single monitor**: the winit backend is windowed; true multi-monitor
   needs a DRM backend (backlog).
-- **No Xwayland, no blur** (deliberate backlog). Screen capture works via
+- **No blur** (deliberate backlog). Screen capture works via
   `zwlr_screencopy_v1`; PipeWire screen sharing still needs an external
-  desktop portal daemon (e.g. `xdg-desktop-portal-wlr`).
+  desktop portal daemon (e.g. `xdg-desktop-portal-wlr`). XWayland requires
+  the `Xwayland` binary on `PATH`.
 - **No `xdg-decoration`**: CSD clients (kitty, GTK layer-shell apps) draw
   their own decorations; sora draws none.
 - **Fractional scaling** defaults to the parent session's window factor and

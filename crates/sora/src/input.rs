@@ -92,23 +92,26 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
             };
             state.swap_focused(delta);
         }
-        config::Action::Spawn(cmd) => spawn_command(&cmd, &state.wayland_display),
+        config::Action::Spawn(cmd) => spawn_command(&cmd, &state.wayland_display, state.x_display),
     }
     true
 }
 
 /// Spawns `cmd` through `sh -c`, pointed at sora's Wayland socket so the
 /// child joins this compositor instead of the parent session's.
-pub fn spawn_command(cmd: &str, wayland_display: &str) {
-    match Command::new("sh")
+pub fn spawn_command(cmd: &str, wayland_display: &str, x_display: Option<u32>) {
+    let mut command = Command::new("sh");
+    command
         .arg("-c")
         .arg(cmd)
         .env("WAYLAND_DISPLAY", wayland_display)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .stderr(Stdio::null());
+    if let Some(number) = x_display {
+        command.env("DISPLAY", format!(":{number}"));
+    }
+    match command.spawn() {
         Ok(_) => tracing::info!(cmd, "spawned"),
         Err(err) => tracing::warn!(error = %err, cmd, "spawn failed"),
     }
@@ -128,7 +131,9 @@ pub fn pointer_motion(
     if let Some(grab) = state.drag.clone() {
         state.apply_drag(&grab, logical);
     } else {
-        let focus = state.pointer_focus(logical);
+        let focus = state
+            .pointer_focus(logical)
+            .map(|(surface, origin)| (crate::state::PointerTargetFocus::Surface(surface), origin));
         let serial = state.next_serial();
         pointer.motion(
             state,
@@ -183,6 +188,7 @@ pub fn pointer_button(
             && state.held_mods & config::MOD_ALT != 0
             && !on_layer
             && let Some(index) = state.window_at(state.pointer_pos)
+            && !state.windows[index].override_redirect
         {
             let id = state.windows[index].id;
             state.focus_window(index, serial);
@@ -201,7 +207,9 @@ pub fn pointer_button(
         {
             if on_layer {
                 state.focus_layer_at(state.pointer_pos, serial);
-            } else if let Some(index) = state.window_at(state.pointer_pos) {
+            } else if let Some(index) = state.window_at(state.pointer_pos)
+                && !state.windows[index].override_redirect
+            {
                 state.focus_window(index, serial);
             }
         }

@@ -160,6 +160,11 @@ below.
 - [x] `ext_idle_notify_v1` (v2) with input activity + idle-inhibitor
   semantics (`idle_notify.rs`, `Sora::mark_activity`, `tick_idle_notify`).
 - [x] `wp_cursor_shape_v1`.
+- [x] XWayland: automatic `Xwayland` spawn, X11WM, tiled/floating X11
+  windows, override-redirect handling, window rules/states/close,
+  `DISPLAY` env for spawned commands, Wayland↔X11 clipboard/primary
+  bridging, `FocusTarget`/`PointerTargetFocus` keyboard focus; verified
+  with `xdpyinfo` + `xmessage` in nested sora.
 
 ## Remaining / future work
 
@@ -168,5 +173,6 @@ below.
   config values are parsed and stored, natural scroll is applied to winit
   pointer axis events).
 - [ ] Full xdg-decoration negotiation (clients still draw CSD).
-- [ ] Xwayland, portal/screen-sharing, blur (deliberate backlog).
+- [ ] External PipeWire screen-sharing portal, blur (deliberate backlog;
+  XWayland and `wlr-screencopy` are implemented).
 - [ ] wlcs conformance gate re-run on a machine with the wlcs binary.

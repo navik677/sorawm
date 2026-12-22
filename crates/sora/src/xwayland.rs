@@ -1,0 +1,584 @@
+//! XWayland integration: spawns Xwayland, starts the smithay X11 window
+//! manager and maps X11 windows into sora's window/tiling model.
+
+use std::{os::unix::io::OwnedFd, process::Stdio, time::Instant};
+
+use smithay::{
+    desktop::Window,
+    reexports::calloop::LoopHandle,
+    utils::{Logical, Rectangle, Size},
+    wayland::{
+        selection::{
+            SelectionSource, SelectionTarget,
+            data_device::{
+                clear_data_device_selection, request_data_device_client_selection,
+                set_data_device_selection,
+            },
+            primary_selection::{
+                clear_primary_selection, request_primary_client_selection, set_primary_selection,
+            },
+        },
+        xwayland_shell::XWaylandShellHandler,
+    },
+    xwayland::{
+        X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
+        xwm::{Reorder, ResizeEdge as X11ResizeEdge, WmWindowProperty, WmWindowType, XwmId},
+    },
+};
+
+use crate::{
+    App,
+    state::{Sora, WindowEntry, WindowStates},
+};
+
+pub fn start(app: &mut App, handle: &LoopHandle<'static, App>) {
+    let (xwayland, client) = match XWayland::spawn(
+        &app.state.display_handle,
+        None,
+        std::iter::empty::<(String, String)>(),
+        true,
+        Stdio::null(),
+        Stdio::null(),
+        |_| (),
+    ) {
+        Ok(pair) => pair,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to spawn XWayland");
+            return;
+        }
+    };
+    app.state.x_display = Some(xwayland.display_number());
+    tracing::info!(display = xwayland.display_number(), "XWayland spawned");
+    let loop_handle = handle.clone();
+    if let Err(err) = handle.insert_source(xwayland, move |event, _, app: &mut App| match event {
+        XWaylandEvent::Ready {
+            x11_socket,
+            display_number,
+        } => {
+            app.state.x_display = Some(display_number);
+            let scale = app.state.output.current_scale().fractional_scale();
+            use smithay::wayland::compositor::CompositorHandler;
+            app.state
+                .client_compositor_state(&client)
+                .set_client_scale(scale);
+            match X11Wm::start_wm(loop_handle.clone(), x11_socket, client.clone()) {
+                Ok(wm) => {
+                    app.state.xwm = Some(wm);
+                    app.state.xwm_handle = Some(loop_handle.clone());
+                    tracing::info!(display_number, "XWayland ready, X11 WM started");
+                }
+                Err(err) => tracing::warn!(error = %err, "X11 WM start failed"),
+            }
+        }
+        XWaylandEvent::Error => tracing::warn!("XWayland failed to start"),
+    }) {
+        tracing::warn!(error = %err, "failed to insert XWayland source");
+    }
+}
+
+impl Sora {
+    fn x11_window_index(&self, surface: &X11Surface) -> Option<usize> {
+        self.windows
+            .iter()
+            .position(|entry| entry.window.x11_surface() == Some(surface))
+    }
+
+    fn x11_window_id(&self, surface: &X11Surface) -> Option<crate::layout::WindowId> {
+        let index = self.x11_window_index(surface)?;
+        Some(self.windows[index].id)
+    }
+
+    fn add_x11_window(&mut self, surface: X11Surface, floating: bool, override_redirect: bool) {
+        let title = surface.title();
+        let mut app_id = surface.class().to_lowercase();
+        if app_id.is_empty() {
+            app_id = surface.instance().to_lowercase();
+        }
+        let geometry = surface.geometry();
+        tracing::info!(
+            title = %title,
+            app_id = %app_id,
+            ?geometry,
+            floating,
+            override_redirect,
+            "x11 window mapped"
+        );
+        self.next_window_id += 1;
+        let id = self.next_window_id;
+        let index = self.windows.len();
+        let workspace = self.active_workspace;
+        let window = Window::new_x11_window(surface);
+        let foreign = self
+            .foreign_toplevel
+            .new_toplevel::<Sora>(title.clone(), app_id.clone());
+        let zwlr = self
+            .zwlr_toplevel
+            .new_handle::<Sora>(id, title.clone(), app_id.clone());
+        let mut alpha = crate::anim::Spring::new(0.0);
+        alpha.set_target(1.0);
+        self.windows.push(WindowEntry {
+            id,
+            window,
+            alpha,
+            title,
+            app_id,
+            foreign,
+            zwlr,
+            loc: geometry.loc,
+            rect: if floating || override_redirect {
+                geometry
+            } else {
+                Rectangle::from_size(Size::from((0, 0)))
+            },
+            workspace,
+            floating,
+            maximized: false,
+            fullscreen: false,
+            minimized: false,
+            utility: false,
+            opacity: 1.0,
+            born: Instant::now(),
+            rules_applied: true,
+            restore_rect: None,
+            override_redirect,
+            dirty: true,
+        });
+        if !floating && !override_redirect {
+            let focus = self.layouts[workspace].focus();
+            let orientation = self.insert_orientation(workspace);
+            self.layouts[workspace].insert(id, focus, orientation);
+        }
+        self.layout_dirty = true;
+        self.full_damage = true;
+        if !override_redirect {
+            self.apply_window_rules(id);
+            let serial = self.next_serial();
+            self.focus_window(index, serial);
+        }
+    }
+
+    fn remove_x11_window(&mut self, surface: &X11Surface) {
+        let Some(index) = self.x11_window_index(surface) else {
+            return;
+        };
+        let entry = self.windows.remove(index);
+        let id = entry.id;
+        tracing::info!(id, title = %entry.title, "x11 window removed");
+        self.foreign_toplevel.remove_toplevel(&entry.foreign);
+        entry.zwlr.send_closed();
+        self.zwlr_toplevel.remove(&entry.zwlr);
+        self.solid_cache.retain(|(wid, _), _| *wid != id);
+        for layout in &mut self.layouts {
+            layout.remove(id);
+        }
+        for slot in &mut self.workspace_focus {
+            if *slot == Some(id) {
+                *slot = None;
+            }
+        }
+        if self.focused == Some(id) {
+            self.focused = None;
+            let serial = self.next_serial();
+            if let Some(next_id) = self.focus_order(self.active_workspace).into_iter().next()
+                && let Some(next_index) = self.windows.iter().position(|e| e.id == next_id)
+            {
+                self.focus_window(next_index, serial);
+            } else {
+                self.clear_focus(serial);
+            }
+        }
+        self.layout_dirty = true;
+        self.full_damage = true;
+    }
+
+    fn refresh_x11_meta(&mut self, xwm: XwmId, surface: &X11Surface, property: WmWindowProperty) {
+        let _ = xwm;
+        let Some(index) = self.x11_window_index(surface) else {
+            return;
+        };
+        let entry = &mut self.windows[index];
+        match property {
+            WmWindowProperty::Title => {
+                entry.title = surface.title();
+                entry.foreign.send_title(&entry.title);
+                entry.foreign.send_done();
+                entry.zwlr.send_title(&entry.title);
+            }
+            WmWindowProperty::Class | WmWindowProperty::Pid => {
+                let class = surface.class().to_lowercase();
+                entry.app_id = if class.is_empty() {
+                    surface.instance().to_lowercase()
+                } else {
+                    class
+                };
+                entry.foreign.send_app_id(&entry.app_id);
+                entry.foreign.send_done();
+                entry.zwlr.send_app_id(&entry.app_id);
+            }
+            _ => {}
+        }
+    }
+
+    fn set_x11_states(&mut self, surface: &X11Surface, f: impl FnOnce(&mut WindowStates)) {
+        let Some(id) = self.x11_window_id(surface) else {
+            return;
+        };
+        let Some(entry) = self.windows.iter().find(|entry| entry.id == id) else {
+            return;
+        };
+        let mut states = WindowStates {
+            maximized: entry.maximized,
+            fullscreen: entry.fullscreen,
+            minimized: entry.minimized,
+        };
+        f(&mut states);
+        self.set_window_states(id, states);
+    }
+}
+
+impl XWaylandShellHandler for Sora {
+    fn xwayland_shell_state(
+        &mut self,
+    ) -> &mut smithay::wayland::xwayland_shell::XWaylandShellState {
+        &mut self.xwayland_shell_state
+    }
+
+    fn surface_associated(
+        &mut self,
+        _xwm: XwmId,
+        _wl_surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        surface: X11Surface,
+    ) {
+        if let Some(index) = self.x11_window_index(&surface) {
+            self.windows[index].dirty = true;
+            self.windows[index].window.on_commit();
+            let id = self.windows[index].id;
+            if self.focused == Some(id) {
+                // If the map request focused the window before its Wayland
+                // surface was associated, re-send keyboard enter/focus now.
+                let serial = self.next_serial();
+                self.restore_window_keyboard_focus(serial);
+            }
+        }
+        self.full_damage = true;
+    }
+}
+
+impl XwmHandler for Sora {
+    fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
+        self.xwm.as_mut().expect("XWM not started")
+    }
+
+    fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+
+    fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+
+    fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        if let Err(err) = window.set_mapped(true) {
+            tracing::warn!(error = ?err, "X11 set_mapped failed");
+            return;
+        }
+        let floating = window.is_transient_for().is_some()
+            || window
+                .window_type()
+                .is_some_and(|kind| !matches!(kind, WmWindowType::Normal));
+        self.add_x11_window(window, floating, false);
+    }
+
+    fn mapped_override_redirect_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.add_x11_window(window, true, true);
+    }
+
+    fn unmapped_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        if !window.is_override_redirect() {
+            let _ = window.set_mapped(false);
+        }
+        self.remove_x11_window(&window);
+    }
+
+    fn destroyed_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.remove_x11_window(&window);
+    }
+
+    fn configure_request(
+        &mut self,
+        _xwm: XwmId,
+        window: X11Surface,
+        _x: Option<i32>,
+        _y: Option<i32>,
+        w: Option<u32>,
+        h: Option<u32>,
+        _reorder: Option<Reorder>,
+    ) {
+        let mut geometry = window.geometry();
+        if let Some(w) = w {
+            geometry.size.w = w as i32;
+        }
+        if let Some(h) = h {
+            geometry.size.h = h as i32;
+        }
+        let _ = window.configure(Some(geometry));
+    }
+
+    fn configure_notify(
+        &mut self,
+        _xwm: XwmId,
+        window: X11Surface,
+        geometry: Rectangle<i32, Logical>,
+        _above: Option<u32>,
+    ) {
+        let Some(index) = self.x11_window_index(&window) else {
+            return;
+        };
+        let entry = &mut self.windows[index];
+        if entry.override_redirect || (entry.floating && !entry.maximized && !entry.fullscreen) {
+            entry.loc = geometry.loc;
+            entry.rect = geometry;
+            entry.dirty = true;
+            self.full_damage = true;
+        }
+    }
+
+    fn property_notify(&mut self, xwm: XwmId, window: X11Surface, property: WmWindowProperty) {
+        self.refresh_x11_meta(xwm, &window, property);
+    }
+
+    fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.set_x11_states(&window, |states| states.maximized = true);
+    }
+
+    fn unmaximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.set_x11_states(&window, |states| states.maximized = false);
+    }
+
+    fn fullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.set_x11_states(&window, |states| {
+            states.fullscreen = true;
+            states.minimized = false;
+        });
+    }
+
+    fn unfullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.set_x11_states(&window, |states| states.fullscreen = false);
+    }
+
+    fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.set_x11_states(&window, |states| states.minimized = true);
+    }
+
+    fn unminimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.set_x11_states(&window, |states| states.minimized = false);
+    }
+
+    fn resize_request(
+        &mut self,
+        _xwm: XwmId,
+        _window: X11Surface,
+        _button: u32,
+        _resize_edge: X11ResizeEdge,
+    ) {
+    }
+
+    fn move_request(&mut self, _xwm: XwmId, _window: X11Surface, _button: u32) {}
+
+    fn allow_selection_access(&mut self, _xwm: XwmId, _selection: SelectionTarget) -> bool {
+        self.focused
+            .and_then(|id| self.windows.iter().find(|entry| entry.id == id))
+            .is_some_and(|entry| entry.window.is_x11())
+    }
+
+    fn send_selection(
+        &mut self,
+        _xwm: XwmId,
+        selection: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+    ) {
+        match selection {
+            SelectionTarget::Clipboard => {
+                if let Err(err) = request_data_device_client_selection(&self.seat, mime_type, fd) {
+                    tracing::debug!(?err, "X11 clipboard request failed");
+                }
+            }
+            SelectionTarget::Primary => {
+                if let Err(err) = request_primary_client_selection(&self.seat, mime_type, fd) {
+                    tracing::debug!(?err, "X11 primary selection request failed");
+                }
+            }
+        }
+    }
+
+    fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
+        match selection {
+            SelectionTarget::Clipboard => {
+                set_data_device_selection(&self.display_handle, &self.seat, mime_types, ())
+            }
+            SelectionTarget::Primary => {
+                set_primary_selection(&self.display_handle, &self.seat, mime_types, ())
+            }
+        }
+    }
+
+    fn cleared_selection(&mut self, _xwm: XwmId, selection: SelectionTarget) {
+        match selection {
+            SelectionTarget::Clipboard => {
+                clear_data_device_selection(&self.display_handle, &self.seat)
+            }
+            SelectionTarget::Primary => clear_primary_selection(&self.display_handle, &self.seat),
+        }
+    }
+}
+
+/// Forwarding XwmHandler impl for the calloop state (`App`), because
+/// `X11Wm::start_wm` registers its event source on the `App` loop.
+impl XwmHandler for App {
+    fn xwm_state(&mut self, xwm: XwmId) -> &mut X11Wm {
+        self.state.xwm_state(xwm)
+    }
+    fn new_window(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.new_window(xwm, window);
+    }
+    fn new_override_redirect_window(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.new_override_redirect_window(xwm, window);
+    }
+    fn map_window_request(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.map_window_request(xwm, window);
+    }
+    fn map_window_notify(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.map_window_notify(xwm, window);
+    }
+    fn mapped_override_redirect_window(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.mapped_override_redirect_window(xwm, window);
+    }
+    fn unmapped_window(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.unmapped_window(xwm, window);
+    }
+    fn destroyed_window(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.destroyed_window(xwm, window);
+    }
+    fn configure_request(
+        &mut self,
+        xwm: XwmId,
+        window: X11Surface,
+        x: Option<i32>,
+        y: Option<i32>,
+        w: Option<u32>,
+        h: Option<u32>,
+        reorder: Option<Reorder>,
+    ) {
+        self.state
+            .configure_request(xwm, window, x, y, w, h, reorder);
+    }
+    fn configure_notify(
+        &mut self,
+        xwm: XwmId,
+        window: X11Surface,
+        geometry: Rectangle<i32, Logical>,
+        above: Option<u32>,
+    ) {
+        self.state.configure_notify(xwm, window, geometry, above);
+    }
+    fn property_notify(&mut self, xwm: XwmId, window: X11Surface, property: WmWindowProperty) {
+        self.state.property_notify(xwm, window, property);
+    }
+    fn maximize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.maximize_request(xwm, window);
+    }
+    fn unmaximize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.unmaximize_request(xwm, window);
+    }
+    fn fullscreen_request(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.fullscreen_request(xwm, window);
+    }
+    fn unfullscreen_request(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.unfullscreen_request(xwm, window);
+    }
+    fn minimize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.minimize_request(xwm, window);
+    }
+    fn unminimize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        self.state.unminimize_request(xwm, window);
+    }
+    fn resize_request(
+        &mut self,
+        xwm: XwmId,
+        window: X11Surface,
+        button: u32,
+        resize_edge: X11ResizeEdge,
+    ) {
+        self.state.resize_request(xwm, window, button, resize_edge);
+    }
+    fn move_request(&mut self, xwm: XwmId, window: X11Surface, button: u32) {
+        self.state.move_request(xwm, window, button);
+    }
+    fn allow_selection_access(&mut self, xwm: XwmId, selection: SelectionTarget) -> bool {
+        self.state.allow_selection_access(xwm, selection)
+    }
+    fn send_selection(
+        &mut self,
+        xwm: XwmId,
+        selection: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+    ) {
+        XwmHandler::send_selection(&mut self.state, xwm, selection, mime_type, fd);
+    }
+    fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
+        XwmHandler::new_selection(&mut self.state, xwm, selection, mime_types);
+    }
+    fn cleared_selection(&mut self, xwm: XwmId, selection: SelectionTarget) {
+        self.state.cleared_selection(xwm, selection);
+    }
+    fn disconnected(&mut self, xwm: XwmId) {
+        self.state.disconnected(xwm);
+    }
+}
+
+impl XWaylandShellHandler for App {
+    fn xwayland_shell_state(
+        &mut self,
+    ) -> &mut smithay::wayland::xwayland_shell::XWaylandShellState {
+        self.state.xwayland_shell_state()
+    }
+    fn surface_associated(
+        &mut self,
+        xwm: XwmId,
+        surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        window: X11Surface,
+    ) {
+        self.state.surface_associated(xwm, surface, window);
+    }
+}
+
+/// Update the Wayland→X11 clipboard/primary bridge when a Wayland client
+/// changes the selection.
+pub fn wayland_selection_changed(
+    state: &mut Sora,
+    ty: SelectionTarget,
+    source: Option<SelectionSource>,
+) {
+    if let Some(xwm) = state.xwm.as_mut()
+        && let Err(err) = xwm.new_selection(ty, source.map(|source| source.mime_types()))
+    {
+        tracing::debug!(?err, ?ty, "failed to forward selection to XWayland");
+    }
+}
+
+pub fn send_wayland_selection_to_x11(
+    state: &mut Sora,
+    ty: SelectionTarget,
+    mime_type: String,
+    fd: OwnedFd,
+) {
+    if let Some(handle) = state.xwm_handle.clone()
+        && let Some(xwm) = state.xwm.as_mut()
+        && let Err(err) = xwm.send_selection(ty, mime_type, fd, handle)
+    {
+        tracing::debug!(?err, ?ty, "failed to send selection to XWayland");
+    }
+}
+
+/// Unused marker so `SelectionHandler` methods in `state.rs` can call the
+/// bridge helpers without importing this module's internals.
+#[allow(dead_code)]
+pub fn _selection_source_ty(_: Option<SelectionSource>) {}
