@@ -1,108 +1,108 @@
 # STATUS — sora
 
-Bug and tech-debt tracker. Audit performed on **2026-12-20** against commit
-`3c28afb`; all High and Medium items except the event-loop/state-test
-follow-ups were fixed on **2026-12-22** (see commits below).
+Snapshot of bugs, features, tests and open debt. The 2026-12-20 audit is
+fully closed as of **2026-12-22**; the daily-driver milestone is tracked
+below.
 
-## Baseline checks
+## Verification baseline
 
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
-- `cargo test` — 22/22 passed (`layout`: 13, `config`: 5, `anim`: 2,
-  `zwlr_toplevel`: 2)
-- `unsafe` blocks across workspace — 0
+- `cargo build` — pass
+- `cargo test` — 31/31 passed:
+  - `layout`: 13, `config`: 7, `anim`: 2, `zwlr_toplevel`: 2,
+  - `state`: 4 (focus cycle, workspace move/floating, window rules,
+    layer-shell exclusive zones + maximized/fullscreen geometry),
+  - `ipc`: 2 (commands, subscribe lines/broadcast)
+- `unsafe` blocks in sora code — 0 (smithay/wayland crates encapsulate theirs)
+- Test harness: `crates/sora/src/test_support.rs` connects a real
+  `wayland-client` thread through a `UnixStream` pair to a headless
+  `Display<Sora>` (toplevels + `zwlr_layer_shell_v1` surfaces).
 
----
+## Audit fixes (2026-12-20 findings, resolved 2026-12-22)
 
-## High / User-visible bugs — fixed (2026-12-22)
+- [x] Demo bar workspace off-by-one; focus cycling z-order oscillation;
+  maximized overlapping bars / fullscreen geometry; `movetoworkspace`
+  floating/focus/workspace memory; layout tiny-area panic; utility eviction
+  foreign handle leak; manual modifier desync + consumed key releases;
+  unknown modifier binds; config reload workspace resize; lock unlock/resize
+  edge cases; full-frame damage submission; non-blocking IPC; minimized
+  workspace refocus; typed `WindowStates`, subtree clones, surface lookup,
+  stale comments, serial wrapping, render-debug lookup, `zwlr_toplevel` tests.
 
-- [x] **Off-by-one workspace switch in demo bar**
-  (`examples/quickshell-sora-demo/shell.qml`) — sends `String(modelData)`.
-  Commit `1536de8`.
-- [x] **`FocusPrev` oscillates between two windows with 3+ open**
-  (`state.rs`) — focus cycling now uses a stable order (layout tree order +
-  floating windows sorted by id) instead of z-order. Commit `7f17fe0`.
-- [x] **Maximized windows overlap layer-shell exclusive zones**
-  (`state.rs`) — maximized uses the tiling zone rect (`area` with `area.loc`);
-  fullscreen uses the full output rect; floating centering also respects
-  `area.loc`. Commit `dbe76e6`.
-- [x] **`move_focused_to_workspace` breaks floating, focus, and
-  `workspace_focus`** (`state.rs`) — floating windows stay out of the layout
-  tree, focus advances on the source workspace (or is cleared with proper
-  deactivation), and `workspace_focus` is updated on both workspaces.
-  Commit `5a7c2eb`.
-- [x] **Potential panic in `layout::assign` on 1 px areas**
-  (`layout.rs`) — tiny spans no longer call `clamp` with `min > max`; unit
-  test added. Commit `3569af3`.
-- [x] **Utility eviction leaks handles in `ext_foreign_toplevel_list`**
-  (`state.rs`) — `remove_toplevel` is called for evicted windows.
-  Commit `ce90325`.
-- [x] **Manual modifier bitmask can desync or get stuck** (`main.rs`) —
-  modifier state now comes from xkb via `keyboard.modifier_state()` /
-  `input_intercept`, and is reset on focus loss; consumed keybinds also
-  swallow their matching release. Commit `c85b218`.
+## Daily-driver milestone (2026-12-22)
 
----
+### 1. calloop event loop
+- [x] Main loop migrated from 2 ms polling sleep to `calloop` (`8c642eb`):
+  - winit `WinitEventLoop` registered as a calloop `EventSource`
+  - Wayland listening socket (`Generic<ListeningSocket>`) and display
+    poll fd (duplicated `OwnedFd` via `Generic`) as sources
+  - IPC listener + every accepted connection as calloop `Generic` sources
+    (connection buffer in `RefCell`, subscribe streams retained in server)
+  - `notify` inotify watcher bridged through a calloop channel (mtime
+    fallback only if the watcher is unavailable)
+  - 1 Hz calloop `Timer` for housekeeping (utility eviction, popup cleanup,
+    auto-unlock); animation frames use a 16 ms dispatch timeout only while
+    springs run, otherwise epoll blocks indefinitely
+- [x] Modules split: `app.rs` (state/tick/reload/autostart), `input.rs`,
+  `render.rs`, `ipc.rs`, `state.rs`, `config.rs`.
 
-## Medium bugs & robustness issues
+### 2. XDG / layer-shell / popups
+- [x] Full `xdg_popup` seat grabs via smithay `PopupGrab`,
+  `PopupKeyboardGrab`, `PopupPointerGrab` (`b4dc7c8`): keyboard + pointer
+  grabbed, outside clicks dismissed by the pointer grab, Escape releases
+  the chain; nested grabs stack in `PopupManager`; `reposition_request`
+  updates geometry/positioner and sends `repositioned`.
+- [x] Layer-shell exclusive zones: smithay arrange handles multiple
+  bars/docks sequentially; tiling zone uses `area.loc`/`area.size`
+  (verified by the headless protocol test with top 30 px + bottom 40 px
+  bars → zone `(0,30) 1000x730`, tiled/maximized use it, fullscreen uses
+  full output). Keyboard interactivity (`Exclusive`/`OnDemand`) and click
+  isolation implemented.
+- [x] Foreign toplevels: `ext_foreign_toplevel_list_v1` and
+  `zwlr_foreign_toplevel_manager_v1` v3 keep titles/app ids/activated and
+  window states in sync; `activate`/`close`/state setters forwarded;
+  tested via commands in IPC/state tests and existing wlcs gate.
 
-- [x] **Unknown modifier typos silently bind bare keys** (`config.rs`) —
-  binds with any unknown modifier token are dropped with a warning; test
-  added. Commit `2996385`.
-- [x] **Config hot-reload ignores changes to `workspaces`** (`main.rs` /
-  `state.rs::set_workspace_count`) — growing appends workspaces; shrinking
-  rehomes windows onto the last workspace, keeps floating state, and clamps
-  the active workspace. Commit `c85b218`.
-- [x] **Session lock edge cases** (`state.rs` / `main.rs`) — `unlock()`
-  restores keyboard focus to the active window and resets
-  `lock_surfaces_seen`; output resize reconfigures active lock surfaces.
-  Commit `c85b218`.
-- [x] **Partial damage submitted while full frame is cleared and redrawn**
-  (`main.rs`) — full frame rect is submitted, matching the full clear/draw.
-  Commit `c85b218`.
-- [ ] **Idle loop polls at ~500 Hz** (`main.rs`) — still `sleep(2ms)` per
-  frame. Fix: migrate the loop to `calloop` (Wayland socket, IPC listener,
-  winit source, timer).
-- [x] **IPC read can block the main loop** (`ipc.rs`) — connections are now
-  non-blocking and buffered in a pending queue until newline/EOF/timeout.
-  Commit `c85b218`.
-- [x] **Keybind release events still leak to clients** (`main.rs`) —
-  consumed presses are tracked and their releases swallowed.
-  Commit `c85b218`.
-- [x] **`switch_workspace` can refocus a minimized window** (`state.rs`) —
-  restored focus skips minimized/utility entries. Commit `7f17fe0`.
+### 3. Config & autostart
+- [x] `config.example.toml` root example (fully commented).
+- [x] `[autostart] exec-once = [...]` (also top-level `exec-once`),
+  spawned once at startup with `WAYLAND_DISPLAY` pointing at sora.
+- [x] `[[monitor]]` (name/width/height/refresh/scale/x/y): applied to
+  output mode, scale, location; winit window requests configured size and
+  re-applies on hot-reload.
+- [x] `[input.keyboard]` (`layout`, `variant`, `options`,
+  `repeat_rate`, `repeat_delay`) passed to xkb (`XkbConfig`) and hot-swapped
+  with `set_xkb_config`; `[input.touchpad]`/`[input.mouse]`
+  (`natural_scroll`, `tap_to_click`, `accel`) parsed; natural scroll applied
+  to pointer axis events per source (Finger = touchpad, other = mouse).
+- [x] `[decoration]`: `border_width`, `border_active`, `border_inactive`,
+  `background` (`#rrggbb` / `#rrggbbaa`), hot-reloaded in render.
+- [x] `[[window_rule]]`: `app_id` (case-insensitive exact), `title`
+  (case-insensitive substring), `floating`, `workspace`, `opacity`,
+  `width`, `height`; applied on first commit once client metadata arrives.
 
----
+### 4. Quickshell demo shell
+- [x] `examples/quickshell-sora-demo/shell.qml` rewritten: event-driven via
+  `sora-cli subscribe` with `SplitParser` (auto-restart on exit), clickable
+  workspaces, active window title, taskbar via `ToplevelManager` with
+  left-click activate / right-click close, battery status (hidden if no
+  battery) and clock (HH:mm).
 
-## Low / Code quality & tech debt
+### 5. Tests & docs
+- [x] Direct state.rs tests (focus cycle, workspace move/floating/focus
+  memory, window rules, layer-shell exclusive zones + max/fullscreen
+  geometry) and ipc.rs tests (command responses/state changes, subscribe
+  event lines + broadcast) through a headless real Wayland client harness.
+- [x] READMEs (EN/UK/JA/ES) updated with new config, calloop loop, popup
+  grabs, layer-shell behaviour, autostart and the event-driven demo shell.
 
-- [x] **Swapped boolean parameter order between window-state APIs** —
-  replaced with a typed `WindowStates` struct (`state.rs`,
-  `zwlr_toplevel.rs`). Commit `fe0e0a5`.
-- [x] **Unnecessary `.clone()` of subtrees in `layout::remove_at`** — moved
-  with `std::mem::replace`. Commit `3569af3`.
-- [x] **Verbose `WindowEntry` reconstruction in `focus_window`** — entry is
-  mutated in place and pushed back. Commit `7f17fe0`.
-- [x] **Duplicate surface lookup** in `title_changed` / `app_id_changed` —
-  reuses `window_index_by_surface`. Commit `fe0e0a5`.
-- [x] **Stale milestone comments** — cleaned in `layout.rs`, `state.rs`,
-  `main.rs`. Commits `3569af3`, `7f17fe0`, `c85b218`.
-- [ ] **Large functions/files**: `main.rs::run()` (~620 lines) and
-  `state.rs` (~1,400 lines) would benefit from splitting rendering, input,
-  and protocol handlers as features grow.
-- [ ] **Unit test coverage**: `zwlr_toplevel.rs` has tests now; `state.rs`
-  focus/workspace/utility logic and `ipc.rs` still lack direct unit tests.
-- [x] **Minor**: `serial` uses `wrapping_add(1)`; `SORA_RENDER_DEBUG` is
-  resolved once per run. Commit `fe0e0a5`.
+## Remaining / future work
 
-## Follow-up fixes and features (2026-12-22)
-
-- [x] Pointer focus coordinates are surface-local for popups/subsurfaces;
-  layer hit-test order matches render order (`d3030b4`).
-- [x] Layer-shell keyboard interactivity (Exclusive/OnDemand focus, click
-  isolation above windows, restore focus on layer destroy) (`56b1ae1`).
-- [x] IPC `subscribe` event stream for workspace/active-window changes
-  (`0b4227d`).
-- [x] Popup grab tracking (outside-click/Escape dismissal) and
-  `reposition_request` handling (`afa59ea`). Full seat-grab semantics are
-  still simplified (no custom pointer/keyboard grab forwarding).
+- [ ] True multi-monitor and DRM/libinput backend (winit nested backend
+  cannot apply hardware touchpad tap-to-click or real per-device accel;
+  config values are parsed and stored, natural scroll is applied to winit
+  pointer axis events).
+- [ ] Full xdg-decoration negotiation (clients still draw CSD).
+- [ ] Xwayland, portal/screen-sharing, blur (deliberate backlog).
+- [ ] wlcs conformance gate re-run on a machine with the wlcs binary.

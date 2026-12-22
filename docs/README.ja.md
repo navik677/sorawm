@@ -204,11 +204,11 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
      （screencopy とブラーは Alpha 0.1 の対象外）。
   5. ネスト起動時は `WAYLAND_DISPLAY=sora-0` を指定して起動する。
 - **既知の制約**（`STATUS.md` で追跡中）:
-  - ポップアップ／メニューは動作します（外側クリック／`Esc` による grab
-    解除と `reposition_request` 対応）が、seat-grab のセマンティクスは
-    簡略化されています。
-  - IPC `subscribe` でイベントストリームを利用できます。同梱のデモバーは
-    簡潔さのため `sora-cli workspaces` のポーリングを続けています。
+  - ポップアップ／メニューは xdg-popup の完全な pointer + keyboard
+    seat-grab を使用します（外側クリック解除、`Esc`、ネスト grab、
+    `reposition_request`）。
+  - 同梱のデモバーは IPC `subscribe` イベントストリームを使用します
+    （ポーリングなし）。
   - `Background`/`Bottom` レイヤーが通常ウィンドウより先にヒット判定
     されます。
 
@@ -224,25 +224,81 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 
 ### 完全な例
 
+コメント付きのコピー用サンプルはリポジトリ直下の
+[`config.example.toml`](../config.example.toml) にあります。最小構成:
+
 ```toml
 [general]
-workspaces = 4      # ワークスペース数（既定: 4）
-gap = 6             # タイリングウィンドウ間の論理ピクセル、0 = なし（既定: 0）
+workspaces = 5
+gap = 6
 
-# alt+enter でターミナルを起動（既定）。
+[decoration]
+border_width = 2
+border_active = "#4c8cff"
+border_inactive = "#40404d"
+background = "#1a1a1f"
+
+[input.keyboard]
+layout = "us,ua"
+variant = ",winkeys"
+options = "grp:alt_shift_toggle"
+repeat_rate = 25
+repeat_delay = 600
+
+[input.touchpad]
+natural_scroll = true
+tap_to_click = true
+accel = 1.0
+
+[input.mouse]
+natural_scroll = false
+accel = 1.0
+
+[[monitor]]
+name = "*"          # ネスト出力 NESTED-0 に一致
+width = 1600
+height = 900
+refresh = 60
+scale = 1.25
+x = 0
+y = 0
+
+[[window_rule]]
+app_id = "kitty"
+title = "scratch"
+floating = true
+width = 900
+height = 600
+opacity = 0.95
+
+[[window_rule]]
+app_id = "mpv"
+workspace = 3
+
+[autostart]
+exec-once = [
+  "quickshell -c sora-shell",
+  "swaybg -i ~/Pictures/wallpaper.png",
+  "wl-paste --watch cliphist store",
+  "mako",
+]
+
 [[bind]]
 keys = "alt"
 key = "enter"
 action = "spawn"
 command = "kitty"
 
-# alt+shift+2 でフォーカス中のウィンドウをワークスペース 2 へ移動。
 [[bind]]
 keys = "alt shift"
 key = "2"
 action = "movetoworkspace"
 arg = 1             # 0 始まりのワークスペースインデックス
 ```
+
+ホットリロードで gaps、装飾色、ワークスペース数、XKB レイアウト、モニターの
+scale/refresh が再起動なしで反映されます。`exec-once` は起動時に一度だけ実行され、
+window rules は最初の commit（`app_id` とタイトル送信後）に適用されます。
 
 > 注意: **バインドの数字は人的（alt+1 = 最初のワークスペース）ですが、
 > `arg` と IPC のインデックスは 0 始まりです**（`movetoworkspace

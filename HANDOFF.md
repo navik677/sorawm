@@ -422,11 +422,37 @@ file map. The roadmap (milestones M0–M6) lives in
     off-by-one, maximized overlap, layer keyboard, no event stream) and
     documented `subscribe` plus the new popup behaviour.
 
+- Daily-driver milestone (2026-12-22, details in `STATUS.md`):
+  - `8c642eb` calloop event loop: winit `EventSource`, Wayland listener +
+    display poll fd (dup `OwnedFd`), IPC listener + per-connection calloop
+    sources, `notify` config watcher via channel (mtime fallback), 1 Hz
+    housekeeping timer, 16 ms dispatch timeout only while animating; no
+    idle busy-loop. Split `app.rs`/`input.rs`/`render.rs` out of main.
+  - `b4dc7c8` full xdg_popup seat grabs (smithay `PopupGrab` +
+    `PopupKeyboardGrab` + `PopupPointerGrab`), Escape release, outside
+    click dismissal, nested grabs, `reposition_request` (already).
+  - `7bcfc03` config expansion: `config.example.toml`; `[autostart]
+    exec-once`; `[[monitor]]` (size/refresh/scale/x/y); XKB
+    layout/variant/options/repeat (`XkbConfig`, hot-swapped); touchpad/mouse
+    natural_scroll/tap_to_click/accel; `[decoration]` colors/border_width;
+    `[[window_rule]]` app_id/title/floating/workspace/opacity/size.
+  - `dabd51b` event-driven Quickshell demo bar: `sora-cli subscribe` +
+    SplitParser, workspace pills, active title, taskbar (activate/close),
+    battery, clock.
+  - `1906345` headless real-protocol test harness (`test_support.rs`:
+    wayland-client over UnixStream pair -> Display<Sora>) and 31 unit tests:
+    state (focus cycle, workspace move/floating, window rules, layer
+    exclusive zones + max/fullscreen geometry) and ipc (commands, subscribe
+    lines/broadcast).
+  - Window rules now apply on first commit (after client sends app_id/title),
+    not at role creation; covered by test.
+  - READMEs EN/UK/JA/ES and STATUS updated.
+
 ## Next
 
-- Remaining audit debt (`STATUS.md`): migrate the idle loop from 2 ms
-  polling to `calloop`; add direct unit tests for `state.rs`/`ipc.rs`;
-  split `main.rs::run()` / `state.rs` as they grow.
+- Remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor
+  + hardware touchpad settings, xdg-decoration negotiation, wlcs gate re-run
+  with the external binary, Xwayland/portal/blur backlog.
 - M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
   docs, packaging). Remaining plan items are deferred by design: blur,
   Xwayland, portal/screen sharing, true multi-monitor (winit backend is

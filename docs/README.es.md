@@ -219,11 +219,11 @@ sistema, barra de tareas) pueden adaptarse a sora con cambios pequeños:
      del compositor (screencopy y blur quedan fuera de Alpha 0.1).
   5. En modo anidado, iniciar el shell con `WAYLAND_DISPLAY=sora-0`.
 - **Limitaciones actuales** (registradas en `STATUS.md`):
-  - Los popups/menús funcionan (cierre de grab al clicar fuera/`Esc` y
-    `reposition_request`), pero la semántica completa de seat-grab está
-    simplificada.
-  - Hay flujo de eventos por IPC con `subscribe`; la barra de demostración
-    incluida sigue sondeando (`sora-cli workspaces`) por simplicidad.
+  - Los popups/menús usan seat-grabs completos de pointer + keyboard para
+    `xdg_popup` (cierre al clicar fuera, `Esc`, grabs anidados,
+    `reposition_request`).
+  - La barra de demostración incluida usa el flujo de eventos IPC `subscribe`
+    (sin sondeo).
   - Las capas `Background`/`Bottom` se comprueban antes que las ventanas
     normales para eventos de puntero.
 
@@ -239,25 +239,82 @@ teclas). Sin archivo de configuración se aplican los valores por defecto.
 
 ### Ejemplo completo
 
+Hay un ejemplo comentado listo para copiar en la raíz del repo:
+[`config.example.toml`](../config.example.toml). Forma mínima:
+
 ```toml
 [general]
-workspaces = 4      # número de espacios de trabajo (predeterminado: 4)
-gap = 6             # píxeles lógicos entre ventanas en mosaico, 0 = ninguno (predeterminado: 0)
+workspaces = 5
+gap = 6
 
-# Terminal con alt+enter (el predeterminado).
+[decoration]
+border_width = 2
+border_active = "#4c8cff"
+border_inactive = "#40404d"
+background = "#1a1a1f"
+
+[input.keyboard]
+layout = "us,ua"
+variant = ",winkeys"
+options = "grp:alt_shift_toggle"
+repeat_rate = 25
+repeat_delay = 600
+
+[input.touchpad]
+natural_scroll = true
+tap_to_click = true
+accel = 1.0
+
+[input.mouse]
+natural_scroll = false
+accel = 1.0
+
+[[monitor]]
+name = "*"          # coincide con la salida anidada NESTED-0
+width = 1600
+height = 900
+refresh = 60
+scale = 1.25
+x = 0
+y = 0
+
+[[window_rule]]
+app_id = "kitty"
+title = "scratch"
+floating = true
+width = 900
+height = 600
+opacity = 0.95
+
+[[window_rule]]
+app_id = "mpv"
+workspace = 3
+
+[autostart]
+exec-once = [
+  "quickshell -c sora-shell",
+  "swaybg -i ~/Pictures/wallpaper.png",
+  "wl-paste --watch cliphist store",
+  "mako",
+]
+
 [[bind]]
 keys = "alt"
 key = "enter"
 action = "spawn"
 command = "kitty"
 
-# Mover la ventana enfocada al espacio 2 con alt+shift+2.
 [[bind]]
 keys = "alt shift"
 key = "2"
 action = "movetoworkspace"
 arg = 1             # índice de espacio de trabajo basado en 0
 ```
+
+La recarga en caliente actualiza gaps, colores, número de espacios, diseño XKB y
+scale/refresh del monitor sin reiniciar; `exec-once` se ejecuta una vez al
+arrancar. Las window rules se aplican en el primer commit (cuando el cliente ya
+envió `app_id` y título).
 
 > Nota: **los dígitos de los atajos son humanos (alt+1 = primer espacio de
 > trabajo), pero `arg` y los índices de IPC se basan en 0**

@@ -204,10 +204,11 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
      (screencopy та blur поза межами Alpha 0.1).
   5. У вкладеному запуску передавати `WAYLAND_DISPLAY=sora-0`.
 - **Поточні обмеження** (відстежуються у `STATUS.md`):
-  - Попапи й меню працюють (закриття grab усе по кліку/`Esc` та
-    `reposition_request`), але повна семантика seat-grab спрощена.
-  - Подійний стрім доступний через IPC `subscribe`; вбудований демо-бар
-    поки що опитує стан (`sora-cli workspaces`) для простоти.
+  - Попапи й меню використовують повні pointer + keyboard seat-grab для
+    `xdg_popup` (закриття кліком ззовні, `Esc`, вкладені grabs,
+    `reposition_request`).
+  - Вбудований демо-бар використовує подійний потік IPC `subscribe` (без
+    опитування).
   - Шари `Background`/`Bottom` перевіряються на кліки раніше за вікна.
 
 Краще брати за основу легкий бар/шелл, а не важко зав'язаний на інший
@@ -222,25 +223,82 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 
 ### Повний приклад
 
+Повністю прокоментований приклад для копіювання лежить у корені репо:
+[`config.example.toml`](../config.example.toml). Мінімальна форма:
+
 ```toml
 [general]
-workspaces = 4      # кількість воркспейсів (замовчування: 4)
-gap = 6             # логічних пікселів між тайлованими вікнами, 0 = немає (замовчування: 0)
+workspaces = 5
+gap = 6
 
-# Термінал на alt+enter (замовчування).
+[decoration]
+border_width = 2
+border_active = "#4c8cff"
+border_inactive = "#40404d"
+background = "#1a1a1f"
+
+[input.keyboard]
+layout = "us,ua"
+variant = ",winkeys"
+options = "grp:alt_shift_toggle"
+repeat_rate = 25
+repeat_delay = 600
+
+[input.touchpad]
+natural_scroll = true
+tap_to_click = true
+accel = 1.0
+
+[input.mouse]
+natural_scroll = false
+accel = 1.0
+
+[[monitor]]
+name = "*"          # збігається з вкладеним виходом NESTED-0
+width = 1600
+height = 900
+refresh = 60
+scale = 1.25
+x = 0
+y = 0
+
+[[window_rule]]
+app_id = "kitty"
+title = "scratch"
+floating = true
+width = 900
+height = 600
+opacity = 0.95
+
+[[window_rule]]
+app_id = "mpv"
+workspace = 3
+
+[autostart]
+exec-once = [
+  "quickshell -c sora-shell",
+  "swaybg -i ~/Pictures/wallpaper.png",
+  "wl-paste --watch cliphist store",
+  "mako",
+]
+
 [[bind]]
 keys = "alt"
 key = "enter"
 action = "spawn"
 command = "kitty"
 
-# Перемістити фокусне вікно на воркспейс 2 через alt+shift+2.
 [[bind]]
 keys = "alt shift"
 key = "2"
 action = "movetoworkspace"
 arg = 1             # 0-базований індекс воркспейсу
 ```
+
+Гаряче перезавантаження оновлює gaps, кольори, кількість воркспейсів, XKB
+розкладку та scale/refresh монітора без перезапуску; `exec-once` виконується
+один раз при старті. Window rules застосовуються на першому commit (коли надіслані
+`app_id` і заголовок).
 
 > Зверніть увагу: **цифри в біндах людяні (alt+1 = перший воркспейс), але
 > `arg` та індекси IPC — 0-базовані** (`movetoworkspace arg = 1`

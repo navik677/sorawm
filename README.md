@@ -37,14 +37,17 @@ The name *sora* (空) means "sky" in Japanese.
   one; split direction follows the window's aspect ratio)
 - Workspaces with a smooth switch animation (carousel slide)
 - Floating windows: toggle, pointer drag, edge resize
-- Configurable gaps between tiled windows
+- Configurable gaps, border width and colors
 - Focus cycling, window swapping with neighbours
 - Window states: client-requested maximize / fullscreen / minimize
   (`xdg_toplevel` requests honored, mirrored to taskbars)
+- Window rules: floating, workspace, opacity and size by `app_id` / title
+- XDG popups with full pointer + keyboard seat grabs and repositioning
 
 ### Shells & integration
-- Layer-shell (`zwlr_layer_shell_v1`) with exclusive zones (bars reserve
-  space; the tiling zone re-flows around them)
+- Layer-shell (`zwlr_layer_shell_v1`) with exclusive zones — multiple
+  bars/docks reserve space without overlapping and the tiling zone re-flows
+  around them; keyboard interactivity (`Exclusive`/`OnDemand`) supported
 - Foreign toplevels, both variants: `ext_foreign_toplevel_list_v1` and
   `zwlr_foreign_toplevel_manager_v1` (wlroots-style shells like Quickshell)
 - Output management: `wl_output` v4 + `zxdg_output_manager_v1` v3,
@@ -52,16 +55,23 @@ The name *sora* (空) means "sky" in Japanese.
 - Session lock: `ext_session_lock_v1` server (lock screens render above
   everything; dead lock clients auto-unlock)
 - Idle inhibition: `zwp_idle_inhibit_manager_v1`
-- IPC control socket + `sora-cli` frontend
+- IPC control socket + `sora-cli` frontend with a `subscribe` event stream
 
 ### Rendering
 - Custom GLES render pipeline with damage tracking
 - Spring-based animations: map fade-in, workspace-switch slide
-- Focus borders
+- Configurable focus borders, clear color and per-window opacity
 
 ### Engineering
-- TOML config with hot-reload (`~/.config/sora/config.toml`)
-- Unit tests for the layout engine and config parser
+- `calloop` event-driven loop (winit, Wayland display fd, IPC socket,
+  `notify` config file watcher and timers); idle CPU near zero
+- TOML config with hot-reload (`~/.config/sora/config.toml`), copyable
+  commented `config.example.toml` in the repo root
+- Autostart (`[autostart] exec-once`) for Quickshell, wallpaper, clipboard
+  manager, notifications, etc.
+- Unit tests for layout, config, IPC and state (focus, workspaces,
+  layer-shell exclusive zones, window rules) using a headless protocol
+  harness
 - wlcs conformance gate under a headless cage parent (never touches your
   session)
 - GitHub Actions CI: fmt + clippy (`-D warnings`) + build + tests
@@ -85,13 +95,17 @@ limitations. `PLAN.md` points at the milestone roadmap.
 ```
 crates/
   sora/               the compositor
-    main.rs             event loop, render path, keybind dispatch
+    main.rs             calloop setup and event sources
+    app.rs              shared state, tick, config reload, autostart
+    input.rs            pointer/keyboard input, keybinds, spawn
+    render.rs           frame rendering (windows, layers, lock)
     state.rs            protocol handlers, window map, focus, layout glue
     layout.rs           pure dwindle engine (no wayland deps, unit-tested)
     zwlr_toplevel.rs    zwlr-foreign-toplevel server
-    ipc.rs              unix-socket control interface
-    config.rs           TOML config (keybinds, workspaces, gaps)
+    ipc.rs              unix-socket control interface (calloop sources)
+    config.rs           TOML config (binds, monitors, input, rules, ...)
     anim.rs             spring animation helper
+    test_support.rs     headless Wayland client harness for tests
   sora-cli/           thin IPC client (`sora-cli workspaces`, …)
   sora-wlcs/           wlcs conformance gate harness
   test-client/         protocol probes: --lock, --toplevels, --inhibit
@@ -195,10 +209,9 @@ adapted to sora with small changes:
      effects (screencopy and blur are out of scope for Alpha 0.1).
   5. When running nested, start the shell with `WAYLAND_DISPLAY=sora-0`.
 - **Current caveats to expect** (tracked in `STATUS.md`):
-  - Popups/menus work (outside-click/Escape grab dismissal and
-    `reposition_request`), but full seat-grab semantics are simplified.
-  - An event stream is available via IPC `subscribe`; the bundled demo bar
-    still polls (`sora-cli workspaces`) for simplicity.
+  - Popups/menus use full pointer + keyboard xdg-popup seat grabs
+    (outside-click dismissal, Escape, nested grabs, `reposition_request`).
+  - The bundled demo bar uses the IPC `subscribe` event stream (no polling).
   - `Background`/`Bottom` layers are hit-tested before normal windows.
 
 Start from a lightweight bar/shell config rather than a heavily coupled
@@ -210,12 +223,64 @@ File: `~/.config/sora/config.toml` — **reloaded automatically on change**.
 Unknown keys are ignored, unknown binds are dropped with a warning (a typo
 cannot brick your keymap). Without a config file, defaults apply.
 
-### Full example
+A fully commented, ready-to-copy example lives in
+[`config.example.toml`](config.example.toml) at the repo root. Minimal shape:
 
 ```toml
 [general]
-workspaces = 4      # number of workspaces (default: 4)
+workspaces = 5      # number of workspaces (default: 4)
 gap = 6             # logical px between tiled windows, 0 = none (default: 0)
+
+[decoration]
+border_width = 2
+border_active = "#4c8cff"
+border_inactive = "#40404d"
+background = "#1a1a1f"
+
+[input.keyboard]
+layout = "us,ua"
+variant = ",winkeys"
+options = "grp:alt_shift_toggle"
+repeat_rate = 25
+repeat_delay = 600
+
+[input.touchpad]
+natural_scroll = true
+tap_to_click = true
+accel = 1.0
+
+[input.mouse]
+natural_scroll = false
+accel = 1.0
+
+[[monitor]]
+name = "*"          # matches the nested NESTED-0 output
+width = 1600
+height = 900
+refresh = 60
+scale = 1.25
+x = 0
+y = 0
+
+[[window_rule]]
+app_id = "kitty"    # case-insensitive exact match
+title = "scratch"   # case-insensitive substring
+floating = true
+width = 900
+height = 600
+opacity = 0.95
+
+[[window_rule]]
+app_id = "mpv"
+workspace = 3
+
+[autostart]
+exec-once = [
+  "quickshell -c sora-shell",
+  "swaybg -i ~/Pictures/wallpaper.png",
+  "wl-paste --watch cliphist store",
+  "mako",
+]
 
 # Spawn a terminal with alt+enter (the default).
 [[bind]]
@@ -231,6 +296,11 @@ key = "2"
 action = "movetoworkspace"
 arg = 1             # 0-based workspace index
 ```
+
+Hot-reload updates gaps, decoration colors, workspace count, XKB layout and
+monitor scale/refresh without a restart; `exec-once` commands run once at
+startup. Window rules are applied on the first commit (when the client has
+sent its `app_id` and title).
 
 > Note: **bind digits are human-facing (alt+1 = first workspace), but
 > `arg` and IPC indices are 0-based** (`movetoworkspace arg = 1` moves to
@@ -331,7 +401,7 @@ either value changes (no polling needed).
 ```sh
 cargo fmt
 cargo clippy --all-targets
-cargo test                     # unit tests (layout engine, config parser)
+cargo test                     # unit tests (layout, config, IPC, state)
 ```
 
 The wlcs conformance gate (needs a prebuilt [wlcs](https://github.com/Smithay/wlcs)):
@@ -357,7 +427,8 @@ every push.
 - **No Xwayland, no portal/screen-sharing, no blur** (deliberate backlog).
 - **No `xdg-decoration`**: CSD clients (kitty, GTK layer-shell apps) draw
   their own decorations; sora draws none.
-- **Fractional scaling** is inherited from the parent session's window.
+- **Fractional scaling** defaults to the parent session's window factor and
+  can be overridden per monitor in `config.toml`.
 - Pointer-input conformance tests (synthetic injection) are not exercised —
   needs uinput or an in-process harness.
 
