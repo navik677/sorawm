@@ -1,4 +1,4 @@
-// The top panel: time and weather, calendar, media.
+// The top panel: time and weather, calendar, media and lyrics.
 import Quickshell
 import Quickshell.Services.Mpris
 import Quickshell.Widgets
@@ -10,7 +10,7 @@ Drawer {
     name: "top"
     edge: "top"
     panelWidth: 860
-    panelHeight: columns.implicitHeight + 28
+    panelHeight: columns.implicitHeight + 28 + (Lyrics.lines.length ? karaoke.implicitHeight + 10 : 0)
 
     Binding { target: Panels; property: "top"; value: panel.open ? Qt.size(panel.panelWidth, panel.panelHeight + panel.gap) : Qt.size(0, 0) }
     SystemClock { id: clock; enabled: panel.visible; precision: SystemClock.Seconds }
@@ -19,7 +19,8 @@ Drawer {
     property int offset: 0
     onOpenChanged: if (open) offset = 0
 
-    readonly property MprisPlayer player: Mpris.players.values.find(player => player.isPlaying) ?? Mpris.players.values[0] ?? null
+    readonly property MprisPlayer player: Media.player
+    Binding { target: Lyrics; property: "active"; value: panel.open }
     function time(seconds) { return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0"); }
 
     RowLayout {
@@ -146,5 +147,13 @@ Drawer {
                 Box { text: ">|"; button: panel.player?.canGoNext ?? false; opacity: button ? 1 : 0.4; onClicked: panel.player.next() }
             }
         }
+    }
+    Card {
+        id: karaoke
+        anchors { left: parent.left; right: parent.right; top: columns.bottom; topMargin: 10 }
+        opacity: Lyrics.lines.length ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Motion.leave } }
+        Karaoke { Layout.fillWidth: true }
     }
 }

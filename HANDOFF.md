@@ -1008,6 +1008,9 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   shell. The stand did not show it, because `layer_open` is off by default: test
   the shell with these animations on as well. Restarting or reloading is not needed
   for the rule, it is read when a surface appears.
+- Lyrics: `Media.qml` picks the player, `Lyrics.qml` finds and follows, `Karaoke.qml`
+  shows. Checked with lrclib.net (a J-pop song) and a local file. LRCLIB has most
+  Falcom Sound Team jdk songs without synchronised lyrics. QML has no `matchAll`.
 - Edges open after 500 ms. The `HoverHandler` that keeps a peeked panel open must be
   an ancestor of the buttons: as a sibling below them it lost the hover on every
   button, and the panel closed under the pointer.

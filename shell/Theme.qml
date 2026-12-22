@@ -39,6 +39,8 @@ Singleton {
     readonly property int radius: Math.max(0, Math.min(16, number("appearance", "border_radius", 10)))
     readonly property int border: Math.max(1, Math.min(6, number("appearance", "border_width", 2)))
     readonly property bool edges: settings["shell.edges"] !== "false"
+    /// Ask lrclib.net for lyrics.
+    readonly property bool lyrics: settings["shell.lyrics"] === "true"
     readonly property string city: settings["shell.city"] ?? ""
 
     /// "section.key" -> text. Only plain `key = value` lines are needed here.

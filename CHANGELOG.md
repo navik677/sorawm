@@ -11,6 +11,9 @@
   past notifications on the right. Everything moves softly and turns around in the
   middle of a movement without a jerk. An AI card shows a local model server, today's tokens of Claude Code and
   opencode, and the OpenRouter balance. Look and colours follow your windows and wallpaper. Needs Quickshell.
+- **Lyrics** in the top panel of `sora-shell`: the line being sung is lit up, a click
+  jumps to a line. From a `.lrc` file beside the song, or from lrclib.net with
+  `[shell] lyrics = true`.
 - **`[[layer_rule]]`**: `animate = false` keeps sora's layer animations away from
   programs that move by themselves, chosen by `namespace`.
 - **Dragging tiles**: `drag_modifier` + left button lifts a tile and tiles it
