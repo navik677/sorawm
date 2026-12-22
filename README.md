@@ -56,7 +56,8 @@ The name *sora* (空) means "sky" in Japanese.
 - Output management: `wl_output` v4 + `zxdg_output_manager_v1` v3,
   fractional scaling taken from the parent session (HiDPI)
 - Session lock: `ext_session_lock_v1` server (lock screens render above
-  everything; dead lock clients auto-unlock)
+  everything; a crashed locker leaves the session locked and can be
+  restarted with a hotkey)
 - Idle inhibition + notifications: `zwp_idle_inhibit_manager_v1` and
   `ext_idle_notify_v1` (idle daemons/shells see real input activity)
 - Clipboard & activation: `wl_data_device`, primary selection
@@ -166,11 +167,19 @@ cargo build --release  # → target/release/sora
 ### Install
 
 ```sh
-cargo install --path crates/sora
-cargo install --path crates/sora-cli
+packaging/install.sh
 ```
 
-Installs `sora` and `sora-cli` into `~/.cargo/bin`.
+One step: builds the release binaries and installs `sora`, `sora-cli` and
+`sora-session` into `/usr/local/bin` (it asks for `sudo`), registers the
+**sora** session for login managers (SDDM, GDM, greetd frontends) and creates
+the default Gruvbox/amber configuration and bar in `~/.config` — existing
+files there are never overwritten. It also lists optional programs that are
+missing (locker, bar, launcher, terminal).
+
+Then log out and pick **sora**, or run `exec sora-session` on a TTY.
+`packaging/install.sh --uninstall` removes the system files; `--help` lists
+`--prefix`, `--destdir` (for packagers) and `--no-build`.
 
 ## Running
 
@@ -200,19 +209,33 @@ sora --drm            # or SORA_BACKEND=drm sora
 This acquires the DRM device and input devices through `libseat`/logind and
 drives the primary connected output directly (single GPU/single output in this
 alpha). It must run from the **active TTY login** (or via a display-manager
-session), not from inside an existing graphical session. A helper and a
-Wayland session desktop entry are provided:
+session), not from inside an existing graphical session. The installed
+`sora-session` wrapper is what login managers start: it creates missing user
+configuration, sets the session environment and logs to
+`~/.local/state/sora/session.log` (previous session: `session.log.old`).
 
 ```sh
-packaging/sora-session.sh                 # from a TTY login
-sudo install -m644 packaging/sora-session.desktop \
-  /usr/share/wayland-sessions/sora.desktop   # show up in a login manager
+exec sora-session     # from a TTY; `exec` so that quitting sora logs out
 ```
 
-Hot-plugging outputs, multi-GPU and dmabuf/EGL client paths are not yet
-implemented in the native backend; clients fall back to `wl_shm`. Nested mode
-remains the recommended development/daily setup until the native backend has
-had real-hardware testing.
+greetd with tuigreet: `tuigreet --sessions /usr/share/wayland-sessions`, or
+set `command = "sora-session"` directly. `ctrl+alt+F1`…`F12` switch virtual
+terminals.
+
+Hot-plugging outputs and multi-GPU are not implemented yet, and the native
+backend still needs real-hardware testing: keep another session installed.
+
+### Lock screen
+
+`ctrl+alt+l` or `sora-cli lock` runs the `[lock] command`; by default the first
+installed of `swaylock`, `hyprlock`, `gtklock` and `waylock`. Any
+`ext-session-lock-v1` client works.
+
+If the locker crashes, the session **stays locked** on a dark red screen, as
+the protocol requires. Press `ctrl+alt+l` to start the locker again (this
+shortcut always works there, even if it is not in your binds), or run
+`sora-cli lock` from another TTY or SSH. Nothing but a locker can unlock the
+session.
 
 ### With a shell (Quickshell demo bar)
 
@@ -336,9 +359,13 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
+# Locker for ctrl+alt+l / `sora-cli lock`.
+[lock]
+command = "swaylock"
+
 [autostart]
 exec-once = [
-  "quickshell -c sora-shell",
+  "quickshell -c sora-demo",
   "swaybg -i ~/Pictures/wallpaper.png",
   "wl-paste --watch cliphist store",
   "mako",
@@ -373,7 +400,7 @@ sent its `app_id` and title).
 | Field | Meaning |
 | --- | --- |
 | `keys` | Modifiers, space-separated: any of `super`, `shift`, `ctrl`, `alt` (default: `alt`) |
-| `key` | Key name: letters `a`–`z`, digits `1`–`9`, `enter` |
+| `key` | Key name: letters `a`–`z`, digits `0`–`9`, `enter`, `escape`, `tab`, `space`, `print`, arrows (`up`…), `volumeup`/`volumedown`/`mute`/`micmute`, `playpause`, `brightnessup`/`brightnessdown` |
 | `action` | See the action table below |
 | `arg` | Numeric argument (workspace index, 0-based) for `workspace` / `movetoworkspace` |
 | `command` | Shell command for `action = "spawn"` (required) |
@@ -393,6 +420,7 @@ sent its `app_id` and title).
 | `workspace` / `tag` | `arg` | Switch to workspace/tag `arg` |
 | `movetoworkspace` / `movetotag` | `arg` | Move the focused window to workspace/tag `arg` |
 | `spawn` | `command` | Run a command; the child gets sora's Wayland socket so it joins this compositor |
+| `lock` | — | Start the locker, or restart it after a crash |
 | `exit` | — | Quit sora |
 
 ### Default keybinds
@@ -403,7 +431,7 @@ standalone session via `[[bind]]` entries.
 
 | Keys | Action |
 | --- | --- |
-| `alt` + `enter` | spawn kitty (default terminal) |
+| `alt` + `enter` | open a terminal (first of kitty, foot, alacritty, wezterm, xterm) |
 | `alt` + `q` | close focused window |
 | `alt` + `v` | toggle floating |
 | `alt` + `f` | toggle fullscreen |
@@ -416,6 +444,7 @@ standalone session via `[[bind]]` entries.
 | `alt` + `k` / `l` | focus next |
 | `alt shift` + `h` / `j` | swap with previous neighbour |
 | `alt shift` + `k` / `l` | swap with next neighbour |
+| `ctrl alt` + `l` | lock the session / restart a crashed locker |
 | `alt shift` + `q` | exit sora |
 
 ### Mouse
@@ -452,6 +481,8 @@ verbatim:
 | `sora-cli togglefloating` | `ok` | Toggle floating on focused window |
 | `sora-cli close` | `ok` | Close focused window |
 | `sora-cli activewindow` | `title WxH` | Focused window info (`none` if none) |
+| `sora-cli lock` | `ok` / `error: ...` | Start or restart the locker (never unlocks) |
+| `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |
 | `sora-cli exit` | `ok` | Quit sora |
 | `sora-cli version` | `sora X.Y.Z` | Version |
 | `subscribe` | event stream | Long-lived stream of state changes |

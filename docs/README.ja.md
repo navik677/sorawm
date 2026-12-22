@@ -54,7 +54,8 @@
 - 出力管理: `wl_output` v4 + `zxdg_output_manager_v1` v3、親セッションから
   継承した分数スケーリング（HiDPI）
 - セッションロック: `ext_session_lock_v1` サーバー（ロック画面はすべて
-  の上に描画; 死んだロッククライアントは自動でアンロック）
+  の上に描画; ロッカーがクラッシュしてもロックは維持され、ホットキーで
+  再起動可能）
 - アイドル抑制・通知: `zwp_idle_inhibit_manager_v1` と `ext_idle_notify_v1`
 - クリップボードとアクティベーション: `wl_data_device`、プライマリ選択
   (`zwp_primary_selection_device_manager_v1`)、クリップボードマネージャ向け
@@ -155,11 +156,20 @@ cargo build --release  # → target/release/sora
 ### インストール
 
 ```sh
-cargo install --path crates/sora
-cargo install --path crates/sora-cli
+packaging/install.sh
 ```
 
-`sora` と `sora-cli` が `~/.cargo/bin` にインストールされます。
+これ一つで、release バイナリをビルドし、`sora`・`sora-cli`・`sora-session` を
+`/usr/local/bin` にインストール（`sudo` を使用）、ログインマネージャー（SDDM、
+GDM、greetd フロントエンド）に **sora** セッションを登録し、既定の
+Gruvbox/amber 設定とバーを `~/.config` に作成します。既存のファイルは決して
+上書きしません。不足している任意プログラム（ロッカー、バー、ランチャー、
+ターミナル）も表示します。
+
+その後ログアウトして **sora** を選ぶか、TTY で `exec sora-session` を実行して
+ください。`packaging/install.sh --uninstall` でシステムファイルを削除、
+`--help` で `--prefix`・`--destdir`（パッケージ作成者向け）・`--no-build` を
+確認できます。
 
 ## 実行
 
@@ -188,16 +198,33 @@ sora --drm            # または SORA_BACKEND=drm sora
 ```
 
 アクティブな TTY ログイン（またはディスプレイマネージャー）から起動します。
-既存のグラフィカルセッション内からは起動しないでください。
+既存のグラフィカルセッション内からは起動しないでください。ログイン
+マネージャーはラッパー `sora-session` を起動します。これは不足しているユーザー
+設定の作成、セッション環境の設定、`~/.local/state/sora/session.log`（前回分は
+`session.log.old`）へのログ出力を行います。
 
 ```sh
-packaging/sora-session.sh
-sudo install -m644 packaging/sora-session.desktop \
-  /usr/share/wayland-sessions/sora.desktop
+exec sora-session     # TTY から。`exec` により sora 終了時にログアウト
 ```
 
-現状は単一 GPU・単一出力で、ホットプラグ、multi-GPU、dmabuf/EGL は未実装
-（クライアントは `wl_shm` を使用）です。
+greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`、
+または直接 `command = "sora-session"` を指定します。`ctrl+alt+F1`…`F12` で仮想
+端末を切り替えます。
+
+出力のホットプラグと multi-GPU は未実装で、ネイティブバックエンドは実機での
+検証がまだ必要です。別のセッションも残しておいてください。
+
+### ロック画面
+
+`ctrl+alt+l` または `sora-cli lock` で `[lock] command` を実行します。既定では
+`swaylock`・`hyprlock`・`gtklock`・`waylock` のうち最初に見つかったものです。
+`ext-session-lock-v1` クライアントなら何でも使えます。
+
+ロッカーがクラッシュした場合、プロトコルの要求どおりセッションは暗い赤の画面
+で**ロックされたまま**になります。`ctrl+alt+l` でロッカーを再起動できます
+（この状態ではバインドに無くても常に有効）。別の TTY や SSH から
+`sora-cli lock` を実行することもできます。ロックを解除できるのはロッカーだけ
+です。
 
 ### シェル付き（Quickshell デモバー）
 
@@ -328,9 +355,13 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
+# ctrl+alt+l / `sora-cli lock` 用のロッカー。
+[lock]
+command = "swaylock"
+
 [autostart]
 exec-once = [
-  "quickshell -c sora-shell",
+  "quickshell -c sora-demo",
   "swaybg -i ~/Pictures/wallpaper.png",
   "wl-paste --watch cliphist store",
   "mako",
@@ -383,6 +414,7 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | `workspace` / `tag` | `arg` | ワークスペース／タグ `arg` へ切替 |
 | `movetoworkspace` / `movetotag` | `arg` | フォーカス中ウィンドウをワークスペース／タグ `arg` へ移動 |
 | `spawn` | `command` | コマンドを実行; 子プロセスは sora の Wayland ソケットを受け取りこのコンポジターに参加します |
+| `lock` | — | ロッカーを起動、クラッシュ後は再起動 |
 | `exit` | — | sora を終了 |
 
 ### 既定のキーバインド
@@ -406,6 +438,7 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | `alt` + `k` / `l` | 次のウィンドウへフォーカス |
 | `alt shift` + `h` / `j` | 前の隣と交換 |
 | `alt shift` + `k` / `l` | 次の隣と交換 |
+| `ctrl alt` + `l` | セッションをロック／クラッシュしたロッカーを再起動 |
 | `alt shift` + `q` | sora を終了 |
 
 ### マウス
@@ -442,6 +475,8 @@ fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入
 | `sora-cli togglefloating` | `ok` | フローティング切り替え |
 | `sora-cli close` | `ok` | フォーカス中ウィンドウを閉じる |
 | `sora-cli activewindow` | `title WxH` | フォーカス中ウィンドウ情報（なければ `none`） |
+| `sora-cli lock` | `ok` / `error: ...` | ロッカーを起動／再起動（解除はしない） |
+| `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | ロック状態 |
 | `sora-cli exit` | `ok` | sora を終了 |
 | `sora-cli version` | `sora X.Y.Z` | バージョン |
 | `subscribe` | イベントストリーム | 状態変化の長時間ストリーム |

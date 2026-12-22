@@ -9,16 +9,10 @@ below.
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 48/48 passed:
-  - `layout`: 17 (spiral tree, master/grid layouts, inner/outer gaps,
-    tiny-area guards),
-  - `config`: 11 (defaults, appearance, layout, gruvbox + root examples),
-  - `anim`: 2, `zwlr_toplevel`: 2,
-  - `state`: 13 (focus cycle, workspace move/floating, window rules,
-    layer-shell exclusive zones + maximized/fullscreen geometry, pointer
-    local coordinates, workarea auto-scale, floating drag clamping,
-    xdg-activation focus/workspace/restore),
-  - `ipc`: 3 (commands, tags/layout, subscribe lines/broadcast)
+- `cargo test` — 67/67 passed (layout, config, anim, state, ipc, xwayland,
+  session lock, and render pixel tests on a surfaceless EGL context; the
+  latter skip themselves where EGL is unavailable)
+- `cargo build --release` — pass
 - `unsafe` blocks in sora code — 0 (smithay/wayland crates encapsulate theirs)
 - Test harness: `crates/sora/src/test_support.rs` connects a real
   `wayland-client` thread through a `UnixStream` pair to a headless
@@ -47,7 +41,7 @@ below.
   - `notify` inotify watcher bridged through a calloop channel (mtime
     fallback only if the watcher is unavailable)
   - 1 Hz calloop `Timer` for housekeeping (utility eviction, popup cleanup,
-    auto-unlock); animation frames use a 16 ms dispatch timeout only while
+    locker cleanup); animation frames use a 16 ms dispatch timeout only while
     springs run, otherwise epoll blocks indefinitely
 - [x] Modules split: `app.rs` (state/tick/reload/autostart), `input.rs`,
   `render.rs`, `ipc.rs`, `state.rs`, `config.rs`.
@@ -218,10 +212,25 @@ below.
   lock-screen focus, popup frame callbacks, tiny-window resize panic, X11
   geometry and crash cleanup, config reload. Details in `HANDOFF.md`.
 
+## Setup-and-use milestone (2026-12-22)
+
+- [x] `ext-session-lock`: a crashed locker keeps the session locked (dark red
+  screen, no client has input). `ctrl+alt+l`, the `lock` action or
+  `sora-cli lock` restarts it; only the lock holder can unlock.
+- [x] Background and blur textures are cached; blur passes run only when the
+  background, output size or blur settings change.
+- [x] XWayland follows the output scale on config reload and window resize.
+- [x] One-step `packaging/install.sh`: binaries, login session, portal
+  preferences, systemd target, default config and bar.
+- [x] VT switching (`ctrl+alt+Fn`) and media/brightness/print keys.
+- Verified in a headless cage with real key events, `swaylock` killed with
+  SIGKILL, X11 geometry at scale 1.0 / 1.5, and the installer in a sandbox
+  with an empty home directory.
+- [ ] Not verified: a login through greetd/SDDM and VT switching on real
+  hardware.
+
 ## Remaining / future work
 
-- [ ] Decide whether a dead lock client should keep the session locked
-  (ext-session-lock spec) instead of auto-unlocking.
 - [ ] Per-element rounded clipping so floating corners show the window below.
 
 - [ ] True multi-monitor and DRM/libinput backend (winit nested backend

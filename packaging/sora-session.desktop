@@ -1,6 +1,7 @@
 [Desktop Entry]
-Name=sora (Wayland)
-Comment=sora tiling Wayland compositor (native DRM/KMS session)
-Exec=/usr/local/bin/sora --drm
+Name=sora
+Comment=sora tiling Wayland compositor
+Exec=@BINDIR@/sora-session
+TryExec=@BINDIR@/sora-session
 Type=Application
 DesktopNames=sora

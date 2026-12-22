@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# One-step install: build sora, install it system-wide, register the login
+# session and create the default configuration for the current user.
+#
+#   packaging/install.sh                 build + install (asks for sudo)
+#   packaging/install.sh --uninstall     remove the system files again
+#
+# Options:
+#   --prefix DIR    install prefix (default /usr/local)
+#   --destdir DIR   staging root for packagers; skips the user configuration
+#   --no-build      use the existing target/release binaries
+#
+# Run it as your normal user. User configuration is never overwritten.
+set -euo pipefail
+
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+prefix=/usr/local
+destdir=
+build=1
+uninstall=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --prefix) prefix=${2:?--prefix needs a directory}; shift ;;
+        --destdir) destdir=${2:?--destdir needs a directory}; shift ;;
+        --no-build) build=0 ;;
+        --uninstall) uninstall=1 ;;
+        -h | --help) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+        *) echo "install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+case $prefix in /*) ;; *) echo "install.sh: --prefix must be absolute" >&2; exit 2 ;; esac
+
+if [ "$(id -u)" = 0 ] && [ -z "$destdir" ]; then
+    echo "install.sh: run as your normal user, not root (sudo is used where needed)." >&2
+    exit 1
+fi
+
+as_root=()
+if [ -z "$destdir" ]; then
+    command -v sudo >/dev/null || { echo "install.sh: sudo not found; use --destdir and copy manually." >&2; exit 1; }
+    as_root=(sudo)
+fi
+
+bin=$destdir$prefix/bin
+share=$destdir$prefix/share
+# Login managers and portals only search the distribution directories.
+sessions=$destdir/usr/share/wayland-sessions
+portals=$destdir/usr/share/xdg-desktop-portal
+units=$destdir$prefix/lib/systemd/user
+
+if [ "$uninstall" = 1 ]; then
+    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-session" \
+        "$share/applications/sora.desktop" "$sessions/sora.desktop" \
+        "$portals/sora-portals.conf" "$units/sora-session.target" \
+        "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml"
+    echo "sora removed. Your configuration in ~/.config/sora was kept."
+    exit 0
+fi
+
+if [ "$build" = 1 ]; then
+    command -v cargo >/dev/null || { echo "install.sh: cargo not found; install Rust from https://rustup.rs" >&2; exit 1; }
+    (cd "$repo" && cargo build --release --locked -p sora -p sora-cli)
+fi
+target=${CARGO_TARGET_DIR:-$repo/target}/release
+for name in sora sora-cli; do
+    [ -x "$target/$name" ] || { echo "install.sh: $target/$name is missing; run without --no-build." >&2; exit 1; }
+done
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+for name in sora sora-session; do
+    sed "s|@BINDIR@|$prefix/bin|g" "$repo/packaging/$name.desktop" >"$stage/$name.desktop"
+done
+
+put() { "${as_root[@]}" install -Dm"$1" "$2" "$3"; }
+put 755 "$target/sora" "$bin/sora"
+put 755 "$target/sora-cli" "$bin/sora-cli"
+put 755 "$repo/packaging/sora-session.sh" "$bin/sora-session"
+put 644 "$stage/sora.desktop" "$share/applications/sora.desktop"
+put 644 "$stage/sora-session.desktop" "$sessions/sora.desktop"
+put 644 "$repo/packaging/sora-portals.conf" "$portals/sora-portals.conf"
+put 644 "$repo/packaging/systemd-user/sora-session.target" "$units/sora-session.target"
+put 644 "$repo/examples/config.gruvbox.toml" "$share/sora/config.toml"
+put 644 "$repo/examples/quickshell-sora-demo/shell.qml" "$share/sora/quickshell/sora-demo/shell.qml"
+
+[ -n "$destdir" ] && exit 0
+
+"$bin/sora-session" --setup-user
+
+have() { local name; for name; do command -v "$name" >/dev/null && return 0; done; return 1; }
+missing() { echo "  - $1"; }
+echo
+echo "sora is installed. Log out and pick \"sora\" in your login manager,"
+echo "or run sora-session from a TTY."
+echo "Optional programs that are not installed:"
+have swaylock hyprlock gtklock waylock || missing "a locker (swaylock): ctrl+alt+l cannot lock without it"
+have quickshell || missing "quickshell: the bar"
+have kitty foot alacritty wezterm xterm || missing "a terminal (kitty or foot): alt+enter"
+have fuzzel wofi rofi || missing "a launcher (fuzzel): alt+d"
+have Xwayland || missing "Xwayland: X11 applications"
+have swaybg || missing "swaybg: wallpaper"
+have grim || missing "grim: screenshots"
+have wpctl || missing "wpctl (wireplumber): volume keys"
+have brightnessctl || missing "brightnessctl: brightness keys"
+echo "  (end of list)"

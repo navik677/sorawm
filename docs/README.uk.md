@@ -59,7 +59,8 @@
 - Керування виводами: `wl_output` v4 + `zxdg_output_manager_v1` v3,
   дробове масштабування від батьківської сесії (HiDPI)
 - Блокування сесії: сервер `ext_session_lock_v1` (екрани блокування
-  рендеряться поверх усього; мертві lock-клієнти розблоковують автоматично)
+  рендеряться поверх усього; після падіння локера сесія лишається
+  заблокованою, а локер можна перезапустити хоткеєм)
 - Запобігання простою (idle inhibition): `zwp_idle_inhibit_manager_v1` і
   `ext_idle_notify_v1` (дає змогу шеллам/демонам бачити реальну активність)
 - Буфер обміну й активація: `wl_data_device`, primary selection
@@ -160,11 +161,19 @@ cargo build --release  # → target/release/sora
 ### Встановлення
 
 ```sh
-cargo install --path crates/sora
-cargo install --path crates/sora-cli
+packaging/install.sh
 ```
 
-Встановлює `sora` і `sora-cli` до `~/.cargo/bin`.
+Один крок: збирає release-бінарники, встановлює `sora`, `sora-cli` і
+`sora-session` до `/usr/local/bin` (попросить `sudo`), реєструє сесію **sora**
+для менеджерів входу (SDDM, GDM, фронтенди greetd) і створює стандартний
+конфіг та бар Gruvbox/amber у `~/.config` — наявні файли там ніколи не
+перезаписуються. Також показує, яких необов'язкових програм бракує (локер,
+бар, лаунчер, термінал).
+
+Далі вийдіть із сесії та оберіть **sora** або виконайте `exec sora-session`
+у TTY. `packaging/install.sh --uninstall` видаляє системні файли; `--help`
+описує `--prefix`, `--destdir` (для пакувальників) і `--no-build`.
 
 ## Запуск
 
@@ -193,16 +202,31 @@ sora --drm            # або SORA_BACKEND=drm sora
 ```
 
 Запускається з активного TTY-логіну (або через display manager), не зсередини
-графічної сесії. Для входу через display manager:
+графічної сесії. Менеджери входу запускають обгортку `sora-session`: вона
+створює відсутній конфіг користувача, налаштовує оточення сесії та пише лог у
+`~/.local/state/sora/session.log` (попередня сесія — `session.log.old`).
 
 ```sh
-packaging/sora-session.sh
-sudo install -m644 packaging/sora-session.desktop \
-  /usr/share/wayland-sessions/sora.desktop
+exec sora-session     # з TTY; `exec`, щоб вихід із sora завершував логін
 ```
 
-Наразі один GPU/один вихід, без hotplug, multi-GPU і dmabuf/EGL у нативному
-бекенді (клієнти йдуть через `wl_shm`).
+greetd із tuigreet: `tuigreet --sessions /usr/share/wayland-sessions` або
+напряму `command = "sora-session"`. `ctrl+alt+F1`…`F12` перемикають віртуальні
+термінали.
+
+Hotplug виходів і multi-GPU ще не реалізовані, а нативний бекенд ще потребує
+перевірки на реальному залізі: тримайте встановленою іншу сесію.
+
+### Екран блокування
+
+`ctrl+alt+l` або `sora-cli lock` запускає `[lock] command`; за замовчуванням —
+перший установлений із `swaylock`, `hyprlock`, `gtklock`, `waylock`. Підходить
+будь-який клієнт `ext-session-lock-v1`.
+
+Якщо локер упав, сесія **лишається заблокованою** на темно-червоному екрані,
+як вимагає протокол. Натисніть `ctrl+alt+l`, щоб запустити локер знову (тут ця
+комбінація працює завжди, навіть якщо її немає у ваших біндах), або виконайте
+`sora-cli lock` з іншого TTY чи через SSH. Розблокувати сесію може лише локер.
 
 ### Із оболонкою (демо-бар Quickshell)
 
@@ -332,9 +356,13 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
+# Локер для ctrl+alt+l / `sora-cli lock`.
+[lock]
+command = "swaylock"
+
 [autostart]
 exec-once = [
-  "quickshell -c sora-shell",
+  "quickshell -c sora-demo",
   "swaybg -i ~/Pictures/wallpaper.png",
   "wl-paste --watch cliphist store",
   "mako",
@@ -388,6 +416,7 @@ scale/refresh монітора без перезапуску; `exec-once` вик
 | `workspace` / `tag` | `arg` | Перемкнутись на воркспейс/тег `arg` |
 | `movetoworkspace` / `movetotag` | `arg` | Перемістити фокусне вікно на воркспейс/тег `arg` |
 | `spawn` | `command` | Запустити команду; дитина отримує Wayland-сокет sora і приєднується до цього композитора |
+| `lock` | — | Запустити локер або перезапустити його після падіння |
 | `exit` | — | Вийти з sora |
 
 ### Бінди за замовчуванням
@@ -411,6 +440,7 @@ scale/refresh монітора без перезапуску; `exec-once` вик
 | `alt` + `k` / `l` | фокус на наступне |
 | `alt shift` + `h` / `j` | обмін із попереднім сусідом |
 | `alt shift` + `k` / `l` | обмін із наступним сусідом |
+| `ctrl alt` + `l` | заблокувати сесію / перезапустити локер, що впав |
 | `alt shift` + `q` | вийти з sora |
 
 ### Миша
@@ -448,6 +478,8 @@ fullscreen — увесь вихід; згорнуті вікна прихова
 | `sora-cli togglefloating` | `ok` | Перемкнути плаваючий режим |
 | `sora-cli close` | `ok` | Закрити фокусне вікно |
 | `sora-cli activewindow` | `title WxH` | Інфо про фокусне вікно (`none`, якщо немає) |
+| `sora-cli lock` | `ok` / `error: ...` | Запустити або перезапустити локер (ніколи не розблоковує) |
+| `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Стан блокування |
 | `sora-cli exit` | `ok` | Вийти з sora |
 | `sora-cli version` | `sora X.Y.Z` | Версія |
 | `subscribe` | потік подій | Довготривалий потік змін стану |

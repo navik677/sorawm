@@ -53,6 +53,7 @@ crates/
   sora/                 the compositor (core only — see philosophy below)
     main.rs               event loop, input routing, render passes, keybind dispatch
     state.rs              protocol handlers, window map, focus, layout glue
+    session_lock.rs       ext-session-lock ownership, locker restart
     layout.rs             pure dwindle/spiral engine — NO wayland deps, unit-tested
     zwlr_toplevel.rs      zwlr-foreign-toplevel-manager server
     ipc.rs                unix-socket control interface (one line in, one line out)
@@ -97,6 +98,8 @@ windows, layer surfaces, focus borders, then the lock screen on top.
 - **Window states are client-driven**: `xdg_toplevel` maximize/fullscreen/
   minimize requests are always honored (a startup guard that ignored them
   broke foreign-toplevel conformance tests — history in HANDOFF).
+- **A locked session stays locked**: only the client holding the lock may
+  unlock it. A dead locker, IPC or a keybind may at most start a new locker.
 - **IPC is line-oriented**: one request per connection, one response
   line. Keep `sora-cli` a thin pass-through; no logic in the client.
 

@@ -64,8 +64,8 @@ El nombre *sora* (空) significa «cielo» en japonés.
 - Gestión de salidas: `wl_output` v4 + `zxdg_output_manager_v1` v3,
   escala fraccionaria heredada de la sesión padre (HiDPI)
 - Bloqueo de sesión: servidor `ext_session_lock_v1` (las pantallas de
-  bloqueo se dibujan por encima de todo; los clientes de bloqueo muertos
-  desbloquean automáticamente)
+  bloqueo se dibujan por encima de todo; si el bloqueador falla, la sesión
+  sigue bloqueada y se puede reiniciar con un atajo)
 - Inhibición y notificación de inactividad: `zwp_idle_inhibit_manager_v1`
   y `ext_idle_notify_v1`
 - Portapapeles y activación: `wl_data_device`, selección primaria
@@ -174,11 +174,19 @@ cargo build --release  # → target/release/sora
 ### Instalar
 
 ```sh
-cargo install --path crates/sora
-cargo install --path crates/sora-cli
+packaging/install.sh
 ```
 
-Instala `sora` y `sora-cli` en `~/.cargo/bin`.
+Un solo paso: compila los binarios release, instala `sora`, `sora-cli` y
+`sora-session` en `/usr/local/bin` (pide `sudo`), registra la sesión **sora**
+para los gestores de inicio (SDDM, GDM, interfaces de greetd) y crea la
+configuración y la barra Gruvbox/ámbar por defecto en `~/.config`; nunca
+sobrescribe archivos existentes. También indica qué programas opcionales
+faltan (bloqueador, barra, lanzador, terminal).
+
+Después cierra la sesión y elige **sora**, o ejecuta `exec sora-session` en una
+TTY. `packaging/install.sh --uninstall` elimina los archivos del sistema;
+`--help` describe `--prefix`, `--destdir` (para empaquetadores) y `--no-build`.
 
 ## Ejecución
 
@@ -209,16 +217,34 @@ sora --drm            # o SORA_BACKEND=drm sora
 ```
 
 Debe iniciarse desde un login activo en TTY (o un gestor de sesiones), no
-desde dentro de una sesión gráfica existente:
+desde dentro de una sesión gráfica existente. Los gestores de inicio arrancan
+el envoltorio `sora-session`: crea la configuración de usuario que falte,
+prepara el entorno de la sesión y registra en
+`~/.local/state/sora/session.log` (sesión anterior: `session.log.old`).
 
 ```sh
-packaging/sora-session.sh
-sudo install -m644 packaging/sora-session.desktop \
-  /usr/share/wayland-sessions/sora.desktop
+exec sora-session     # desde una TTY; `exec` para que salir de sora cierre el login
 ```
 
-Por ahora un solo GPU/salida, sin hotplug, multi-GPU ni dmabuf/EGL en el
-backend nativo (los clientes usan `wl_shm`).
+greetd con tuigreet: `tuigreet --sessions /usr/share/wayland-sessions`, o
+directamente `command = "sora-session"`. `ctrl+alt+F1`…`F12` cambian de terminal
+virtual.
+
+La conexión en caliente de salidas y multi-GPU aún no están implementadas, y el
+backend nativo todavía necesita pruebas en hardware real: conserva otra sesión
+instalada.
+
+### Pantalla de bloqueo
+
+`ctrl+alt+l` o `sora-cli lock` ejecuta `[lock] command`; por defecto, el primero
+instalado de `swaylock`, `hyprlock`, `gtklock` y `waylock`. Sirve cualquier
+cliente `ext-session-lock-v1`.
+
+Si el bloqueador falla, la sesión **sigue bloqueada** en una pantalla rojo
+oscuro, como exige el protocolo. Pulsa `ctrl+alt+l` para iniciarlo de nuevo (ahí
+este atajo funciona siempre, aunque no esté en tus atajos), o ejecuta
+`sora-cli lock` desde otra TTY o por SSH. Solo un bloqueador puede desbloquear
+la sesión.
 
 ### Con un shell (barra de demostración Quickshell)
 
@@ -351,9 +377,13 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
+# Bloqueador para ctrl+alt+l / `sora-cli lock`.
+[lock]
+command = "swaylock"
+
 [autostart]
 exec-once = [
-  "quickshell -c sora-shell",
+  "quickshell -c sora-demo",
   "swaybg -i ~/Pictures/wallpaper.png",
   "wl-paste --watch cliphist store",
   "mako",
@@ -407,6 +437,7 @@ envió `app_id` y título).
 | `workspace` / `tag` | `arg` | Cambia al espacio/etiqueta `arg` |
 | `movetoworkspace` / `movetotag` | `arg` | Mueve la ventana enfocada al espacio/etiqueta `arg` |
 | `spawn` | `command` | Ejecuta un comando; el proceso hijo recibe el socket Wayland de sora, así que se une a este compositor |
+| `lock` | — | Inicia el bloqueador, o lo reinicia tras un fallo |
 | `exit` | — | Sale de sora |
 
 ### Atajos predeterminados
@@ -430,6 +461,7 @@ una sesión independiente mediante entradas `[[bind]]`.
 | `alt` + `k` / `l` | foco en la siguiente |
 | `alt shift` + `h` / `j` | intercambia con la vecina anterior |
 | `alt shift` + `k` / `l` | intercambia con la vecina siguiente |
+| `ctrl alt` + `l` | bloquea la sesión / reinicia un bloqueador caído |
 | `alt shift` + `q` | sale de sora |
 
 ### Ratón
@@ -469,6 +501,8 @@ reenvía sus argumentos tal cual:
 | `sora-cli togglefloating` | `ok` | Alterna flotante |
 | `sora-cli close` | `ok` | Cierra la ventana enfocada |
 | `sora-cli activewindow` | `title WxH` | Información de la ventana enfocada (`none` si no hay) |
+| `sora-cli lock` | `ok` / `error: ...` | Inicia o reinicia el bloqueador (nunca desbloquea) |
+| `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Estado del bloqueo |
 | `sora-cli exit` | `ok` | Sale de sora |
 | `sora-cli version` | `sora X.Y.Z` | Versión |
 | `subscribe` | flujo de eventos | Flujo duradero de cambios de estado |

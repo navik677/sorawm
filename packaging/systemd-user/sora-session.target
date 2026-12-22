@@ -1,6 +1,5 @@
 [Unit]
 Description=sora Wayland compositor session
 Documentation=https://github.com/navik677/sorawm
-Requires=graphical-session.target
+BindsTo=graphical-session.target
 After=graphical-session-pre.target
-Wants=graphical-session.target

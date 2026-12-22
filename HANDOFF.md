@@ -158,7 +158,7 @@ file map. The roadmap (milestones M0–M6) lives in
   smithay SessionLockManagerState; lock grabs keyboard focus for the lock
   screen and renders it as a full-output overlay above layer surfaces;
   pointer_focus routes to the lock screen while locked; keybinds inert;
-  dead lock surfaces auto-unlock. Verified E2E with `sora-client --lock`
+  dead lock surfaces auto-unlock (superseded, see "Setup and use"). Verified E2E with `sora-client --lock`
   (protocol-compliant test client): lock screen covers the output,
   unlock restores the desktop.
   - smithay gotcha: `LockSurface::send_configure` is a no-op until the
@@ -807,12 +807,36 @@ Known and left alone:
 - Corner cut-outs repaint the *wallpaper*, so a floating window over a tile
   shows wallpaper in its corners, and blur does not include windows below.
   Needs per-element clipping (niri-style).
-- Offscreen/blur textures are reallocated every frame (freed by smithay on
-  the next frame: churn, not a leak).
-- A dead lock client auto-unlocks the session, contrary to the
-  ext-session-lock spec. Owner decision needed.
-- XWayland client scale is only set at startup, not on scale hot-reload.
 - Not verified: DRM on real hardware, wlcs gate (no binary here).
+
+## Setup and use (2026-12-22)
+
+Owner decision: a crashed locker keeps the session locked, per spec.
+
+- `session_lock.rs` owns the lock logic. `LockControl::holder` is the
+  `ExtSessionLockV1` that locked the session; `locked && holder == None` means
+  the locker died. A new lock request is accepted only in that state.
+- The `ExtSessionLockV1` dispatch is implemented by hand instead of through
+  `delegate_session_lock!`: smithay calls `unlock()` for every lock object,
+  including one whose request was denied, so any client could have unlocked
+  the session. Only requests from the holder are honoured now.
+- `start_locker` runs `[lock] command` and is shared by the `lock` action, IPC
+  `lock` and the built-in `ctrl+alt+l`. It refuses while a locker is alive and
+  is debounced for 1 s. All other binds stay inert while locked.
+- `BackdropCache` (`render.rs`) keeps the background and Kawase textures. The
+  key is id/commit/geometry/src/alpha of the background elements plus the clear
+  colour; blur additionally depends on radius and passes.
+- `set_xwayland_scale` must run before the output scale changes and sends new
+  pixel geometry to X11 windows, whose logical geometry did not change.
+- `sora-session` is the only session entry point. It exports `SORA_SESSION=1`;
+  the default autostart touches the user's D-Bus/systemd environment only when
+  that is set, so a nested sora never does.
+- `.desktop` files contain `@BINDIR@`, filled in by `install.sh`.
+- Test note: `wtype` uploads its own keymap with arbitrary keycodes, so sora's
+  keycode-based binds ignore it. Use a virtual keyboard with an evdev keymap.
+
+Not verified: greetd/SDDM login, VT switching and DRM on real hardware; the
+wlcs gate (no binary on this machine).
 
 ## File map
 
@@ -820,10 +844,12 @@ Known and left alone:
 - `crates/sora/src/main.rs` — entry, event loop, input routing, rendering
 - `crates/sora/src/render.rs` — GLES scene, rounded corners, borders, blur, winit frame
 - `crates/sora/src/state.rs` — compositor state, window map, protocol handlers, focus
+- `crates/sora/src/session_lock.rs` — ext-session-lock: ownership, crash handling, locker restart
+- `packaging/install.sh` — one-step installer; `packaging/sora-session.sh` — session wrapper
 - `crates/sora/src/layout.rs` — spiral/master/grid layout engine (pure logic + tests)
 - `.github/workflows/ci.yml` — fmt + clippy + build
 - `AGENTS.md` — agent workflow rules, invariants, gotchas
 - `STATUS.md` — code audit findings, open bugs, and tech debt tracker
-- `examples/config.gruvbox.toml` — warm Gruvbox/amber example config
+- `examples/config.gruvbox.toml` — default config installed for users (warm Gruvbox/amber)
 - `HANDOFF.md` — this file
 - `PLAN.md` — pointer to roadmap + handoff
