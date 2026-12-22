@@ -1,32 +1,44 @@
 //! Unix-socket control interface, hyprctl-style.
 //!
 //! One request per connection: a single text line, one line of response.
+//! A long-lived `subscribe` connection receives state-change events.
 //! The socket lives in `$XDG_RUNTIME_DIR` (fallback `/tmp`).
 
 use std::{
-    io::{ErrorKind, Read, Write},
+    cell::{Cell, RefCell},
+    io::{self, ErrorKind, Read, Write},
+    os::fd::{AsFd, BorrowedFd},
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
-    time::{Duration, Instant},
+    rc::Rc,
 };
 
-use crate::state::Sora;
+use calloop::{LoopHandle, PostAction, generic::Generic};
+use smithay::utils::Rectangle;
 
-/// How long a connection may take to deliver its request line before it is
-/// processed with whatever was received (or dropped if empty).
-const REQUEST_TIMEOUT: Duration = Duration::from_millis(200);
+use crate::{App, state::Sora};
+
+/// Maximum bytes accepted for a single request line.
 const MAX_REQUEST_BYTES: usize = 1024;
 
-/// A connection being read incrementally without blocking the main loop.
-struct PendingConnection {
-    stream: UnixStream,
-    buf: Vec<u8>,
-    deadline: Instant,
+/// A unix stream shared between a calloop source and the subscriber list.
+#[derive(Clone)]
+struct SharedStream(Rc<UnixStream>);
+
+impl AsFd for SharedStream {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+fn write_stream(stream: &SharedStream, bytes: &[u8]) -> io::Result<()> {
+    let mut writer: &UnixStream = &stream.0;
+    writer.write_all(bytes)
 }
 
 /// A long-lived `subscribe` connection receiving state-change events.
 struct Subscriber {
-    stream: UnixStream,
+    stream: SharedStream,
     last_workspace: String,
     last_active: String,
 }
@@ -70,121 +82,176 @@ pub fn socket_path() -> PathBuf {
     base.join("sora.sock")
 }
 
-/// Non-blocking server; `poll` is called from the main loop.
+/// Server state kept by the compositor; the listener and per-connection
+/// event sources are owned by the calloop loop.
 pub struct IpcServer {
-    listener: UnixListener,
-    pending: Vec<PendingConnection>,
-    subscribers: Vec<Subscriber>,
+    subscribers: RefCell<Vec<Subscriber>>,
+}
+
+/// One accepted IPC connection handled by calloop as its own source.
+struct IpcConn {
+    stream: SharedStream,
+    buf: RefCell<Vec<u8>>,
+    subscribed: Cell<bool>,
+}
+
+impl AsFd for IpcConn {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.stream.as_fd()
+    }
+}
+
+/// Binds the IPC listener and registers it (and every accepted connection)
+/// in the calloop event loop.
+pub fn install(handle: &LoopHandle<'static, App>) -> Option<IpcServer> {
+    let path = socket_path();
+    // Replace a stale socket from a previous instance.
+    if path.exists() {
+        std::fs::remove_file(&path).ok()?;
+    }
+    let listener = UnixListener::bind(&path).ok()?;
+    listener.set_nonblocking(true).ok()?;
+    tracing::info!(path = %path.display(), "ipc listening");
+
+    let accept_handle = handle.clone();
+    handle
+        .insert_source(
+            Generic::new(listener, calloop::Interest::READ, calloop::Mode::Level),
+            move |_, listener, _app: &mut App| {
+                loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            if stream.set_nonblocking(true).is_err() {
+                                continue;
+                            }
+                            let conn = IpcConn {
+                                stream: SharedStream(Rc::new(stream)),
+                                buf: RefCell::new(Vec::new()),
+                                subscribed: Cell::new(false),
+                            };
+                            let inserted = accept_handle.insert_source(
+                                Generic::new(conn, calloop::Interest::READ, calloop::Mode::Level),
+                                |_, conn, app: &mut App| Ok(conn.on_readable(app)),
+                            );
+                            if let Err(err) = inserted {
+                                tracing::warn!(error = %err, "failed to register ipc connection");
+                            }
+                        }
+                        Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                        Err(_) => break,
+                    }
+                }
+                Ok(PostAction::Continue)
+            },
+        )
+        .ok()?;
+    Some(IpcServer {
+        subscribers: RefCell::new(Vec::new()),
+    })
+}
+
+impl IpcConn {
+    /// Reads whatever is available without blocking and handles a complete
+    /// request line. Returns a calloop action: pending/subscribed connections
+    /// stay registered, answered one-shot connections are removed.
+    fn on_readable(&self, app: &mut App) -> PostAction {
+        let mut tmp = [0u8; 256];
+        if self.subscribed.get() {
+            // Subscribers only write; readable means EOF or unexpected input.
+            let mut reader: &UnixStream = &self.stream.0;
+            match reader.read(&mut tmp) {
+                Ok(0) => {
+                    if let Some(ipc) = &app.ipc {
+                        ipc.remove_subscriber(&self.stream);
+                    }
+                    let _ = self.stream.0.shutdown(std::net::Shutdown::Both);
+                    return PostAction::Remove;
+                }
+                Ok(_) => return PostAction::Continue,
+                Err(err) if err.kind() == ErrorKind::WouldBlock => return PostAction::Continue,
+                Err(_) => {
+                    if let Some(ipc) = &app.ipc {
+                        ipc.remove_subscriber(&self.stream);
+                    }
+                    return PostAction::Remove;
+                }
+            }
+        }
+        loop {
+            let mut reader: &UnixStream = &self.stream.0;
+            match reader.read(&mut tmp) {
+                Ok(0) => {
+                    if self.buf.borrow().is_empty() {
+                        return PostAction::Remove;
+                    }
+                    break;
+                }
+                Ok(n) => {
+                    let mut buf = self.buf.borrow_mut();
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.contains(&b'\n') || buf.len() >= MAX_REQUEST_BYTES {
+                        break;
+                    }
+                }
+                Err(err) if err.kind() == ErrorKind::WouldBlock => return PostAction::Continue,
+                Err(_) => return PostAction::Remove,
+            }
+        }
+
+        let request = {
+            let buf = self.buf.borrow();
+            String::from_utf8_lossy(&buf).trim().to_string()
+        };
+        self.buf.borrow_mut().clear();
+        if request.is_empty() {
+            return PostAction::Continue;
+        }
+        if request == "subscribe" {
+            tracing::debug!("ipc subscribe");
+            let ws = workspace_line(&app.state);
+            let aw = active_window_line(&app.state);
+            let init = format!("{ws}\n{aw}\n");
+            if write_stream(&self.stream, init.as_bytes()).is_err() {
+                return PostAction::Remove;
+            }
+            if let Some(ipc) = &app.ipc {
+                ipc.add_subscriber(self.stream.clone(), ws, aw);
+            }
+            self.subscribed.set(true);
+            return PostAction::Continue;
+        }
+        tracing::debug!(%request, "ipc request");
+        let response = process(&mut app.state, &request);
+        let _ = write_stream(&self.stream, format!("{response}\n").as_bytes());
+        let _ = self.stream.0.shutdown(std::net::Shutdown::Write);
+        PostAction::Remove
+    }
 }
 
 impl IpcServer {
-    pub fn bind() -> Option<Self> {
-        let path = socket_path();
-        // Replace a stale socket from a previous instance.
-        if path.exists() {
-            std::fs::remove_file(&path).ok()?;
-        }
-        let listener = UnixListener::bind(&path).ok()?;
-        // Non-blocking: the main loop polls once per frame and must never
-        // stall on an empty queue.
-        listener.set_nonblocking(true).ok()?;
-        tracing::info!(path = %path.display(), "ipc listening");
-        Some(Self {
-            listener,
-            pending: Vec::new(),
-            subscribers: Vec::new(),
-        })
+    fn add_subscriber(&self, stream: SharedStream, ws: String, aw: String) {
+        self.subscribers.borrow_mut().push(Subscriber {
+            stream,
+            last_workspace: ws,
+            last_active: aw,
+        });
     }
 
-    /// Accepts and answers any pending connection without ever blocking the
-    /// main loop: reads are non-blocking and incomplete requests stay queued
-    /// until their newline/EOF or the request timeout.
-    pub fn poll(&mut self, state: &mut Sora) {
-        loop {
-            match self.listener.accept() {
-                Ok((stream, _)) => {
-                    if stream.set_nonblocking(true).is_err() {
-                        continue;
-                    }
-                    self.pending.push(PendingConnection {
-                        stream,
-                        buf: Vec::new(),
-                        deadline: Instant::now() + REQUEST_TIMEOUT,
-                    });
-                }
-                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
-                Err(_) => break,
-            }
-        }
+    fn remove_subscriber(&self, stream: &SharedStream) {
+        self.subscribers
+            .borrow_mut()
+            .retain(|sub| !Rc::ptr_eq(&sub.stream.0, &stream.0));
+    }
 
-        let mut i = 0;
-        while i < self.pending.len() {
-            let mut ready = false;
-            let mut buf = [0u8; 256];
-            loop {
-                match self.pending[i].stream.read(&mut buf) {
-                    Ok(0) => {
-                        ready = true;
-                        break;
-                    }
-                    Ok(n) => {
-                        self.pending[i].buf.extend_from_slice(&buf[..n]);
-                        if self.pending[i].buf.contains(&b'\n')
-                            || self.pending[i].buf.len() >= MAX_REQUEST_BYTES
-                        {
-                            ready = true;
-                            break;
-                        }
-                    }
-                    Err(err) if err.kind() == ErrorKind::WouldBlock => break,
-                    Err(_) => {
-                        ready = true;
-                        break;
-                    }
-                }
-            }
-            if !ready && Instant::now() >= self.pending[i].deadline {
-                ready = true;
-            }
-            if !ready {
-                i += 1;
-                continue;
-            }
-            let mut connection = self.pending.remove(i);
-            let request = String::from_utf8_lossy(&connection.buf);
-            let request = request.trim();
-            if request.is_empty() {
-                continue;
-            }
-            if request == "subscribe" {
-                tracing::debug!("ipc subscribe");
-                let ws = workspace_line(state);
-                let aw = active_window_line(state);
-                let mut stream = connection.stream;
-                let init = format!("{ws}\n{aw}\n");
-                if stream.write_all(init.as_bytes()).is_ok() {
-                    self.subscribers.push(Subscriber {
-                        stream,
-                        last_workspace: ws,
-                        last_active: aw,
-                    });
-                }
-                continue;
-            }
-            tracing::debug!(request, "ipc request");
-            let response = process(state, request);
-            let _ = connection.stream.write_all(response.as_bytes());
-            let _ = connection.stream.write_all(b"\n");
-            let _ = connection.stream.shutdown(std::net::Shutdown::Write);
-        }
-
-        if self.subscribers.is_empty() {
+    /// Pushes changed workspace/active-window lines to all subscribers.
+    pub fn broadcast(&self, state: &Sora) {
+        let mut subscribers = self.subscribers.borrow_mut();
+        if subscribers.is_empty() {
             return;
         }
         let ws = workspace_line(state);
         let aw = active_window_line(state);
-        let mut dead: Vec<usize> = Vec::new();
-        for (index, subscriber) in self.subscribers.iter_mut().enumerate() {
+        subscribers.retain_mut(|subscriber| {
             let mut out = String::new();
             if subscriber.last_workspace != ws {
                 out.push_str(&ws);
@@ -196,13 +263,8 @@ impl IpcServer {
                 out.push('\n');
                 subscriber.last_active = aw.clone();
             }
-            if !out.is_empty() && subscriber.stream.write_all(out.as_bytes()).is_err() {
-                dead.push(index);
-            }
-        }
-        for index in dead.into_iter().rev() {
-            self.subscribers.remove(index);
-        }
+            out.is_empty() || write_stream(&subscriber.stream, out.as_bytes()).is_ok()
+        });
     }
 }
 
@@ -243,7 +305,7 @@ fn process(state: &mut Sora, request: &str) -> String {
             _ => "error: focus needs next|prev".to_string(),
         },
         "togglefloating" => {
-            let area = smithay::utils::Rectangle::from_size(state.output_size);
+            let area = Rectangle::from_size(state.output_size);
             state.toggle_floating(area);
             "ok".to_string()
         }

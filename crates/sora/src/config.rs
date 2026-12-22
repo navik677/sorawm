@@ -80,6 +80,12 @@ pub struct Bind {
     pub action: Action,
 }
 
+/// Input device settings.
+#[derive(Debug, Clone, Default)]
+pub struct InputConfig {
+    pub natural_scroll: bool,
+}
+
 /// Parsed configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -87,7 +93,15 @@ pub struct Config {
     /// Gap between tiled windows (and around the tiling zone), in logical
     /// pixels; each window is inset by `gap / 2` on every side. 0 = none.
     pub gap: i32,
+    pub input: InputConfig,
+    /// Commands executed once at compositor startup.
+    pub autostart: Vec<String>,
     pub binds: Vec<Bind>,
+}
+
+/// Last-modified time of a file, for the config watcher fallback.
+pub fn mtime_of(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
 }
 
 // Linux input keycodes (input-event-codes.h, i.e. evdev — NOT xkb) for
@@ -200,6 +214,8 @@ pub fn default_config() -> Config {
     Config {
         workspaces: 4,
         gap: 0,
+        input: InputConfig::default(),
+        autostart: Vec::new(),
         binds: default_binds(),
     }
 }
@@ -222,6 +238,22 @@ pub fn load(path: &Path) -> Result<Config, String> {
         }
         if let Some(gap) = general.get("gap").and_then(|g| g.as_integer()) {
             config.gap = gap.max(0) as i32;
+        }
+    }
+
+    if let Some(input) = doc.get("input").and_then(|i| i.as_table())
+        && let Some(natural) = input.get("natural_scroll").and_then(|v| v.as_bool())
+    {
+        config.input.natural_scroll = natural;
+    }
+
+    if let Some(autostart) = doc.get("autostart").and_then(|a| a.as_table())
+        && let Some(commands) = autostart.get("exec-once").and_then(|v| v.as_array())
+    {
+        for command in commands.iter().filter_map(|v| v.as_str()) {
+            if !command.trim().is_empty() {
+                config.autostart.push(command.to_string());
+            }
         }
     }
 

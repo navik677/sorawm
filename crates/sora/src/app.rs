@@ -1,0 +1,185 @@
+//! Shared compositor application state and per-dispatch tick.
+
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    time::{Duration, Instant, SystemTime},
+};
+
+use calloop::LoopHandle;
+use notify::{RecommendedWatcher, Watcher};
+use smithay::{
+    backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
+    input::pointer::PointerHandle,
+    reexports::wayland_server::{Client, Display},
+    wayland::session_lock::SessionLockHandler,
+};
+
+use crate::{config, input, ipc, render::render_frame, state::Sora};
+
+pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+
+pub struct App {
+    pub state: Sora,
+    pub backend: WinitGraphicsBackend<GlesRenderer>,
+    pub display: Display<Sora>,
+    pub pointer: PointerHandle<Sora>,
+    pub clients: Vec<Client>,
+    pub ipc: Option<ipc::IpcServer>,
+    pub config_path: PathBuf,
+    pub config_mtime: Option<SystemTime>,
+    pub config_dirty: bool,
+    pub watch_fallback: bool,
+    pub config_watcher: Option<RecommendedWatcher>,
+    pub start: Instant,
+    pub prev: Instant,
+    pub render_debug: bool,
+    pub consumed_keys: HashSet<u32>,
+    pub animating: bool,
+}
+
+impl App {
+    /// Runs one compositor tick after events were dispatched: handles pending
+    /// housekeeping, config reloads, animations, layout and rendering.
+    pub fn tick(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let now = Instant::now();
+        let dt = (now - self.prev).as_secs_f64().min(0.05);
+        self.prev = now;
+
+        self.state.prune_dead();
+        self.state.popup_manager.cleanup();
+
+        // Auto-unlock if the lock client died: no lock surface left alive.
+        if self.state.locked && self.state.lock_surfaces_seen {
+            self.state.lock_surfaces.retain(|ls| ls.alive());
+            if self.state.lock_surfaces.is_empty() {
+                self.state.unlock();
+            }
+        }
+
+        if self.config_dirty {
+            self.config_dirty = false;
+            self.reload_config();
+        } else if self.watch_fallback {
+            let mtime = config::mtime_of(&self.config_path);
+            if mtime != self.config_mtime {
+                self.config_mtime = mtime;
+                self.reload_config();
+            }
+        }
+
+        // Advance animations; keep rendering while any spring moves.
+        let mut animating = false;
+        for entry in self.state.windows.iter_mut() {
+            if entry.alpha.step(dt) {
+                entry.dirty = true;
+                self.state.full_damage = true;
+                animating = true;
+            }
+        }
+        if let Some(anim) = &mut self.state.ws_anim {
+            if anim.spring.step(dt) {
+                self.state.full_damage = true;
+                animating = true;
+            } else {
+                self.state.ws_anim = None;
+                self.state.full_damage = true;
+            }
+        }
+        self.animating = animating;
+
+        if self.state.evict_utility_windows() {
+            self.state.layout_dirty = true;
+        }
+
+        if self.state.layout_dirty {
+            self.state.layout_dirty = false;
+            let output = self.state.output.clone();
+            let mut map = smithay::desktop::layer_map_for_output(&output);
+            map.arrange();
+            let zone = map.non_exclusive_zone();
+            tracing::debug!(?zone, "tiling zone");
+            self.state.last_tiling_zone = Some(zone);
+            self.state
+                .apply_layout(smithay::utils::Rectangle::new(zone.loc, zone.size));
+        }
+
+        render_frame(
+            &mut self.state,
+            &mut self.backend,
+            self.start,
+            self.render_debug,
+        )?;
+
+        // Flush queued Wayland events (frame callbacks, configures, ...).
+        self.display.flush_clients()?;
+        if let Some(ipc) = &self.ipc {
+            ipc.broadcast(&self.state);
+        }
+        Ok(())
+    }
+
+    fn reload_config(&mut self) {
+        let new_config = config::load_or_default(&self.config_path);
+        self.state.config = new_config;
+        let gap = self.state.config.gap;
+        let workspaces = self.state.config.workspaces;
+        self.state.set_workspace_count(workspaces);
+        for layout in &mut self.state.layouts {
+            layout.set_gap(gap);
+        }
+        self.state.layout_dirty = true;
+        self.state.full_damage = true;
+        tracing::info!(gap, workspaces, "config reloaded");
+    }
+}
+
+/// Installs a `notify` file watcher for the config directory, bridged into
+/// calloop via a channel. Returns the watcher handle (keep it alive) and
+/// whether the mtime fallback is needed.
+pub fn install_config_watcher(
+    handle: &LoopHandle<'static, App>,
+    config_path: &std::path::Path,
+) -> (bool, Option<RecommendedWatcher>) {
+    let (tx, rx) = calloop::channel::channel::<()>();
+    if handle
+        .insert_source(rx, |event, _, app: &mut App| match event {
+            calloop::channel::Event::Msg(()) => app.config_dirty = true,
+            calloop::channel::Event::Closed => app.watch_fallback = true,
+        })
+        .is_err()
+    {
+        return (true, None);
+    }
+    let dir = config_path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let _ = std::fs::create_dir_all(&dir);
+    let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        if let Ok(event) = res
+            && !event.kind.is_access()
+        {
+            let _ = tx.send(());
+        }
+    });
+    let mut watcher = match watcher {
+        Ok(watcher) => watcher,
+        Err(err) => {
+            tracing::warn!(error = %err, "config watcher unavailable, falling back to polling");
+            return (true, None);
+        }
+    };
+    if let Err(err) = watcher.watch(&dir, notify::RecursiveMode::NonRecursive) {
+        tracing::warn!(error = %err, dir = %dir.display(), "config watch failed, falling back to polling");
+        return (true, None);
+    }
+    (false, Some(watcher))
+}
+
+/// Spawns all configured autostart commands once.
+pub fn run_autostart(state: &Sora) {
+    for command in &state.config.autostart {
+        input::spawn_command(command, &state.wayland_display);
+    }
+}
