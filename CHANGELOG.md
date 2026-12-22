@@ -7,7 +7,8 @@
 - **Dragging tiles**: `drag_modifier` + left button lifts a tile and tiles it
   again where it is dropped; with the right button its nearest borders move
   (`spiral`). Clicks with the modifier held no longer reach a tiled window.
-- **Wallpaper picker**, `sora-wallpaper pick`: a grid of thumbnails with search.
+- **Wallpaper picker**, `sora-wallpaper pick`: a carousel of thumbnails with
+  search, framed like your windows; the desktop previews the picture in the middle.
   The choice is restored at login; `random` and `set FILE` work from binds.
 - **Colours from the wallpaper**: borders, demo bar, OSD and lock screen follow the
   picture, with include files for kitty, fuzzel and dunst. sora reads

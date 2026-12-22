@@ -22,7 +22,7 @@ use std::{
 use palette::Palette;
 
 const USAGE: &str = "usage: sora-wallpaper COMMAND
-  pick       choose a wallpaper from a grid of thumbnails
+  pick       choose a wallpaper from a carousel of thumbnails
   set FILE   use this picture
   random     use another picture from the folder
   restore    use the last chosen picture again (for [autostart])
@@ -42,7 +42,7 @@ fn main() -> ExitCode {
             args.get(1),
             args.len(),
         ) {
-            (Some("pick"), None, _) => pick(),
+            (Some("pick"), None, _) => pick(&setup.options),
             (Some("set"), Some(file), 2) => setup.set(Path::new(file)),
             (Some("random"), None, _) => setup.random(),
             (Some("restore"), None, _) => setup.restore(),
@@ -75,13 +75,15 @@ struct Setup {
     options: Options,
 }
 
-/// `[wallpaper]` in config.toml.
+/// `[wallpaper]` in config.toml, and the window frame for the picker.
 #[derive(Debug, PartialEq)]
 struct Options {
     directory: PathBuf,
     default: Option<PathBuf>,
     theme: bool,
     on_change: Option<String>,
+    border_width: i64,
+    border_radius: i64,
 }
 
 impl Options {
@@ -100,11 +102,18 @@ impl Options {
                 None => PathBuf::from(text),
             })
         };
+        let number = |section: &str, key: &str| doc.get(section)?.get(key)?.as_integer();
         Self {
             directory: path("directory").unwrap_or_else(|| home.join("Pictures/Wallpapers")),
             default: path("default"),
             theme: get("theme").and_then(|v| v.as_bool()).unwrap_or(true),
             on_change: string("on_change").map(str::to_string),
+            // Names, defaults and limits as in sora itself.
+            border_width: number("appearance", "border_width")
+                .or_else(|| number("decoration", "border_width"))
+                .map_or(2, |width| width.clamp(0, 32)),
+            border_radius: number("appearance", "border_radius")
+                .map_or(10, |radius| radius.clamp(0, 128)),
         }
     }
 }
@@ -271,7 +280,7 @@ impl Setup {
 }
 
 /// Replaces this process with the picker. A second one is not started.
-fn pick() -> Result<()> {
+fn pick(options: &Options) -> Result<()> {
     let exe = env::current_exe().map_err(|err| err.to_string())?;
     let bin = exe.parent().unwrap_or(Path::new("/"));
     let picker = [
@@ -286,6 +295,8 @@ fn pick() -> Result<()> {
         .args(["--no-duplicate", "-p"])
         .arg(picker)
         .env("SORA_WALLPAPER", exe)
+        .env("SORA_BORDER_WIDTH", options.border_width.to_string())
+        .env("SORA_BORDER_RADIUS", options.border_radius.to_string())
         .exec();
     Err(format!("cannot start quickshell: {err}"))
 }
@@ -355,6 +366,8 @@ mod tests {
             default: None,
             theme: true,
             on_change: None,
+            border_width: 2,
+            border_radius: 10,
         };
         for text in [
             "",
@@ -365,12 +378,14 @@ mod tests {
             assert_eq!(Options::parse(text, home), defaults, "{text}");
         }
         let options = Options::parse(
-            "[wallpaper]\ndirectory = \"/w\"\ndefault = \"~/a.png\"\ntheme = false\non_change = \"x\"",
+            "[wallpaper]\ndirectory = \"/w\"\ndefault = \"~/a.png\"\ntheme = false\non_change = \"x\"\n\
+             [appearance]\nborder_radius = 0\nborder_width = 900\n[decoration]\nborder_width = 1",
             home,
         );
         assert_eq!(options.directory, Path::new("/w"));
         assert_eq!(options.default, Some(PathBuf::from("/home/me/a.png")));
         assert!(!options.theme);
         assert_eq!(options.on_change.as_deref(), Some("x"));
+        assert_eq!((options.border_width, options.border_radius), (32, 0));
     }
 }

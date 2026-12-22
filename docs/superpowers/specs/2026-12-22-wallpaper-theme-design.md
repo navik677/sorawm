@@ -5,8 +5,8 @@ the colours of the whole desktop follow it.
 
 ## Behaviour
 
-- A Quickshell overlay: thumbnail grid, current picture marked, type to search,
-  arrows or mouse, Enter/click applies, Ctrl+R random, Esc closes.
+- A Quickshell panel above the bar: thumbnail carousel, live preview on the desktop,
+  current picture marked, type to search, arrows, wheel or mouse, Enter/click applies, Ctrl+R random, Esc closes.
 - `sora-wallpaper pick | set FILE | random | restore | list | current`.
 - `[wallpaper]` in config.toml: `directory`, `default`, `theme`, `on_change`.
 - The choice is restored at login; a missing file falls back to `default`.

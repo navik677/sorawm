@@ -337,16 +337,17 @@ la sesión.
 ### Fondo de pantalla y tema de colores
 
 ```sh
-sora-wallpaper pick        # cuadrícula de miniaturas con búsqueda
+sora-wallpaper pick        # carrusel de miniaturas con búsqueda
 sora-wallpaper set FILE
 sora-wallpaper random
 sora-wallpaper restore     # la última elección; para [autostart]
 ```
 
-En la cuadrícula escribe para buscar, muévete con las flechas o el ratón y aplica
-con `Enter` o un clic; `Ctrl+R` elige una imagen al azar y `Esc` cierra. En la
+Sobre la barra se abre un panel con el mismo marco que las ventanas (`[appearance]`)
+y el escritorio muestra la imagen del centro. Escribe para buscar, muévete con las
+flechas o la rueda y aplica con `Enter` o un clic; `Ctrl+R` elige una imagen al azar y `Esc` cierra. En la
 configuración incluida son `alt+w` (elegir) y `alt+shift+w` (al azar). Admite
-JPEG, PNG y WebP; `swaybg` dibuja la imagen y `quickshell` la cuadrícula.
+JPEG, PNG y WebP; `swaybg` dibuja la imagen y `quickshell` el panel.
 
 Los colores del escritorio siguen a la imagen: bordes de ventana, barra de
 demostración, indicadores y `sora-lock`, que además muestra el fondo si no se

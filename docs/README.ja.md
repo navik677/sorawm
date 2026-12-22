@@ -322,16 +322,17 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 ### 壁紙と配色テーマ
 
 ```sh
-sora-wallpaper pick        # 検索付きのサムネイル一覧
+sora-wallpaper pick        # 検索付きのサムネイルカルーセル
 sora-wallpaper set FILE
 sora-wallpaper random
 sora-wallpaper restore     # 最後に選んだ壁紙（[autostart] 用）
 ```
 
-一覧では文字入力で検索、矢印キーかマウスで移動、`Enter` かクリックで適用、
+バーの上にウィンドウと同じ枠（`[appearance]`）のパネルが開き、中央の画像が
+デスクトップにプレビュー表示されます。文字入力で検索、矢印キーかホイールで移動、`Enter` かクリックで適用、
 `Ctrl+R` でランダム、`Esc` で閉じます。付属の設定では `alt+w`（選択）と
 `alt+shift+w`（ランダム）です。JPEG、PNG、WebP に対応し、描画は `swaybg`、
-一覧は `quickshell` が行います。
+パネルは `quickshell` が表示します。
 
 デスクトップの配色は画像に従います。対象はウィンドウの枠、デモバー、OSD、
 `sora-lock` です。`[lock] background` が無ければ `sora-lock` も壁紙を表示します。

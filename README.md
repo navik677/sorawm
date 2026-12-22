@@ -332,16 +332,17 @@ session.
 ### Wallpaper and colour theme
 
 ```sh
-sora-wallpaper pick        # grid of thumbnails with search
+sora-wallpaper pick        # carousel of thumbnails with search
 sora-wallpaper set FILE
 sora-wallpaper random
 sora-wallpaper restore     # the last choice; used in [autostart]
 ```
 
-In the grid type to search, move with the arrows or the mouse, apply with `Enter`
-or a click, press `Ctrl+R` for a random picture and `Esc` to close. The shipped
+A panel opens above the bar, framed like your windows (`[appearance]` borders); the
+desktop previews the picture in the middle. Type to search, move with the arrows or
+the wheel, apply with `Enter` or a click, press `Ctrl+R` for a random picture and `Esc` to close. The shipped
 configuration binds `alt+w` (choose) and `alt+shift+w` (random). Pictures are
-JPEG, PNG or WebP; `swaybg` draws them and `quickshell` shows the grid.
+JPEG, PNG or WebP; `swaybg` draws them and `quickshell` shows the picker.
 
 The colours of the desktop follow the picture: window borders, demo bar, on-screen
 display and `sora-lock`, which also shows the wallpaper unless `[lock] background`

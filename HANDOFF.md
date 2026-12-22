@@ -936,7 +936,7 @@ wlcs gate (no binary on this machine).
 ## Wallpaper picker and theme (2026-12-22)
 
 - `crates/sora-wallpaper` does everything (`palette.rs` is pure, OKLCH);
-  `examples/quickshell-sora-wallpaper` is only the grid and calls it back through
+  `examples/quickshell-sora-wallpaper` is only the picker window and calls it back through
   `$SORA_WALLPAPER`. The picker runs from the install or checkout directory, not
   from `~/.config`, so updates reach it.
 - `config::apply_theme` copies three colours from `theme.toml` and nothing else:
@@ -954,6 +954,11 @@ wlcs gate (no binary on this machine).
 - Checked in a headless cage with keys: restore, pick, search, random, two at once,
   broken file, live colours of bar, borders, kitty, fuzzel, dunst, lock screen.
   Not verified: DRM, mouse input.
+- Picker redesign: composition after Caelestia's launcher (own code: Caelestia is
+  GPL, sora MIT), look after sora itself. `pick` passes `[appearance]` border width and
+  radius in the environment. The preview is a background-layer window mapped after
+  swaybg; the new swaybg maps above it, so applying does not flicker. Mouse, wheel,
+  errors and a bar at the bottom were checked in a headless cage.
 
 ## Dragging tiles (2026-12-22)
 
