@@ -16,7 +16,7 @@ FloatingWindow {
     Component.onCompleted: Config.watched = true
     Component.onDestruction: Config.watched = false
 
-    readonly property var pages: ["PRESETS", "APPEARANCE", "DISPLAY & INPUT", "SHELL & AI", "KEYBINDS"]
+    readonly property var pages: ["PRESETS", "APPEARANCE", "BAR", "COLOURS & FONT", "DISPLAY & INPUT", "SHELL & AI", "KEYBINDS"]
     property int page: 0
     onPageChanged: view.contentY = 0
 
@@ -65,9 +65,11 @@ FloatingWindow {
                 height: view.contentHeight
                 PresetsPage { width: parent.width; visible: window.page === 0 }
                 AppearancePage { width: parent.width; visible: window.page === 1 }
-                InputPage { width: parent.width; visible: window.page === 2 }
-                ShellPage { width: parent.width; visible: window.page === 3 }
-                KeysPage { width: parent.width; visible: window.page === 4; window: window }
+                BarPage { width: parent.width; visible: window.page === 2 }
+                ColoursPage { width: parent.width; visible: window.page === 3 }
+                InputPage { width: parent.width; visible: window.page === 4 }
+                ShellPage { width: parent.width; visible: window.page === 5 }
+                KeysPage { width: parent.width; visible: window.page === 6; window: window }
             }
             Rectangle {
                 parent: view

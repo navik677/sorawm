@@ -438,6 +438,35 @@ sora-cli preset reset             # config.toml の見た目に戻す
 戻ります。AI カードの更新間隔は `[shell] ai_interval`（15）と `ai_limits_interval`（300）、
 単位は秒です。
 
+このウィンドウで自分だけの見た目も作れます。BAR はバーの位置、スタイル、ラベル、大きさ、
+項目の並び、COLOURS & FONT はライトとダークそれぞれの色とフォント、APPEARANCE はタイリングと
+アニメーションです。SAVE AS PRESET ですべて保存できます。ファイルでは：
+
+```toml
+[shell.bar]
+position = "bottom"      # top, bottom, left, right
+style = "boxes"          # boxes, plain, solid, islands
+labels = "text"          # text, icons (Nerd Font), values
+workspaces = "numbers"   # numbers, dots, roman, kanji
+workspaces_shown = 0     # so many are always there
+size = 28
+font_size = 13
+margin = 0               # more than 0 lets it float
+spacing = 4
+opacity = 0.94           # solid and islands
+clock = "HH:mm"
+date = "ddd dd MMM"
+left = "workspaces title"
+middle = "date clock"
+right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
+# also: launcher media weather theme settings
+
+[shell]
+notifications = "top-right"   # top-left, bottom-left, bottom-right
+osd = "bottom"                # or top
+launcher = "bottom"           # top, center
+```
+
 ### プログラムからの設定変更: overrides.toml
 
 `config.toml` を書き換えるプログラムはありません。`sora-config set キー 値` と `sora-shell` の

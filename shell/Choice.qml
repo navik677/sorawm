@@ -10,7 +10,7 @@ RowLayout {
     signal chosen(var value)
 
     Layout.fillWidth: true
-    spacing: 8
+    spacing: 4
     Repeater {
         model: choice.options
         Box {
@@ -19,10 +19,11 @@ RowLayout {
             Layout.preferredWidth: 1
             Layout.maximumWidth: 120
             implicitHeight: 26
+            padding: 2
             text: modelData.text
             on: modelData.value === choice.value
             onClicked: choice.chosen(modelData.value)
         }
     }
-    Item { Layout.fillWidth: true; Layout.preferredWidth: 0.01 }
+    Item { visible: choice.options.length < 4; Layout.fillWidth: true; Layout.preferredWidth: 0.01 }
 }

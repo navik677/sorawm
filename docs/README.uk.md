@@ -441,6 +441,35 @@ sora сама робить файли з кольорів:
 `overrides.toml`; ↺ повертає те, що в `config.toml`. Як часто оновлюється картка AI:
 `[shell] ai_interval` (15) і `ai_limits_interval` (300), у секундах.
 
+У вікні можна зібрати власний райс: BAR — позиція, стиль, підписи, розмір бара й порядок
+усього на ньому; COLOURS & FONT — окремі кольори для світлої й темної теми та шрифт;
+APPEARANCE — тайлінг і анімації. SAVE AS PRESET зберігає все це. У файлі:
+
+```toml
+[shell.bar]
+position = "bottom"      # top, bottom, left, right
+style = "boxes"          # boxes, plain, solid, islands
+labels = "text"          # text, icons (Nerd Font), values
+workspaces = "numbers"   # numbers, dots, roman, kanji
+workspaces_shown = 0     # so many are always there
+size = 28
+font_size = 13
+margin = 0               # more than 0 lets it float
+spacing = 4
+opacity = 0.94           # solid and islands
+clock = "HH:mm"
+date = "ddd dd MMM"
+left = "workspaces title"
+middle = "date clock"
+right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
+# also: launcher media weather theme settings
+
+[shell]
+notifications = "top-right"   # top-left, bottom-left, bottom-right
+osd = "bottom"                # or top
+launcher = "bottom"           # top, center
+```
+
 ### Зміна налаштувань програмами: overrides.toml
 
 `config.toml` — ваш: жодна програма його не пише. `sora-config set КЛЮЧ ЗНАЧЕННЯ` і

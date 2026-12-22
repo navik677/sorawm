@@ -127,8 +127,8 @@ Scope {
 
     PanelWindow {
         visible: osd.shown || rise.value > 0
-        anchors.bottom: true
-        margins.bottom: 74
+        anchors { bottom: Look.osd === "bottom"; top: Look.osd === "top" }
+        margins { bottom: 74; top: 74 }
         // Fixed: only the box changes its width.
         implicitWidth: 640
         implicitHeight: box.height + 16

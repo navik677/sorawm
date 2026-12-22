@@ -24,6 +24,16 @@ const LOOK: &[&str] = &[
     "appearance.gaps_out",
     "shell.font",
     "shell.opacity",
+    "shell.bar",
+    "shell.notifications",
+    "shell.osd",
+    "shell.launcher",
+    "animations.enabled",
+    "animations.speed",
+    "animations.window_open",
+    "animations.window_close",
+    "animations.window_move",
+    "animations.workspace",
     "wallpaper.light",
     "wallpaper.dark",
     "palette.light",
@@ -424,7 +434,7 @@ mod tests {
         dir.write(CONFIG, CONFIG_TEXT);
         dir.write(
             OVERRIDES,
-            "[palette.light]\naccent = \"#00ff00\"\n[shell]\nopacity = 0.8\n",
+            "[palette.light]\naccent = \"#00ff00\"\n[shell]\nopacity = 0.8\n[shell.bar]\nposition = \"left\"\n[animations.workspace]\nstyle = \"fade\"\n",
         );
         dir.write("night.JPG", "picture");
         let picture = |scheme| (scheme == Scheme::Dark).then(|| dir.0.join("night.JPG"));

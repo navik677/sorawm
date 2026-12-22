@@ -16,6 +16,11 @@ gaps_out = 12
 font = "JetBrainsMono Nerd Font"
 opacity = 0.94
 
+[shell.bar]
+position = "bottom"
+style = "plain"
+labels = "text"
+
 [palette.dark]
 background = "#050b0a"
 surface = "#1d2f29"

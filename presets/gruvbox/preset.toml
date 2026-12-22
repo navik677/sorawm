@@ -16,6 +16,14 @@ gaps_out = 12
 font = "JetBrainsMono Nerd Font"
 opacity = 0.92
 
+[shell.bar]
+position = "top"
+style = "islands"
+margin = 8
+size = 32
+labels = "icons"
+workspaces = "dots"
+
 [wallpaper]
 light = "light.png"
 dark = "dark.png"

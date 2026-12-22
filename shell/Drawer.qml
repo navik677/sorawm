@@ -6,7 +6,7 @@ import QtQuick
 PanelWindow {
     id: drawer
     required property string name
-    /// "left", "right" (at the side), "top" or "bottom" (centered).
+    /// "left", "right" (at the side), "top", "bottom" (centered) or "center".
     property string edge: "bottom"
     property real panelWidth: 380
     /// 0: from top to bottom.
@@ -50,7 +50,7 @@ PanelWindow {
         Item {
             id: zone
             x: drawer.edge === "left" ? 0 : drawer.edge === "right" ? parent.width - width : (parent.width - width) / 2
-            y: drawer.edge === "bottom" ? parent.height - height : 0
+            y: drawer.edge === "bottom" ? parent.height - height : drawer.edge === "center" ? (parent.height - height) / 2 : 0
             width: Math.min(parent.width, drawer.panelWidth + drawer.gap * 2)
             height: drawer.side ? parent.height : panel.height + drawer.gap * 2
         }
@@ -67,8 +67,10 @@ PanelWindow {
             y: {
                 if (drawer.side) return Math.round((parent.height - height) / 2);
                 if (drawer.edge === "top") return drawer.gap - (height + drawer.gap * 2) * (1 - drawer.shown);
+                if (drawer.edge === "center") return Math.round((parent.height - height) / 2 + 40 * (1 - drawer.shown));
                 return parent.height - (height + drawer.gap) * drawer.shown;
             }
+            opacity: drawer.edge === "center" ? Math.min(1, drawer.shown) : 1
             radius: Theme.radius
             color: Theme.panel
             border { width: Theme.border; color: Theme.accent }

@@ -4,14 +4,16 @@ import QtQuick.Layouts
 
 RowLayout {
     id: slide
-    required property string key
+    /// Without one `value` is given and `moved` tells what was chosen.
+    property string key: ""
+    signal moved(real number)
     property real from: 0
     property real to: 100
     property real step: 1
     property real fallback: 0
     property string unit: ""
     readonly property int digits: step < 0.1 ? 2 : step < 1 ? 1 : 0
-    readonly property real value: Number(Config.value(key, fallback))
+    property real value: key ? Number(Config.value(key, fallback)) : fallback
     /// What was chosen here, until the configuration says it too.
     property real chosen: NaN
     readonly property real shown: Number.isNaN(chosen) ? value : chosen
@@ -22,7 +24,8 @@ RowLayout {
         const next = Number((Math.round(Math.max(from, Math.min(to, number)) / step) * step).toFixed(digits));
         if (next === shown) return;
         chosen = next;
-        Config.set(key, next);
+        if (key) Config.set(key, next);
+        moved(next);
     }
 
     Layout.fillWidth: true
@@ -48,7 +51,7 @@ RowLayout {
             onPressed: mouse => move(mouse.x)
             onPositionChanged: mouse => { if (pressed) move(mouse.x); }
             onReleased: settle.restart()
-            onWheel: wheel => slide.choose(slide.shown + Math.sign(wheel.angleDelta.y) * slide.step)
+            // No wheel: it scrolls the page, and would change what it passes over.
         }
     }
     // When it could not be written the old value comes back.

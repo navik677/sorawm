@@ -455,6 +455,36 @@ al momento y se guarda en `overrides.toml`; ↺ vuelve a lo que dice `config.tom
 frecuencia de la tarjeta de IA es `[shell] ai_interval` (15) y `ai_limits_interval` (300),
 en segundos.
 
+La ventana también sirve para crear un aspecto propio: BAR tiene posición, estilo,
+etiquetas, tamaño y orden de todo lo que hay en la barra; COLOURS & FONT, los colores de
+claro y oscuro y la fuente; APPEARANCE, mosaico y animaciones. SAVE AS PRESET lo guarda
+todo. En el archivo:
+
+```toml
+[shell.bar]
+position = "bottom"      # top, bottom, left, right
+style = "boxes"          # boxes, plain, solid, islands
+labels = "text"          # text, icons (Nerd Font), values
+workspaces = "numbers"   # numbers, dots, roman, kanji
+workspaces_shown = 0     # so many are always there
+size = 28
+font_size = 13
+margin = 0               # more than 0 lets it float
+spacing = 4
+opacity = 0.94           # solid and islands
+clock = "HH:mm"
+date = "ddd dd MMM"
+left = "workspaces title"
+middle = "date clock"
+right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
+# also: launcher media weather theme settings
+
+[shell]
+notifications = "top-right"   # top-left, bottom-left, bottom-right
+osd = "bottom"                # or top
+launcher = "bottom"           # top, center
+```
+
 ### Cambiar ajustes desde programas: overrides.toml
 
 `config.toml` es suyo: ningún programa lo escribe. `sora-config set CLAVE VALOR` y los

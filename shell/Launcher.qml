@@ -8,6 +8,7 @@ import QtQuick
 Drawer {
     id: launcher
     name: "launcher"
+    edge: Look.launcher
     panelWidth: 560
     panelHeight: 28 + searchBar.height + (results.length ? Math.min(rows, results.length) * list.rowHeight + 10 : note.visible ? 40 : 0)
 

@@ -1,159 +1,104 @@
+// The bar at one edge of the screen; `Look` says where and how.
 import Quickshell
-import Quickshell.Services.SystemTray
 import Quickshell.Wayland
-import Quickshell.Widgets
 import QtQuick
 
 PanelWindow {
     id: bar
-    anchors { bottom: true; left: true; right: true }
-    implicitHeight: 28
-    exclusiveZone: 28
+    visible: Look.bar
+    anchors {
+        top: Look.position !== "bottom"
+        bottom: Look.position !== "top"
+        left: Look.position !== "right"
+        right: Look.position !== "left"
+    }
+    margins {
+        top: Look.position === "bottom" ? 0 : Look.margin
+        bottom: Look.position === "top" ? 0 : Look.margin
+        left: Look.position === "right" ? 0 : Look.margin
+        right: Look.position === "left" ? 0 : Look.margin
+    }
+    implicitHeight: Look.size
+    implicitWidth: Look.size
+    exclusiveZone: Look.size
     color: "transparent"
     WlrLayershell.namespace: "sora-shell-bar"
 
-    SystemClock { id: clock; precision: SystemClock.Minutes }
+    /// Along the bar.
+    readonly property real length: Look.vertical ? height : width
+    readonly property int edge: Look.style === "solid" || Look.style === "islands" ? 0 : 3
 
-    // Workspaces: the active one plus every occupied one.
-    Row {
+    component Group: Item {
+        id: group
+        required property string name
+        /// Space for the whole group.
+        property real room: 0
+        readonly property bool island: Look.style === "islands" && grid.width > 0 && grid.height > 0
+        readonly property int pad: Look.style === "islands" || Look.style === "solid" ? 6 : 0
+        readonly property real span: Look.vertical ? height : width
+        /// What the others need, without the title that takes the rest.
+        readonly property real others: {
+            let sum = pad * 2;
+            for (let i = 0; i < modules.count; i++) {
+                const item = modules.itemAt(i);
+                if (item?.visible && item.modelData !== "title") sum += item.width + Look.spacing;
+            }
+            return sum;
+        }
+        width: Look.vertical ? Look.size : grid.width + pad * 2
+        height: Look.vertical ? grid.height + pad * 2 : Look.size
+        Rectangle {
+            anchors.fill: parent
+            visible: group.island
+            radius: Math.min(Theme.radius, Look.size / 2)
+            color: Qt.alpha(Theme.background, Look.opacity)
+            border { width: 1; color: Theme.outline }
+        }
+        Grid {
+            id: grid
+            anchors.centerIn: parent
+            columns: Look.vertical ? 1 : 99
+            spacing: Look.spacing
+            horizontalItemAlignment: Grid.AlignHCenter
+            verticalItemAlignment: Grid.AlignVCenter
+            move: Transition { NumberAnimation { properties: "x,y"; duration: Motion.leave; easing.type: Easing.OutCubic } }
+            Repeater {
+                id: modules
+                model: Look.order[group.name]
+                BarModule { room: group.room - group.others }
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: Look.style === "solid"
+        // At the edge of the screen corners would only leave holes.
+        radius: Look.margin ? Math.min(Theme.radius, Look.size / 2) : 0
+        color: Qt.alpha(Theme.background, Look.opacity)
+        border { width: Look.margin ? 1 : 0; color: Theme.outline }
+    }
+    Group {
         id: left
-        anchors { left: parent.left; leftMargin: 3; verticalCenter: parent.verticalCenter }
-        spacing: 4
-        add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Motion.quick } }
-        // Also finishes an `add` it interrupts.
-        move: Transition {
-            NumberAnimation { property: "x"; duration: Motion.leave; easing.type: Easing.OutCubic }
-            NumberAnimation { property: "opacity"; to: 1; duration: Motion.quick }
-        }
-        Repeater {
-            model: Sora.count
-            Box {
-                required property int index
-                visible: index === Sora.active || Sora.occupied.includes(index)
-                implicitWidth: 34
-                text: String(index + 1)
-                on: index === Sora.active
-                tint: on ? Theme.accent : Theme.accentDim
-                onClicked: Sora.call("workspace", index)
-                onScrolled: step => {
-                    const used = [...new Set(Sora.occupied.concat(Sora.active))].sort((a, b) => a - b);
-                    const next = used[used.indexOf(Sora.active) - step];
-                    if (next !== undefined) Sora.call("workspace", next);
-                }
-            }
-        }
-        Box {
-            visible: Sora.title !== ""
-            button: false
-            text: Sora.title
-            tint: Theme.muted
-            maximumWidth: Math.max(0, middle.x - x - left.x - 12)
-        }
+        name: "left"
+        x: Look.vertical ? 0 : bar.edge
+        y: Look.vertical ? bar.edge : 0
+        room: middle.start - bar.edge - 12
     }
-
-    Row {
+    Group {
         id: middle
-        // Centered as long as the right side leaves room.
-        x: Math.min((bar.width - width) / 2, right.x - width - 8)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 4
-        Box { text: Qt.locale("en_US").toString(clock.date, "ddd dd MMM"); onClicked: Panels.toggle("top") }
-        Box { text: Qt.formatTime(clock.date, "HH:mm"); tint: Theme.accentDim; onClicked: Panels.toggle("top") }
+        name: "middle"
+        // Centered as long as the last group leaves room.
+        readonly property real start: Math.min((bar.length - span) / 2, bar.length - bar.edge - right.span - span - 8)
+        x: Look.vertical ? 0 : start
+        y: Look.vertical ? start : 0
+        room: bar.length / 3
     }
-
-    Row {
+    Group {
         id: right
-        anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
-        spacing: 4
-
-        Repeater {
-            model: SystemTray.items
-            Rectangle {
-                id: item
-                required property SystemTrayItem modelData
-                width: 26
-                height: 22
-                radius: Math.min(Theme.radius, height / 2)
-                color: hover.containsMouse ? Theme.surface : Theme.panel
-                border { width: 1; color: Theme.outline }
-                Behavior on color { Tint {} }
-                IconImage { anchors.centerIn: parent; implicitSize: 14; source: item.modelData.icon }
-                QsMenuAnchor { id: menu; menu: item.modelData.menu; anchor.item: item; anchor.edges: Edges.Top | Edges.Left; anchor.gravity: Edges.Top | Edges.Right }
-                MouseArea {
-                    id: hover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                    onClicked: mouse => {
-                        if (item.modelData.hasMenu && (mouse.button === Qt.RightButton || item.modelData.onlyMenu)) menu.open();
-                        else if (mouse.button === Qt.MiddleButton) item.modelData.secondaryActivate();
-                        else item.modelData.activate();
-                    }
-                }
-            }
-        }
-        Box {
-            visible: Recorder.running
-            text: "REC"
-            on: true
-            tint: Theme.alert
-            onClicked: Recorder.toggle()
-        }
-        Box {
-            visible: Sora.keyboard !== ""
-            text: Sora.keyboard.toUpperCase()
-            tint: Sora.caps ? Theme.alert : Theme.accent
-            onClicked: Sora.call("keyboard", "next")
-        }
-        Box {
-            // P1 saver, P2 balanced, P3 performance.
-            text: "P" + (System.profile === "Performance" ? 3 : System.profile === "Balanced" ? 2 : 1)
-            onClicked: System.nextProfile()
-        }
-        Box {
-            visible: Ai.url !== ""
-            text: Ai.status === "up" ? "AI ●" : "AI ○"
-            tint: Ai.tint
-            onClicked: Panels.toggle("dashboard")
-        }
-        Box { text: "CPU " + System.cpu + "%"; onClicked: Panels.toggle("dashboard") }
-        Box { text: "MEM " + System.memoryUsed.toFixed(1) + "G"; onClicked: Panels.toggle("dashboard") }
-        Box {
-            visible: System.charge >= 0
-            text: (System.charging ? "CHR " : "BAT ") + System.charge + "%"
-            tint: System.charge <= 15 && !System.charging ? Theme.alert : Theme.accent
-            onClicked: Panels.toggle("dashboard")
-        }
-        Box {
-            visible: System.brightness >= 0
-            text: "BRI " + Math.round(System.brightness * 100) + "%"
-            onClicked: Panels.toggle("sidebar")
-            onScrolled: step => System.setBrightness(System.brightness + step * 0.05)
-        }
-        Box {
-            text: !System.output ? "VOL --" : System.output.muted ? "MUTED" : "VOL " + Math.round(System.output.volume * 100) + "%"
-            tint: Theme.accentDim
-            onClicked: mouse => {
-                if (mouse.button === Qt.LeftButton) Panels.toggle("sidebar");
-                else if (System.output) System.output.muted = !System.output.muted;
-            }
-            onScrolled: step => { if (System.output) System.setVolume(System.output, System.output.volume + step * 0.05); }
-        }
-        Box {
-            text: System.network || "OFFLINE"
-            maximumWidth: 120
-            tint: System.network ? Theme.accentDim : Theme.alert
-            onClicked: Panels.toggle("sidebar")
-        }
-        Box {
-            readonly property int count: Notifications.all.length
-            text: Notifications.silent ? "DND" : "MSG " + count
-            tint: count && !Notifications.silent ? Theme.accent : Theme.accentDim
-            onClicked: mouse => {
-                if (mouse.button === Qt.LeftButton) Panels.toggle("sidebar");
-                else Notifications.silent = !Notifications.silent;
-            }
-        }
-        Box { text: "PWR"; tint: Theme.accentDim; onClicked: Panels.toggle("session") }
+        name: "right"
+        x: Look.vertical ? 0 : bar.length - span - bar.edge
+        y: Look.vertical ? bar.length - span - bar.edge : 0
+        room: bar.length / 3
     }
 }

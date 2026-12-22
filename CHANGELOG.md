@@ -19,6 +19,9 @@
   of day. `[palette.light]` and `[palette.dark]` fix colours. `sora-shell toggle theme`.
 - **Settings window**: `sora-shell toggle settings` changes presets, look, display, input, shell
   and key combinations; everything works at once and `config.toml` stays as it is.
+- **A bar of your own**: `[shell.bar]` or BAR in the settings: any edge of the screen, four styles, icons,
+  size, distance, clock format, and which modules are on it in which order. Also single colours, font,
+  tiling, animations, and where notifications, volume and launcher appear. Presets carry all of it.
 - The refresh rate and tap-to-click change without a new login; `sora-cli output` lists the rates.
 - Windows of one fixed size float; a `[[window_rule]]` with `floating = false` tiles them.
 - Programs can ask for all keys while focused (keyboard-shortcuts-inhibit), like virtual machines.

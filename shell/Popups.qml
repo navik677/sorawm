@@ -1,4 +1,4 @@
-// New notifications in the top right corner.
+// New notifications in a corner of the screen.
 import Quickshell
 import Quickshell.Services.Notifications
 import Quickshell.Wayland
@@ -16,7 +16,9 @@ PanelWindow {
 
     visible: present && list.opacity > 0
     // The whole height: a window that changes its size with the cards would jerk.
-    anchors { top: true; right: true; bottom: true }
+    readonly property bool low: Look.notifications.startsWith("bottom")
+    readonly property bool leftmost: Look.notifications.endsWith("left")
+    anchors { top: true; bottom: true; right: !leftmost; left: leftmost }
     implicitWidth: 372
     mask: Region { item: window.covered ? nothing : area }
     exclusionMode: ExclusionMode.Normal
@@ -27,14 +29,17 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     Item { id: nothing }
-    Item { id: area; y: list.y; width: list.width; height: window.count ? list.contentHeight : 0 }
+    Item { id: area; x: list.x; y: window.low ? list.y + list.height - height : list.y; width: list.width; height: window.count ? list.contentHeight : 0 }
     Cards {
         id: list
         // On a small screen the top panel reaches into the corner: go below it.
-        y: Panels.top.width / 2 + window.width > (window.screen?.width ?? 1920) / 2 ? Panels.top.height + 12 : 12
+        x: window.leftmost ? 12 : 0
+        fromLeft: window.leftmost
+        verticalLayoutDirection: window.low ? ListView.BottomToTop : ListView.TopToBottom
+        y: window.low ? 12 : Panels.top.width / 2 + window.width > (window.screen?.width ?? 1920) / 2 ? Panels.top.height + 12 : 12
         Behavior on y { NumberAnimation { duration: Motion.enter; easing.type: Easing.OutQuint } }
         width: 360
-        height: parent.height - y
+        height: parent.height - y - (window.low ? 12 : 0)
         interactive: false
         opacity: window.covered ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: Motion.quick } }

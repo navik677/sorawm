@@ -1066,6 +1066,10 @@ Four steps asked for by the owner; `config.toml` must never be written.
    `overrides.toml` and removes those of the last one. `clyde` has no picture on purpose:
    the owner's wallpaper is not ours to publish. sora-wallpaper adds the pieces for
    kitty, btop and fastfetch. No btop or fastfetch config of the user is edited.
+5. **Bar of one's own** (done): `Look.qml` reads `[shell.bar]` and knows all modules; `Bar.qml`
+   places three groups, `BarModule.qml` has the modules, `BarItem.qml` the text/icon box.
+   Orders are strings with spaces, because `Theme.parse` reads single lines only. Sliders
+   ignore the wheel on purpose: it scrolled pages and changed values on the way.
 4. **Settings window** (done): `Settings.qml` with one `*Page.qml` per section; `Config.qml` is
    the only place that starts `sora-config` (one after the other, sliders merged) and then
    `sora-cli reload`. Recording keys uses keyboard-shortcuts-inhibit, so sora lets them through.

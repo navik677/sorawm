@@ -428,7 +428,7 @@ sora-cli preset reset             # as config.toml says
 ```
 
 A preset is a folder in `~/.config/sora/presets/` with a `preset.toml`: `[appearance]`
-(borders, radius, opacity, blur, gaps), `[shell]` `font` and `opacity`,
+(borders, radius, opacity, blur, gaps), `[shell]` `font`, `opacity`, `notifications`, `osd`, `launcher`, `[shell.bar]`, animations,
 `[palette.dark]`, `[palette.light]`, and `[wallpaper]` `dark` and `light` with files in
 the folder. Without a wallpaper yours stays. `presets/gruvbox` in the repository is an
 example. A preset can only change the look: everything else in it, commands above all,
@@ -451,6 +451,35 @@ and all key combinations, which can be moved to other keys. Everything works at 
 and is kept in `overrides.toml`; ↺ goes back to what `config.toml` says.
 How often the AI card looks is `[shell] ai_interval` (15) and `ai_limits_interval` (300),
 in seconds.
+
+The window also makes a look of your own: BAR has position, style, labels, size and the
+order of everything on the bar; COLOURS & FONT single colours for light and dark and the
+font; APPEARANCE tiling and animations. SAVE AS PRESET keeps all of it. In the file:
+
+```toml
+[shell.bar]
+position = "bottom"      # top, bottom, left, right
+style = "boxes"          # boxes, plain, solid, islands
+labels = "text"          # text, icons (Nerd Font), values
+workspaces = "numbers"   # numbers, dots, roman, kanji
+workspaces_shown = 0     # so many are always there
+size = 28
+font_size = 13
+margin = 0               # more than 0 lets it float
+spacing = 4
+opacity = 0.94           # solid and islands
+clock = "HH:mm"
+date = "ddd dd MMM"
+left = "workspaces title"
+middle = "date clock"
+right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
+# also: launcher media weather theme settings
+
+[shell]
+notifications = "top-right"   # top-left, bottom-left, bottom-right
+osd = "bottom"                # or top
+launcher = "bottom"           # top, center
+```
 
 ### Changing settings from programs: overrides.toml
 
