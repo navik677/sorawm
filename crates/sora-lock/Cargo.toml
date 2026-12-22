@@ -1,0 +1,17 @@
+[package]
+name = "sora-lock"
+description = "Lock screen for the sora compositor (ext-session-lock-v1)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+smithay-client-toolkit = "0.19"
+wayland-client = "0.31"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+cosmic-text = "0.15"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+toml_edit = "0.25.22"
+libc = "0.2"
+zeroize = "1"

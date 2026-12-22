@@ -50,7 +50,8 @@ portals=$destdir/usr/share/xdg-desktop-portal
 units=$destdir$prefix/lib/systemd/user
 
 if [ "$uninstall" = 1 ]; then
-    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-session" \
+    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-session" \
+        "$destdir/etc/pam.d/sora-lock" \
         "$share/applications/sora.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
         "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
@@ -61,10 +62,10 @@ fi
 
 if [ "$build" = 1 ]; then
     command -v cargo >/dev/null || { echo "install.sh: cargo not found; install Rust from https://rustup.rs" >&2; exit 1; }
-    (cd "$repo" && cargo build --release --locked -p sora -p sora-cli)
+    (cd "$repo" && cargo build --release --locked -p sora -p sora-cli -p sora-lock)
 fi
 target=${CARGO_TARGET_DIR:-$repo/target}/release
-for name in sora sora-cli; do
+for name in sora sora-cli sora-lock; do
     [ -x "$target/$name" ] || { echo "install.sh: $target/$name is missing; run without --no-build." >&2; exit 1; }
 done
 
@@ -77,6 +78,9 @@ done
 put() { "${as_root[@]}" install -Dm"$1" "$2" "$3"; }
 put 755 "$target/sora" "$bin/sora"
 put 755 "$target/sora-cli" "$bin/sora-cli"
+put 755 "$target/sora-lock" "$bin/sora-lock"
+# PAM only reads the system directories. A changed file is the admin's.
+[ -e "$destdir/etc/pam.d/sora-lock" ] || put 644 "$repo/packaging/sora-lock.pam" "$destdir/etc/pam.d/sora-lock"
 put 755 "$repo/packaging/sora-session.sh" "$bin/sora-session"
 put 644 "$stage/sora.desktop" "$share/applications/sora.desktop"
 put 644 "$stage/sora-session.desktop" "$sessions/sora.desktop"
@@ -96,7 +100,6 @@ echo
 echo "sora is installed. Log out and pick \"sora\" in your login manager,"
 echo "or run sora-session from a TTY."
 echo "Optional programs that are not installed:"
-have swaylock hyprlock gtklock waylock || missing "a locker (swaylock): ctrl+alt+l cannot lock without it"
 have quickshell || missing "quickshell: the bar"
 have kitty foot alacritty wezterm xterm || missing "a terminal (kitty or foot): alt+enter"
 have fuzzel wofi rofi || missing "a launcher (fuzzel): alt+d"

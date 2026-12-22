@@ -80,11 +80,25 @@ floating = true
 app_id = "mpv"
 workspace = 3
 
-# Session locker (any ext-session-lock-v1 client). ctrl+alt+l or
-# `sora-cli lock` runs it. If it crashes the session stays locked on a dark red
-# screen and the same shortcut starts it again.
+# Lock screen, started by the `lock` action, ctrl+alt+l or `sora-cli lock`. If it
+# crashes the session stays locked; the same shortcut starts it again.
 [lock]
-command = "for l in swaylock hyprlock gtklock waylock; do command -v $l >/dev/null && exec $l; done; exit 127"
+# show_clock = true
+# show_date = true
+# show_input = true      # the password field
+# show_layout = true     # keyboard layout next to it
+# show_status = true     # wrong password, Caps Lock
+# language = "uk"        # en uk es ja de fr pl; default: the system language
+# background = "~/Pictures/wallpaper.png"
+background = "#282828"   # a colour or a picture
+text_color = "#ebdbb2"
+input_color = "#1d2021cc"
+accent_color = "#fabd2f"
+error_color = "#fb4934"
+# font = "Noto Sans"
+# Use another ext-session-lock-v1 client instead (the keys above then do
+# nothing), or "" to turn locking off.
+# command = "swaylock"
 
 # Commands run once at startup. Programs that are not installed are skipped.
 [autostart]

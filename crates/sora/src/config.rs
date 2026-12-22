@@ -56,10 +56,22 @@ const MAX_PIXELS: i64 = 65_535;
 /// First installed terminal; used by the default alt+enter bind.
 const DEFAULT_TERMINAL: &str =
     "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done";
-/// First installed ext-session-lock client.
-const DEFAULT_LOCKER: &str = "for l in swaylock hyprlock gtklock waylock; do command -v $l >/dev/null && exec $l; done; exit 127";
+/// Lockers to try, best first, when `[lock] command` is not set.
+const DEFAULT_LOCKERS: &str = "sora-lock swaylock hyprlock gtklock waylock";
 /// Upper bound for the workspace count.
 const MAX_WORKSPACES: i64 = 256;
+
+/// Shell command for the first installed ext-session-lock client. `dir` is where
+/// sora itself is installed; it is not necessarily in `PATH`.
+fn default_locker(dir: Option<&Path>) -> String {
+    let path = dir
+        .and_then(Path::to_str)
+        .map(|dir| format!("PATH='{}':\"$PATH\"; ", dir.replace('\'', r"'\''")))
+        .unwrap_or_default();
+    format!(
+        "{path}for l in {DEFAULT_LOCKERS}; do command -v $l >/dev/null && exec $l; done; exit 127"
+    )
+}
 
 /// Bitmask of a modifier list.
 pub fn mods_mask(mods: &[Modifier]) -> u8 {
@@ -533,7 +545,12 @@ pub fn default_config() -> Config {
         window_rules: Vec::new(),
         autostart: Vec::new(),
         nested_modifier: None,
-        lock_command: DEFAULT_LOCKER.to_string(),
+        lock_command: default_locker(
+            std::env::current_exe()
+                .ok()
+                .as_deref()
+                .and_then(Path::parent),
+        ),
         binds: default_binds(),
     }
 }
@@ -1115,6 +1132,40 @@ mod tests {
                 .iter()
                 .any(|b| b.action == Action::ToggleMaximized)
         );
+    }
+
+    #[test]
+    fn default_locker_prefers_the_one_next_to_sora() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sora it's a test {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let locker = dir.join("sora-lock");
+        std::fs::write(&locker, "#!/bin/sh\necho built-in\n").unwrap();
+        std::fs::set_permissions(&locker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(default_locker(Some(&dir)))
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(output.stdout, b"built-in\n");
+    }
+
+    #[test]
+    fn lock_command_replaces_or_disables_the_locker() {
+        let path = std::env::temp_dir().join(format!("sora-lock-config-{}", std::process::id()));
+        let command = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            load(&path).unwrap().lock_command
+        };
+        assert_eq!(
+            command("[lock]\nshow_date = false"),
+            default_config().lock_command
+        );
+        assert!(default_config().lock_command.contains("sora-lock"));
+        assert_eq!(command("[lock]\ncommand = \"swaylock\""), "swaylock");
+        assert_eq!(command("[lock]\ncommand = \"\""), "");
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]

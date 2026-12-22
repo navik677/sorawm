@@ -140,6 +140,7 @@ crates/
     config.rs           TOML 設定（バインド、モニター、入力、ルール等）
     test_support.rs     テスト用 headless Wayland クライアント
   sora-cli/             薄い IPC クライアント（`sora-cli workspaces` 等）
+  sora-lock/            ロック画面（独立した ext-session-lock クライアント）
   sora-wlcs/            wlcs 互換性ゲートのハーネス
   test-client/          プロトコルプローブ: --lock, --toplevels, --inhibit
 packaging/              インストーラー、ログインセッション、ポータル設定
@@ -170,21 +171,22 @@ smithay の入力機構を経て `state.rs` に届きます。`state.rs` がウ�
 sudo dnf install rust cargo gcc pkgconf-pkg-config \
   wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
-  libdrm-devel systemd-devel
+  libdrm-devel systemd-devel pam-devel
 ```
 
 Debian/Ubuntu（パッケージの Rust が古い場合は [rustup](https://rustup.rs) を使用）:
 
 ```sh
 sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
-  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev \
+  libpam0g-dev
 ```
 
 Arch:
 
 ```sh
 sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
-  mesa libdrm systemd-libs
+  mesa libdrm systemd-libs pam
 ```
 
 ### 実行時の依存関係
@@ -197,7 +199,7 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | --- | --- |
 | `Xwayland` | X11 アプリケーション |
 | `quickshell` | バーと OSD |
-| `swaylock` | ロック画面（または `hyprlock`、`gtklock`、`waylock`） |
+| `swaylock` | `sora-lock` の代わりのロック画面（または `hyprlock`、`gtklock`、`waylock`） |
 | `kitty` / `foot` | ターミナル、`alt+enter`（または `alacritty`、`wezterm`、`xterm`） |
 | `fuzzel` | ランチャー、`alt+d`（または `wofi`、`rofi`） |
 | `swaybg` | 壁紙 |
@@ -222,11 +224,12 @@ cargo build --release  # → target/release/sora
 packaging/install.sh
 ```
 
-これ一つで、release バイナリをビルドし、`sora`・`sora-cli`・`sora-session` を
-`/usr/local/bin` にインストール（`sudo` を使用）、ログインマネージャー（SDDM、
+これ一つで、release バイナリをビルドし、`sora`・`sora-cli`・`sora-lock`・
+`sora-session` を `/usr/local/bin` にインストール（`sudo` を使用）、PAM サービス
+`/etc/pam.d/sora-lock` を追加し、ログインマネージャー（SDDM、
 GDM、greetd フロントエンド）に **sora** セッションを登録し、既定の
 Gruvbox/amber 設定とバーを `~/.config` に作成します。既存のファイルは決して
-上書きしません。不足している任意プログラム（ロッカー、バー、ランチャー、
+上書きしません。不足している任意プログラム（バー、ランチャー、
 ターミナル）も表示します。
 
 その後ログアウトして **sora** を選ぶか、TTY で `exec sora-session` を実行して
@@ -280,9 +283,28 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 
 ### ロック画面
 
-`ctrl+alt+l` または `sora-cli lock` で `[lock] command` を実行します。既定では
-`swaylock`・`hyprlock`・`gtklock`・`waylock` のうち最初に見つかったものです。
-`ext-session-lock-v1` クライアントなら何でも使えます。
+`ctrl+alt+l` または `sora-cli lock` で、sora 付属のロック画面 `sora-lock` を起動
+します。時計、日付、パスワード欄、現在のキーボード配列、状態表示（パスワード
+の誤り、Caps Lock）があります。`Esc` で入力を消去します。`[lock]` の設定は
+ロックするたびに読み込まれます。
+
+| キー | 意味 |
+| --- | --- |
+| `show_clock` | 時計 |
+| `show_date` | 日付 |
+| `show_input` | パスワード欄（非表示でも入力できます） |
+| `show_layout` | 欄の横の配列表示 |
+| `show_status` | 状態表示 |
+| `language` | `en`、`uk`、`es`、`ja`、`de`、`fr`、`pl`。既定はシステムの言語 |
+| `background` | 画像（PNG、JPEG、WebP）または色 |
+| `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` または `"#rrggbbaa"` |
+| `font` | フォント名 |
+| `command` | 別の `ext-session-lock-v1` クライアントを使う（上のキーは無効になります）。`""` でロックを無効化 |
+
+`show_*` の既定値はすべて `true` です。`command` が無い場合は `sora-lock`・
+`swaylock`・`hyprlock`・`gtklock`・`waylock` のうち最初に見つかったものを起動
+します。パスワードは PAM サービス `sora-lock`（無ければ `swaylock` か `login`）
+で確認します。どれも無い場合、解除できなくなるため `sora-lock` はロックしません。
 
 ロック画面は常に `[input.keyboard] layout` の**最初の**配列で始まります。
 パスワードの入力に使う配列を先頭に置いてください。配列の切替は通常どおり使え、
@@ -439,9 +461,12 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
-# ctrl+alt+l / `sora-cli lock` 用のロッカー。
+# ctrl+alt+l / `sora-cli lock` 用のロック画面。
 [lock]
-command = "swaylock"
+background = "~/Pictures/wallpaper.png"   # または色
+language = "ja"            # en uk es ja de fr pl
+show_date = false          # 各要素を非表示にできます
+# command = "swaylock"     # 別のロッカーを使う
 
 [autostart]
 exec-once = [

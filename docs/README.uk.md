@@ -147,6 +147,7 @@ crates/
     config.rs           TOML-конфіг (бінди, монітори, ввід, правила, ...)
     test_support.rs     headless-клієнт Wayland для тестів
   sora-cli/             тонкий IPC-клієнт (`sora-cli workspaces`, …)
+  sora-lock/            екран блокування, окремий клієнт ext-session-lock
   sora-wlcs/            обв'язка гейта конформансу wlcs
   test-client/          протокольні зонди: --lock, --toplevels, --inhibit
 packaging/              інсталятор, сесія для менеджера входу, портали
@@ -176,21 +177,22 @@ examples/
 sudo dnf install rust cargo gcc pkgconf-pkg-config \
   wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
-  libdrm-devel systemd-devel
+  libdrm-devel systemd-devel pam-devel
 ```
 
 Debian/Ubuntu (Rust із [rustup](https://rustup.rs), якщо в репозиторії старіший):
 
 ```sh
 sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
-  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev \
+  libpam0g-dev
 ```
 
 Arch:
 
 ```sh
 sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
-  mesa libdrm systemd-libs
+  mesa libdrm systemd-libs pam
 ```
 
 ### Залежності для роботи
@@ -203,7 +205,7 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | --- | --- |
 | `Xwayland` | застосунки X11 |
 | `quickshell` | бар і спливні індикатори |
-| `swaylock` | екран блокування (або `hyprlock`, `gtklock`, `waylock`) |
+| `swaylock` | інший екран блокування замість `sora-lock` (або `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | термінал, `alt+enter` (або `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | лаунчер, `alt+d` (або `wofi`, `rofi`) |
 | `swaybg` | шпалери |
@@ -228,12 +230,13 @@ cargo build --release  # → target/release/sora
 packaging/install.sh
 ```
 
-Один крок: збирає release-бінарники, встановлює `sora`, `sora-cli` і
-`sora-session` до `/usr/local/bin` (попросить `sudo`), реєструє сесію **sora**
+Один крок: збирає release-бінарники, встановлює `sora`, `sora-cli`,
+`sora-lock` і `sora-session` до `/usr/local/bin` (попросить `sudo`), додає
+PAM-сервіс `/etc/pam.d/sora-lock`, реєструє сесію **sora**
 для менеджерів входу (SDDM, GDM, фронтенди greetd) і створює стандартний
 конфіг та бар Gruvbox/amber у `~/.config` — наявні файли там ніколи не
-перезаписуються. Також показує, яких необов'язкових програм бракує (локер,
-бар, лаунчер, термінал).
+перезаписуються. Також показує, яких необов'язкових програм бракує (бар,
+лаунчер, термінал).
 
 Далі вийдіть із сесії та оберіть **sora** або виконайте `exec sora-session`
 у TTY. `packaging/install.sh --uninstall` видаляє системні файли; `--help`
@@ -283,9 +286,28 @@ Hotplug виходів і multi-GPU ще не реалізовані, а нат�
 
 ### Екран блокування
 
-`ctrl+alt+l` або `sora-cli lock` запускає `[lock] command`; за замовчуванням —
-перший установлений із `swaylock`, `hyprlock`, `gtklock`, `waylock`. Підходить
-будь-який клієнт `ext-session-lock-v1`.
+`ctrl+alt+l` або `sora-cli lock` запускає `sora-lock` — екран блокування, що йде
+разом із sora: годинник, дата, поле пароля, активна розкладка і рядок стану
+(неправильний пароль, Caps Lock). `Esc` очищує поле. Налаштування в `[lock]`
+читаються під час кожного блокування:
+
+| Ключ | Значення |
+| --- | --- |
+| `show_clock` | годинник |
+| `show_date` | дата |
+| `show_input` | поле пароля; вводити можна й без нього |
+| `show_layout` | розкладка біля поля |
+| `show_status` | рядок стану |
+| `language` | `en`, `uk`, `es`, `ja`, `de`, `fr`, `pl`; за замовчуванням мова системи |
+| `background` | картинка (PNG, JPEG, WebP) або колір |
+| `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` або `"#rrggbbaa"` |
+| `font` | назва шрифту |
+| `command` | запускати інший клієнт `ext-session-lock-v1`; ключі вище тоді не діють. `""` вимикає блокування |
+
+Усі ключі `show_*` за замовчуванням `true`. Без `command` sora запускає перший
+установлений із `sora-lock`, `swaylock`, `hyprlock`, `gtklock`, `waylock`. Пароль
+перевіряє PAM-сервіс `sora-lock`, інакше `swaylock` або `login`; якщо немає
+жодного, `sora-lock` не блокує екран, бо розблокувати його було б неможливо.
 
 Екран блокування завжди починає з **першої** розкладки в `[input.keyboard]
 layout`, тож ставте першою ту, якою набираєте пароль. Перемикання розкладок там
@@ -440,9 +462,12 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
-# Локер для ctrl+alt+l / `sora-cli lock`.
+# Екран блокування для ctrl+alt+l / `sora-cli lock`.
 [lock]
-command = "swaylock"
+background = "~/Pictures/wallpaper.png"   # або колір
+language = "uk"            # en uk es ja de fr pl
+show_date = false          # кожен елемент можна вимкнути
+# command = "swaylock"     # інший локер
 
 [autostart]
 exec-once = [

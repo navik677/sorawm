@@ -916,7 +916,27 @@ wlcs gate (no binary on this machine).
   tick, so scrolling works after the surface under a resting pointer changed.
 - Not verified: the new build on DRM, scrolling in a real browser.
 
+## Built-in lock screen (2026-12-22)
+
+- `crates/sora-lock` is a separate `ext-session-lock-v1` client (SCTK, tiny-skia,
+  cosmic-text); the compositor only knows it as the first default locker, looked
+  up next to its own binary, then in `PATH`. It parses `[lock]` itself: a bad
+  value falls back to its default and never prevents locking.
+- It locks before loading config, fonts and picture. PAM runs on a thread, keys
+  are ignored meanwhile, an empty Enter never reaches PAM (faillock).
+- No PAM service file (`sora-lock`, `swaylock`, `login`) means no lock at all:
+  the `other` service would reject everybody.
+- Texts are in `i18n.rs`; a language is one more `Lang` variant.
+- Checked in a headless cage with a virtual keyboard and `/etc/pam.d` replaced
+  through `bwrap`: wrong/right password, layout switch, Caps Lock, SIGKILL and
+  relock, hidden field, uk/ja/es, custom command, `command = ""`.
+- Not verified: the real password, DRM, more than one output. The owner's own
+  config still sets `command` to swaylock.
+
 ## File map
+
+- `crates/sora-lock/src/` — lock screen: `main` (Wayland), `draw`, `entry`,
+  `auth` (PAM), `settings`, `i18n`; `packaging/sora-lock.pam` — PAM service
 
 - `crates/sora/src/effects.rs` — animation config, styles, curves
 

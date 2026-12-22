@@ -70,6 +70,7 @@ crates/
     anim.rs               runs the animations (springs, motions, last pictures)
     test_support.rs       headless Wayland client harness for tests
   sora-cli/             thin IPC client
+  sora-lock/            lock screen: separate ext-session-lock client, PAM (FFI in auth.rs)
   sora-wlcs/            conformance gate harness (out-of-process cdylib)
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
@@ -85,7 +86,7 @@ windows, layer surfaces, focus borders, then the lock screen on top.
 ## Key invariants — do not break these
 
 - **Core only**: sora is the compositor + IPC. Bars, launchers, lock
-  screens are external shells coupled via Wayland protocols and the IPC
+  screens (`sora-lock` too) are external programs coupled via Wayland protocols and the IPC
   socket. Never add shell-specific code to the compositor.
 - **`layout.rs` stays pure**: no wayland/smithay-runtime imports in it;
   every layout change needs a unit test.

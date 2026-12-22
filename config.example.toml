@@ -193,11 +193,24 @@ exec-once = [
   "mako",
 ]
 
-# Session locker, started by the `lock` action or `sora-cli lock`. If it
-# crashes the session stays locked; the same shortcut (ctrl+alt+l always
-# works for this) starts it again.
+# Lock screen, started by the `lock` action, ctrl+alt+l or `sora-cli lock`. If it
+# crashes the session stays locked; the same shortcut starts it again.
 [lock]
-command = "swaylock"
+# show_clock = true
+# show_date = true
+# show_input = true      # the password field
+# show_layout = true     # keyboard layout next to it
+# show_status = true     # wrong password, Caps Lock
+# language = "uk"        # en uk es ja de fr pl; default: the system language
+# background = "~/Pictures/wallpaper.png"   # or a colour: "#14161c"
+# text_color = "#f2f2f5"
+# input_color = "#0c0e12b8"
+# accent_color = "#4c8cff"
+# error_color = "#ff5c5c"
+# font = "Noto Sans"
+# Use another ext-session-lock-v1 client instead (the keys above then do
+# nothing), or "" to turn locking off.
+# command = "swaylock"
 
 # Key bindings: keys = modifier list (alt, super, shift, ctrl),
 # key = key name, action = one of close, togglefloating, togglemaximized,

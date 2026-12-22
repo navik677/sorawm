@@ -8,11 +8,11 @@ fully closed as of **2026-12-22**. Current version: **0.2.0** (alpha).
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 108 passed, 1 ignored (the `frame_time` benchmark) (layout, config, anim, state, ipc, xwayland,
+- `cargo test` — 127 passed, 1 ignored (the `frame_time` benchmark) (layout, config, anim, state, ipc, xwayland,
   session lock, and render pixel tests on a surfaceless EGL context; the
   latter skip themselves where EGL is unavailable)
 - `cargo build --release` — pass
-- `unsafe` blocks in sora code — 0 (smithay/wayland crates encapsulate theirs)
+- `unsafe` in the compositor — 0; `sora-lock` uses it for PAM and libc calls (smithay/wayland crates encapsulate theirs)
 - Test harness: `crates/sora/src/test_support.rs` connects a real
   `wayland-client` thread through a `UnixStream` pair to a headless
   `Display<Sora>` (toplevels + `zwlr_layer_shell_v1` surfaces).
@@ -235,6 +235,12 @@ fully closed as of **2026-12-22**. Current version: **0.2.0** (alpha).
   `nested_modifier`, `drag_modifier`. Exercised with real key and wheel events
   in a headless cage; 77 tests.
 - [ ] Touchpad workspace-swipe gestures.
+
+## Built-in lock screen (2026-12-22)
+
+- [x] `sora-lock` with `[lock]` settings; default locker, installer, PAM service.
+  Checked with real key events in a headless cage and a private PAM directory.
+- [ ] Not verified: the real system password, the DRM session, several outputs.
 
 ## Remaining / future work
 

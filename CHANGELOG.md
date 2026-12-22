@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Built-in lock screen**, `sora-lock`: clock, date, a visible password field,
+  the active keyboard layout, wrong-password and Caps Lock messages, in seven
+  languages. Elements, colours, font and background are set in `[lock]`.
+  It is the default when `[lock] command` is not set; `command` still selects
+  any other locker. Building now needs the PAM headers.
+
 ### Fixed
 
 - The lock screen starts in the first configured keyboard layout. Locking while

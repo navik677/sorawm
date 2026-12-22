@@ -153,6 +153,7 @@ crates/
     config.rs           configuración TOML (atajos, monitores, entrada, reglas, ...)
     test_support.rs     cliente Wayland headless para tests
   sora-cli/             cliente IPC delgado (`sora-cli workspaces`, …)
+  sora-lock/            la pantalla de bloqueo, cliente ext-session-lock aparte
   sora-wlcs/            arnés del gate de conformidad wlcs
   test-client/          sondas de protocolo: --lock, --toplevels, --inhibit
 packaging/              instalador, sesión de inicio, preferencias de portales
@@ -183,21 +184,22 @@ propio del shell se compila dentro.
 sudo dnf install rust cargo gcc pkgconf-pkg-config \
   wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
-  libdrm-devel systemd-devel
+  libdrm-devel systemd-devel pam-devel
 ```
 
 Debian/Ubuntu (Rust desde [rustup](https://rustup.rs) si el del repositorio es más antiguo):
 
 ```sh
 sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
-  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev \
+  libpam0g-dev
 ```
 
 Arch:
 
 ```sh
 sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
-  mesa libdrm systemd-libs
+  mesa libdrm systemd-libs pam
 ```
 
 ### Dependencias de ejecución
@@ -210,7 +212,7 @@ opcional; `packaging/install.sh` indica la mayor parte de lo que falta.
 | --- | --- |
 | `Xwayland` | aplicaciones X11 |
 | `quickshell` | la barra y los indicadores en pantalla |
-| `swaylock` | pantalla de bloqueo (o `hyprlock`, `gtklock`, `waylock`) |
+| `swaylock` | otra pantalla de bloqueo en lugar de `sora-lock` (o `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | terminal, `alt+enter` (o `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | lanzador, `alt+d` (o `wofi`, `rofi`) |
 | `swaybg` | fondo de pantalla |
@@ -235,12 +237,13 @@ cargo build --release  # → target/release/sora
 packaging/install.sh
 ```
 
-Un solo paso: compila los binarios release, instala `sora`, `sora-cli` y
-`sora-session` en `/usr/local/bin` (pide `sudo`), registra la sesión **sora**
+Un solo paso: compila los binarios release, instala `sora`, `sora-cli`,
+`sora-lock` y `sora-session` en `/usr/local/bin` (pide `sudo`), añade el servicio
+PAM `/etc/pam.d/sora-lock`, registra la sesión **sora**
 para los gestores de inicio (SDDM, GDM, interfaces de greetd) y crea la
 configuración y la barra Gruvbox/ámbar por defecto en `~/.config`; nunca
 sobrescribe archivos existentes. También indica qué programas opcionales
-faltan (bloqueador, barra, lanzador, terminal).
+faltan (barra, lanzador, terminal).
 
 Después cierra la sesión y elige **sora**, o ejecuta `exec sora-session` en una
 TTY. `packaging/install.sh --uninstall` elimina los archivos del sistema;
@@ -294,9 +297,28 @@ otra sesión instalada.
 
 ### Pantalla de bloqueo
 
-`ctrl+alt+l` o `sora-cli lock` ejecuta `[lock] command`; por defecto, el primero
-instalado de `swaylock`, `hyprlock`, `gtklock` y `waylock`. Sirve cualquier
-cliente `ext-session-lock-v1`.
+`ctrl+alt+l` o `sora-cli lock` inicia `sora-lock`, la pantalla de bloqueo incluida
+en sora: reloj, fecha, campo de contraseña, distribución de teclado activa y una
+línea de estado (contraseña incorrecta, Bloq Mayús). `Esc` vacía el campo. Los
+ajustes de `[lock]` se leen en cada bloqueo:
+
+| Clave | Significado |
+| --- | --- |
+| `show_clock` | el reloj |
+| `show_date` | la fecha |
+| `show_input` | el campo de contraseña; sin él también se puede escribir |
+| `show_layout` | la distribución junto al campo |
+| `show_status` | la línea de estado |
+| `language` | `en`, `uk`, `es`, `ja`, `de`, `fr`, `pl`; por defecto, el idioma del sistema |
+| `background` | una imagen (PNG, JPEG, WebP) o un color |
+| `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` o `"#rrggbbaa"` |
+| `font` | familia tipográfica |
+| `command` | usar otro cliente `ext-session-lock-v1`; las claves anteriores dejan de tener efecto. `""` desactiva el bloqueo |
+
+Todas las claves `show_*` son `true` por defecto. Sin `command`, sora inicia el
+primero instalado de `sora-lock`, `swaylock`, `hyprlock`, `gtklock` y `waylock`.
+La contraseña la comprueba el servicio PAM `sora-lock` o, si falta, `swaylock` o
+`login`; sin ninguno, `sora-lock` no bloquea, porque nadie podría desbloquear.
 
 La pantalla de bloqueo empieza siempre con la **primera** distribución de
 `[input.keyboard] layout`, así que pon primero la que usas para tu contraseña.
@@ -456,9 +478,12 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
-# Bloqueador para ctrl+alt+l / `sora-cli lock`.
+# Pantalla de bloqueo para ctrl+alt+l / `sora-cli lock`.
 [lock]
-command = "swaylock"
+background = "~/Pictures/wallpaper.png"   # o un color
+language = "es"            # en uk es ja de fr pl
+show_date = false          # cada elemento se puede ocultar
+# command = "swaylock"     # usar otro bloqueador
 
 [autostart]
 exec-once = [

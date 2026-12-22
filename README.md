@@ -150,6 +150,7 @@ crates/
     config.rs           TOML config (binds, monitors, input, rules, ...)
     test_support.rs     headless Wayland client harness for tests
   sora-cli/             thin IPC client (`sora-cli workspaces`, …)
+  sora-lock/            the lock screen, a separate ext-session-lock client
   sora-wlcs/            wlcs conformance gate harness
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
@@ -179,21 +180,22 @@ toplevels + the IPC socket. Nothing shell-specific is compiled in.
 sudo dnf install rust cargo gcc pkgconf-pkg-config \
   wayland-devel libxkbcommon-devel libinput-devel \
   libseat-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
-  libdrm-devel systemd-devel
+  libdrm-devel systemd-devel pam-devel
 ```
 
 Debian/Ubuntu (Rust from [rustup](https://rustup.rs) if the packaged one is older):
 
 ```sh
 sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
-  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev
+  libinput-dev libseat-dev libgbm-dev libdrm-dev libudev-dev libegl-dev libgl-dev \
+  libpam0g-dev
 ```
 
 Arch:
 
 ```sh
 sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
-  mesa libdrm systemd-libs
+  mesa libdrm systemd-libs pam
 ```
 
 ### Runtime dependencies
@@ -206,7 +208,7 @@ else is optional; `packaging/install.sh` lists most of what is missing.
 | --- | --- |
 | `Xwayland` | X11 applications |
 | `quickshell` | the bar and on-screen display |
-| `swaylock` | lock screen (or `hyprlock`, `gtklock`, `waylock`) |
+| `swaylock` | another lock screen instead of `sora-lock` (or `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | terminal, `alt+enter` (or `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | launcher, `alt+d` (or `wofi`, `rofi`) |
 | `swaybg` | wallpaper |
@@ -231,12 +233,13 @@ cargo build --release  # → target/release/sora
 packaging/install.sh
 ```
 
-One step: builds the release binaries and installs `sora`, `sora-cli` and
-`sora-session` into `/usr/local/bin` (it asks for `sudo`), registers the
+One step: builds the release binaries and installs `sora`, `sora-cli`,
+`sora-lock` and `sora-session` into `/usr/local/bin` (it asks for `sudo`), adds
+the PAM service `/etc/pam.d/sora-lock`, registers the
 **sora** session for login managers (SDDM, GDM, greetd frontends) and creates
 the default Gruvbox/amber configuration and bar in `~/.config` — existing
 files there are never overwritten. It also lists optional programs that are
-missing (locker, bar, launcher, terminal).
+missing (bar, launcher, terminal).
 
 Then log out and pick **sora**, or run `exec sora-session` on a TTY.
 `packaging/install.sh --uninstall` removes the system files; `--help` lists
@@ -289,9 +292,28 @@ session installed.
 
 ### Lock screen
 
-`ctrl+alt+l` or `sora-cli lock` runs the `[lock] command`; by default the first
-installed of `swaylock`, `hyprlock`, `gtklock` and `waylock`. Any
-`ext-session-lock-v1` client works.
+`ctrl+alt+l` or `sora-cli lock` starts `sora-lock`, the lock screen that comes
+with sora: clock, date, password field, the active keyboard layout and a status
+line (wrong password, Caps Lock). `Esc` clears the field. Settings in `[lock]`,
+read each time the screen locks:
+
+| Key | Meaning |
+| --- | --- |
+| `show_clock` | the clock |
+| `show_date` | the date |
+| `show_input` | the password field; typing works without it too |
+| `show_layout` | the layout next to the field |
+| `show_status` | the status line |
+| `language` | `en`, `uk`, `es`, `ja`, `de`, `fr`, `pl`; default: the system language |
+| `background` | a picture (PNG, JPEG, WebP) or a colour |
+| `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` or `"#rrggbbaa"` |
+| `font` | font family |
+| `command` | run another `ext-session-lock-v1` client; the keys above then do nothing. `""` turns locking off |
+
+All `show_*` keys are `true` by default. Without `command` sora starts the first
+installed of `sora-lock`, `swaylock`, `hyprlock`, `gtklock` and `waylock`. The
+password is checked by the PAM service `sora-lock`, else `swaylock` or `login`;
+with none of them `sora-lock` refuses to lock, because nobody could unlock.
 
 The lock screen always starts in the **first** layout of `[input.keyboard]
 layout`, so put the one your password is typed in first. Switching layouts works
@@ -441,9 +463,12 @@ opacity = 0.95
 app_id = "mpv"
 workspace = 3
 
-# Locker for ctrl+alt+l / `sora-cli lock`.
+# Lock screen for ctrl+alt+l / `sora-cli lock`.
 [lock]
-command = "swaylock"
+background = "~/Pictures/wallpaper.png"   # or a colour
+language = "uk"            # en uk es ja de fr pl
+show_date = false          # every element has a switch
+# command = "swaylock"     # use another locker
 
 [autostart]
 exec-once = [
