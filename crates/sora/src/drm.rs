@@ -251,7 +251,8 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
         Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
     libinput_context
         .udev_assign_seat(&seat_name)
-        .map_err(|_| "libinput udev_assign_seat failed".to_string())?;
+        .map_err(|_| format!("libinput udev_assign_seat({seat_name}) failed"))?;
+    tracing::info!(seat = %seat_name, "libinput assigned to seat");
     let libinput_backend = LibinputInputBackend::new(libinput_context.clone());
 
     tracing::info!(output = %output_name, ?mode_size, scale, ?crtc, "DRM output ready");
