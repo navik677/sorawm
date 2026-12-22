@@ -65,6 +65,10 @@ impl Sora {
         };
         self.full_damage = true;
         self.pointer_hidden = true;
+        if self.switcher.is_some() {
+            self.switcher_click(location);
+            return;
+        }
         let serial = self.next_serial();
         let mut focus = self.touch_focus(location);
         let popup = self.popup_grab.as_ref().filter(|grab| !grab.has_ended());

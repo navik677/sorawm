@@ -19,6 +19,7 @@ mod render;
 mod screencopy;
 mod session_lock;
 mod state;
+mod switcher;
 #[cfg(test)]
 mod test_support;
 mod touch;
@@ -304,6 +305,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         pointer_hidden: false,
         touch_points: Default::default(),
         touch_screens: 0,
+        switcher: None,
+        focus_history: Vec::new(),
         pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
         last_pointer_focus: None,
         last_tiling_zone: None,

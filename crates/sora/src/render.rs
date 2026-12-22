@@ -230,9 +230,22 @@ pub struct Scene {
     pub windows: Vec<WindowGroup>,
     /// Top/Overlay layers, lock surfaces and cursor, front-to-back.
     pub overlay: Vec<SoraRenderElement>,
+    /// How many of `overlay` (the cursor) are in front of the switcher.
+    pub in_front: usize,
+    pub switcher: Option<SwitcherPanel>,
     pub clear_color: Color32F,
     pub border_width: f32,
     pub border_radius: f32,
+}
+
+/// The window switcher, above everything but the cursor.
+pub struct SwitcherPanel {
+    rect: Rectangle<i32, Physical>,
+    fade: f32,
+    border_color: Color32F,
+    /// Where each thumbnail is and the window drawn into it.
+    cells: Vec<(Rectangle<i32, Physical>, WindowGroup)>,
+    selected: usize,
 }
 
 /// A scene whose background has already been rendered (and blurred) into a
@@ -706,6 +719,12 @@ pub fn build_scene(
             None => rect,
         });
     }
+    // Its windows may be on other workspaces and still move in the thumbnails.
+    if let Some(switcher) = &state.switcher
+        && (state.windows.iter()).any(|e| e.dirty && switcher.windows.contains(&e.id))
+    {
+        damage = Some(Rectangle::from_size(size));
+    }
     damage?;
 
     let focused = state.focused;
@@ -777,6 +796,8 @@ pub fn build_scene(
             }
         }
     }
+
+    let cursor_elements = overlay.len();
 
     // Session lock covers everything except the cursor.
     if state.locked {
@@ -980,14 +1001,152 @@ pub fn build_scene(
         background.extend(layer_elements);
     }
 
+    let switcher = switcher_panel(state, renderer, scale);
+
     Some(Scene {
         background,
         windows,
         overlay,
+        in_front: cursor_elements,
+        switcher,
         clear_color,
         border_width: scale.x as f32 * appearance.border_width as f32,
         border_radius: scale.x as f32 * appearance.border_radius as f32,
     })
+}
+
+/// The thumbnails of the open switcher: the live surfaces, drawn smaller.
+fn switcher_panel(
+    state: &Sora,
+    renderer: &mut GlesRenderer,
+    scale: Scale<f64>,
+) -> Option<SwitcherPanel> {
+    let switcher = state.switcher.as_ref().filter(|_| !state.locked)?;
+    let fade = switcher.visibility() as f32;
+    if fade <= 0.0 {
+        return None;
+    }
+    let (panel, places) = state.switcher_cells()?;
+    let appearance = &state.config.appearance;
+    let border_color = color(appearance.active_border_color);
+    let mut cells = Vec::new();
+    for (id, place) in switcher.windows.iter().zip(places) {
+        let cell: Rectangle<i32, Physical> = place.to_physical_precise_round(scale);
+        let entry = state.windows.iter().find(|entry| entry.id == *id)?;
+        let geometry = entry.window.geometry();
+        let size: Size<i32, Physical> = geometry.size.to_physical_precise_round(scale);
+        let origin =
+            Point::<f64, smithay::utils::Logical>::from((0.0, 0.0)) - geometry.loc.to_f64();
+        let elements = AsRenderElements::render_elements(
+            &entry.window,
+            renderer,
+            origin.to_physical_precise_round(scale),
+            scale,
+            entry.opacity * appearance.opacity * fade,
+        );
+        // Whole and in the middle; unusual shapes leave a margin.
+        let zoom = (cell.size.w as f64 / size.w.max(1) as f64)
+            .min(cell.size.h as f64 / size.h.max(1) as f64);
+        let shift = (
+            cell.loc.x as f64 + (cell.size.w as f64 - size.w as f64 * zoom) / 2.0,
+            cell.loc.y as f64 + (cell.size.h as f64 - size.h as f64 * zoom) / 2.0,
+        );
+        cells.push((
+            cell,
+            WindowGroup {
+                rect: Rectangle::from_size(size),
+                elements,
+                floating: false,
+                border_color,
+                fade,
+                map: Affine::scaled((zoom, zoom), (0.0, 0.0))
+                    .then(Affine::shifted(shift.0, shift.1)),
+                clip: true,
+                dim: 0.0,
+            },
+        ));
+    }
+    Some(SwitcherPanel {
+        rect: panel.to_physical_precise_round(scale),
+        fade,
+        border_color,
+        cells,
+        selected: switcher.selected,
+    })
+}
+
+/// A rounded frame of `width`, or a filled box if that is more than there is.
+fn draw_frame(
+    frame: &mut GlesFrame<'_, '_>,
+    programs: &ProgramSet,
+    rect: Rectangle<i32, Physical>,
+    (radius, width): (f32, f32),
+    (color, fade): (Color32F, f32),
+) -> Result<(), GlesError> {
+    let size = Size::<i32, BufferCoords>::from((rect.size.w, rect.size.h));
+    frame.render_pixel_shader_to(
+        &programs.border,
+        Rectangle::from_size(size.to_f64()),
+        rect,
+        size,
+        Some(&[Rectangle::from_size(rect.size)]),
+        fade,
+        &[
+            Uniform::new("radius", UniformValue::_1f(radius)),
+            Uniform::new("border_width", UniformValue::_1f(width)),
+            Uniform::new(
+                "color",
+                UniformValue::_4f(color.r(), color.g(), color.b(), color.a()),
+            ),
+        ],
+    )
+}
+
+/// Everything above the windows, with the switcher in between.
+fn draw_overlay(
+    frame: &mut GlesFrame<'_, '_>,
+    scene: &Scene,
+    programs: Option<&ProgramSet>,
+    scale: Scale<f64>,
+) -> Result<(), GlesError> {
+    let (front, behind) = scene.overlay.split_at(scene.in_front);
+    draw_elements(frame, behind, scale)?;
+    if let Some(panel) = &scene.switcher {
+        let filled = f32::MAX.sqrt();
+        let c = scene.clear_color;
+        let back = Color32F::new(c.r(), c.g(), c.b(), 0.92);
+        let border = scene.border_width.max(scale.x as f32);
+        match programs {
+            Some(programs) => {
+                let radius = scene.border_radius;
+                let color = (back, panel.fade);
+                draw_frame(frame, programs, panel.rect, (radius, filled), color)?;
+                let color = (panel.border_color, panel.fade);
+                draw_frame(frame, programs, panel.rect, (radius, border), color)?;
+            }
+            None => {
+                let all = [Rectangle::from_size(panel.rect.size)];
+                Frame::draw_solid(frame, panel.rect, &all, back * panel.fade)?;
+            }
+        }
+        for (index, (cell, window)) in panel.cells.iter().enumerate() {
+            draw_group(frame, window, scale)?;
+            if index != panel.selected {
+                continue;
+            }
+            let distance = (4.0 * scale.x).round() as i32;
+            let around = Rectangle::new(
+                cell.loc - Point::from((distance, distance)),
+                cell.size + Size::from((distance * 2, distance * 2)),
+            );
+            let width = (3.0 * scale.x).round() as f32;
+            if let Some(programs) = programs {
+                let color = (panel.border_color, panel.fade);
+                draw_frame(frame, programs, around, (0.0, width), color)?;
+            }
+        }
+    }
+    draw_elements(frame, front, scale)
 }
 
 fn draw_elements(
@@ -1338,8 +1497,7 @@ pub fn draw_plain(
     for group in &scene.windows {
         draw_group(frame, group, scale)?;
     }
-    draw_elements(frame, &scene.overlay, scale)?;
-    Ok(())
+    draw_overlay(frame, scene, None, scale)
 }
 
 /// Draws a prepared scene into an active GLES frame.
@@ -1476,8 +1634,7 @@ pub fn draw_prepared(
         }
     }
 
-    draw_elements(frame, &prepared.scene.overlay, scale)?;
-    Ok(())
+    draw_overlay(frame, &prepared.scene, prepared.programs.as_ref(), scale)
 }
 
 /// Sends frame callbacks and clears per-window dirty flags after a frame was
@@ -1487,11 +1644,10 @@ pub fn finish_frame(state: &mut Sora, start: Instant) {
     let anim_prev = state.ws_anim.as_ref().map(|a| a.prev);
     let in_scene = |ws: usize| ws == active || anim_prev == Some(ws);
     let time = start.elapsed().as_millis() as u32;
-    for entry in state
-        .windows
-        .iter_mut()
-        .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
-    {
+    let previewed = (state.switcher.as_ref()).map_or(Vec::new(), |s| s.windows.clone());
+    for entry in state.windows.iter_mut().filter(|e| {
+        in_scene(e.workspace) && !e.minimized && !e.utility || previewed.contains(&e.id)
+    }) {
         if let Some(surface) = entry.window.wl_surface() {
             send_frames(&surface, time);
         }
@@ -1630,6 +1786,8 @@ mod tests {
                 dim: 0.0,
             }],
             overlay: Vec::new(),
+            in_front: 0,
+            switcher: None,
             clear_color: BLUE,
             border_width: 0.0,
             border_radius: radius,
@@ -1931,6 +2089,8 @@ mod tests {
             background: vec![SoraRenderElement::Solid(left)],
             windows: Vec::new(),
             overlay: Vec::new(),
+            in_front: 0,
+            switcher: None,
             clear_color: BLUE,
             border_width: 0.0,
             border_radius: 0.0,
@@ -2026,6 +2186,8 @@ mod tests {
             ))],
             windows: Vec::new(),
             overlay: Vec::new(),
+            in_front: 0,
+            switcher: None,
             clear_color: BLUE,
             border_width: 0.0,
             border_radius: 0.0,

@@ -598,6 +598,8 @@ impl TestServer {
             pointer_hidden: false,
             touch_points: Default::default(),
             touch_screens: 0,
+            switcher: None,
+            focus_history: Vec::new(),
             pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
             last_pointer_focus: None,
             last_tiling_zone: Some(smithay::utils::Rectangle::from_size(Size::from((

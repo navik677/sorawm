@@ -11,6 +11,9 @@
   past notifications on the right. Everything moves softly and turns around in the
   middle of a movement without a jerk. An AI card shows a local model server, today's tokens of Claude Code and
   opencode, and the OpenRouter balance. Look and colours follow your windows and wallpaper. Needs Quickshell.
+- **Window switcher** on alt+tab (`switchernext`, `switcherprev`): live thumbnails of the
+  windows of all workspaces, last used first. A config with its own `[[bind]]` list needs
+  both binds added.
 - **Touch screens**: several fingers, taps focus windows and close menus, the lock
   screen works, and hidden panels of `sora-shell` open with a tap on the edge.
 - **Videos as wallpaper**: `sora-wallpaper` and `[wallpaper] default` take mp4, webm,

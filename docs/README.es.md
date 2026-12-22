@@ -221,6 +221,7 @@ opcional; `packaging/install.sh` indica la mayor parte de lo que falta.
 | `kitty` / `foot` | terminal, `alt+enter` (o `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | lanzador, `alt+d` (o `wofi`, `rofi`) |
 | `swaybg` | fondo de pantalla (`sora-wallpaper`) |
+| `ffmpeg` | vídeos como fondo |
 | `grim` | capturas, `print` |
 | `wpctl` (WirePlumber) | teclas de volumen y la barra |
 | `brightnessctl` | teclas de brillo |
@@ -349,7 +350,12 @@ Sobre la barra se abre un panel con el mismo marco que las ventanas (`[appearanc
 y el escritorio muestra la imagen del centro y sus colores (salvo en los terminales). Escribe para buscar, muévete con las
 flechas o la rueda y aplica con `Enter` o un clic; `Ctrl+R` elige una imagen al azar y `Esc` cierra. En la
 configuración incluida son `alt+w` (elegir) y `alt+shift+w` (al azar). Admite
-JPEG, PNG y WebP; `swaybg` dibuja la imagen y `quickshell` el panel.
+JPEG, PNG y WebP, y también mp4, webm, mkv, mov y GIF: `swaybg` dibuja las imágenes;
+`quickshell` reproduce los vídeos (sin sonido) y muestra el panel. Los vídeos necesitan
+`ffmpeg` y Qt 6 Multimedia. Los decodifica la tarjeta gráfica si su controlador tiene el
+códec (`vainfo` los enumera; VP9 y AV1 suelen funcionar, H.264 a menudo necesita otro
+paquete). Se detienen mientras una ventana a pantalla completa los tapa. Para empezar
+con un vídeo, ponga `default = "~/Videos/loop.webm"` en `[wallpaper]`.
 
 Los colores del escritorio siguen a la imagen: bordes de ventana, barra de
 demostración, indicadores y `sora-lock`, que además muestra el fondo si no se
@@ -391,9 +397,14 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 [shell]
 edges = true      # abrir los paneles en los bordes de la pantalla
 city = ""         # tiempo; consulta open-meteo.com solo si hay una ciudad
+lyrics = false    # true: pide a lrclib.net la letra de la canción que suena
 ai_url = ""       # dirección que responde mientras funciona el servidor de modelos, p. ej. .../health
 # openrouter_key_file = "~/.config/openrouter.key"   # muestra el saldo
 ```
+
+Con `lyrics = true` el panel superior muestra la letra sincronizada de la canción; un
+clic en una línea salta allí. Un archivo `.lrc` junto a una canción local se usa sin
+consultar a nadie.
 
 Si tu configuración tiene `[animations.layer_open]` o `layer_close`, añade esta regla;
 sin ella sora mueve los paneles por segunda vez:
@@ -648,6 +659,7 @@ envió `app_id` y título).
 | `togglefullscreen` | — | Pantalla completa / restaurar |
 | `toggleminimized` | — | Minimizar / restaurar |
 | `focusnext` / `focusprev` | — | Ciclo de foco |
+| `switchernext` / `switcherprev` | — | Selector de ventanas: miniaturas en vivo de todas mientras se mantiene el modificador; al soltarlo se elige, `escape` cancela |
 | `swapnext` / `swapprev` | — | Intercambia la ventana enfocada con su vecina |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | Enfoca la ventana más cercana en esa dirección |
 | `swapleft` / `swapright` / `swapup` / `swapdown` | — | Intercambia mosaicos en esa dirección |
@@ -680,6 +692,7 @@ una sesión independiente mediante entradas `[[bind]]`.
 | `alt` + `r` | cicla la disposición (spiral → master → grid) |
 | `alt` + `1`…`9` | cambia de espacio de trabajo |
 | `alt shift` + `1`…`9` | mueve la ventana a un espacio de trabajo |
+| `alt` + `tab` | selector de ventanas |
 | `alt` + `h` / `j` | foco en la anterior |
 | `alt` + `k` / `l` | foco en la siguiente |
 | `alt shift` + `h` / `j` | intercambia con la vecina anterior |
@@ -703,6 +716,7 @@ focus_follows_mouse = true # pasar el puntero sobre una ventana la enfoca (por d
 
 ### Ratón
 
+- **Pantalla táctil**: un toque enfoca una ventana o cierra un menú; los programas reciben todos los dedos.
 - **Puntero** sobre una ventana: le da el foco sin elevarla (`focus_follows_mouse`).
 - **Clic** sobre una ventana: la enfoca y la eleva.
 - **alt + arrastrar con el botón izquierdo** sobre un mosaico: sacarlo de la

@@ -56,6 +56,8 @@ crates/
     drag.rs               pointer drags: lift/drop tiles, borders, floating windows
     drm.rs                native backend: DRM/KMS, libinput, libseat
     input.rs              pointer/keyboard input, keybind dispatch, spawn
+    switcher.rs           alt+tab: order of windows, places of thumbnails, keys
+    touch.rs              touch screens: focus, popups, edges
     actions.rs            directional focus/swap, resize, special workspace
     render.rs             GLES scene, corners, borders, shadows, blur
     state.rs              protocol handlers, window map, focus, layout glue

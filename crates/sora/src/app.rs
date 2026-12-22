@@ -127,6 +127,7 @@ impl App {
         {
             self.state.key_repeat = None;
             self.state.end_drag();
+            self.state.switcher_cancel();
             self.state.swallowed_buttons.clear();
         }
         crate::input::tick_key_repeat(&mut self.state);

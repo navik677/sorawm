@@ -33,6 +33,8 @@ const KEY_ESC: u32 = 1;
 const KEY_L: u32 = 38;
 /// `ISO_Next_Group`, `ISO_Prev_Group`, `ISO_First_Group`, `ISO_Last_Group`.
 const GROUP_KEYSYMS: [u32; 4] = [0xfe08, 0xfe0a, 0xfe0c, 0xfe0e];
+/// Shift, ctrl, alt and super, left and right.
+const MODIFIER_KEYS: [u32; 8] = [42, 54, 29, 97, 56, 100, 125, 126];
 /// Minimum time between two scroll-wheel binds.
 const WHEEL_BIND_INTERVAL: Duration = Duration::from_millis(300);
 /// `XF86Switch_VT_1`..`XF86Switch_VT_12` keysyms.
@@ -178,6 +180,8 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
             let serial = state.next_serial();
             state.cycle_focus(delta, serial);
         }
+        config::Action::SwitcherNext => state.switcher_step(1),
+        config::Action::SwitcherPrev => state.switcher_step(-1),
         config::Action::SwapNext | config::Action::SwapPrev => {
             let delta = if bind.action == config::Action::SwapNext {
                 1
@@ -251,7 +255,9 @@ pub fn pointer_motion(
     state.pointer_pos = logical;
     state.pointer_hidden = false;
     state.full_damage = true;
-    if let Some(grab) = state.drag.clone() {
+    if state.switcher.is_some() {
+        state.switcher_hover(logical);
+    } else if let Some(grab) = state.drag.clone() {
         state.apply_drag(&grab, logical);
     } else {
         // A held button belongs to the window it was pressed in.
@@ -308,7 +314,10 @@ pub fn pointer_button(
         false
     };
     if button_state == ButtonState::Pressed {
-        if state.drag.is_some() {
+        if state.switcher.is_some() {
+            state.switcher_click(state.pointer_pos);
+            swallow = true;
+        } else if state.drag.is_some() {
             // The pointer belongs to the drag until its button is released.
             swallow = true;
         } else if matches!(button, Some(MouseButton::Left | MouseButton::Right))
@@ -386,6 +395,9 @@ pub struct AxisInput {
 /// Pointer scroll input; natural-scroll is applied per device kind.
 pub fn pointer_axis(state: &mut Sora, pointer: &PointerHandle<Sora>, input: AxisInput) {
     state.mark_activity();
+    if state.switcher.is_some() {
+        return;
+    }
     let AxisInput {
         source,
         amount_x,
@@ -483,6 +495,7 @@ pub fn keyboard_input(
                 state.group_mods |= bit;
             }
             state.held_mods = mods_mask(mods) | state.group_mods;
+            state.switcher_mods_changed();
             if pressed || state.key_repeat.is_some_and(|(held, _)| held == code) {
                 state.key_repeat = None;
             }
@@ -491,6 +504,21 @@ pub fn keyboard_input(
                 let sym = key.modified_sym().raw();
                 if SWITCH_VT.contains(&sym) {
                     state.pending_vt = Some((sym - SWITCH_VT.start()) as i32 + 1);
+                    consumed_keys.insert(code);
+                    return true;
+                }
+                if state.switcher.is_some() && !MODIFIER_KEYS.contains(&code) {
+                    let step = find_bind(state, code).is_some_and(|bind| {
+                        matches!(
+                            bind.action,
+                            config::Action::SwitcherNext | config::Action::SwitcherPrev
+                        )
+                    });
+                    if step {
+                        handle_keybind(state, code);
+                    } else {
+                        state.switcher_key(code);
+                    }
                     consumed_keys.insert(code);
                     return true;
                 }
@@ -546,6 +574,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             }
         }
         WinitEvent::Focus(false) => {
+            app.state.switcher_cancel();
             app.state.held_mods = 0;
             app.state.group_mods = 0;
             app.state.key_repeat = None;

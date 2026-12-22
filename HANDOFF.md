@@ -1008,6 +1008,10 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   shell. The stand did not show it, because `layer_open` is off by default: test
   the shell with these animations on as well. Restarting or reloading is not needed
   for the rule, it is read when a surface appears.
+- Window switcher: `switcher.rs` (order, keys, `arrange`), drawn by `switcher_panel` and
+  `draw_overlay` in `render.rs`. No titles: the core renders no text. Frame callbacks go
+  to all listed windows while it is open, so windows of other workspaces move too.
+  The wlcs gate was not run after the switcher and touch changes (no wlcs binary here).
 - Touch: `touch.rs`. The seat has `wl_touch` only while a touch screen is plugged in.
   Taps up to 8 px from an edge hit a thin layer surface there. Checked with a Wayland
   client in the tests and with sora-shell and injected touches; never on real hardware

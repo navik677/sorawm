@@ -24,7 +24,7 @@ hides it.
 
 ## Window switcher (compositor)
 
-Actions `switcher_next` / `switcher_prev`, alt+tab in the examples: hold the modifier,
+Actions `switchernext` / `switcherprev`, alt+tab in the examples: hold the modifier,
 Tab walks through the windows of all workspaces, last used first; releasing the
 modifier picks, Esc cancels, a click picks. Thumbnails are the live surfaces drawn
 smaller, without copies: only the compositor has them. No text: the core has no

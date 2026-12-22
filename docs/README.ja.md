@@ -208,6 +208,7 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | `kitty` / `foot` | ターミナル、`alt+enter`（または `alacritty`、`wezterm`、`xterm`） |
 | `fuzzel` | ランチャー、`alt+d`（または `wofi`、`rofi`） |
 | `swaybg` | 壁紙（`sora-wallpaper`） |
+| `ffmpeg` | 動画の壁紙 |
 | `grim` | スクリーンショット、`print` |
 | `wpctl` (WirePlumber) | 音量キーとバー |
 | `brightnessctl` | 輝度キー |
@@ -336,6 +337,12 @@ sora-wallpaper restore     # 最後に選んだ壁紙（[autostart] 用）
 `alt+shift+w`（ランダム）です。JPEG、PNG、WebP に対応し、描画は `swaybg`、
 パネルは `quickshell` が表示します。
 
+mp4、webm、mkv、mov、GIF の動画も壁紙にできます（音なし）。再生は `quickshell` が行い、
+`ffmpeg` と Qt 6 Multimedia が必要です。ドライバがコーデックに対応していれば GPU で
+デコードします（`vainfo` で確認。VP9 と AV1 は多くの環境で動作し、H.264 は追加パッケージが
+必要なことがあります）。全画面ウィンドウに隠れている間は一時停止します。最初から動画に
+するには `[wallpaper]` に `default = "~/Videos/loop.webm"` と書きます。
+
 デスクトップの配色は画像に従います。対象はウィンドウの枠、デモバー、OSD、
 `sora-lock` です。`[lock] background` が無ければ `sora-lock` も壁紙を表示します。
 テーマは常に暗色で、どの画像でも文字が読めます。
@@ -376,9 +383,13 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 [shell]
 edges = true      # 画面の端でパネルを開く
 city = ""         # 天気。都市を設定したときだけ open-meteo.com に問い合わせる
+lyrics = false    # true: 再生中の曲の歌詞を lrclib.net に問い合わせる
 ai_url = ""       # モデルサーバーの稼働中に応答するアドレス（例: .../health）
 # openrouter_key_file = "~/.config/openrouter.key"   # 残高を表示
 ```
+
+`lyrics = true` にすると、上のパネルに再生中の曲の同期歌詞が表示されます。行をクリックすると
+そこへ移動します。ローカルの曲と同じ場所にある `.lrc` は問い合わせなしで使われます。
 
 設定に `[animations.layer_open]` や `layer_close` がある場合は、次のルールを追加してください。
 ないと sora がパネルを二重に動かします:
@@ -628,6 +639,7 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | `togglefullscreen` | — | フルスクリーン/復元 |
 | `toggleminimized` | — | 最小化/復元 |
 | `focusnext` / `focusprev` | — | フォーカス循環 |
+| `switchernext` / `switcherprev` | — | ウィンドウ切り替え: 修飾キーを押している間、全ウィンドウのライブサムネイルを表示。離すと決定、`escape` で取り消し |
 | `swapnext` / `swapprev` | — | フォーカス中ウィンドウと隣を交換 |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | その方向の最も近いウィンドウへフォーカス |
 | `swapleft` / `swapright` / `swapup` / `swapdown` | — | その方向のタイルと交換 |
@@ -660,6 +672,7 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | `alt` + `r` | タイリングレイアウトを循環（spiral → master → grid） |
 | `alt` + `1`〜`9` | ワークスペースへ切替 |
 | `alt shift` + `1`〜`9` | ウィンドウをワークスペースへ移動 |
+| `alt` + `tab` | ウィンドウ切り替え |
 | `alt` + `h` / `j` | 前のウィンドウへフォーカス |
 | `alt` + `k` / `l` | 次のウィンドウへフォーカス |
 | `alt shift` + `h` / `j` | 前の隣と交換 |
@@ -683,6 +696,7 @@ focus_follows_mouse = true # ポインタを重ねるとフォーカス（既定
 
 ### マウス
 
+- **タッチスクリーン**: タップでウィンドウにフォーカス、またはメニューを閉じる。複数の指にも対応。
 - ウィンドウに **ポインタを重ねる**: 前面に出さずフォーカス（`focus_follows_mouse`）。
 - ウィンドウ上の **クリック**: フォーカスして前面に表示。
 - タイル上の **alt + 左ドラッグ**: レイアウトから取り出します。離した位置で再び

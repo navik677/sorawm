@@ -218,6 +218,7 @@ else is optional; `packaging/install.sh` lists most of what is missing.
 | `kitty` / `foot` | terminal, `alt+enter` (or `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | launcher, `alt+d` (or `wofi`, `rofi`) |
 | `swaybg` | wallpaper (`sora-wallpaper`) |
+| `ffmpeg` | videos as wallpaper |
 | `grim` | screenshots, `print` |
 | `wpctl` (WirePlumber) | volume keys and the bar |
 | `brightnessctl` | brightness keys |
@@ -344,7 +345,12 @@ A panel opens above the bar, framed like your windows (`[appearance]` borders); 
 desktop previews the picture in the middle and its colours, except in terminals. Type to search, move with the arrows or
 the wheel, apply with `Enter` or a click, press `Ctrl+R` for a random picture and `Esc` to close. The shipped
 configuration binds `alt+w` (choose) and `alt+shift+w` (random). Pictures are
-JPEG, PNG or WebP; `swaybg` draws them and `quickshell` shows the picker.
+JPEG, PNG or WebP, and mp4, webm, mkv, mov or GIF: `swaybg` draws pictures,
+`quickshell` plays videos (without sound) and shows the picker. Videos need `ffmpeg`
+and Qt 6 Multimedia. The graphics card decodes them if its driver has the codec
+(`vainfo` lists them; VP9 and AV1 usually work, H.264 often needs an extra package).
+They stop while a fullscreen window hides them. To start with a video, set
+`default = "~/Videos/loop.webm"` in `[wallpaper]`.
 
 The colours of the desktop follow the picture: window borders, demo bar, on-screen
 display and `sora-lock`, which also shows the wallpaper unless `[lock] background`
@@ -387,9 +393,14 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 [shell]
 edges = true      # open the panels at the screen edges
 city = ""         # weather; asks open-meteo.com only when a city is set
+lyrics = false    # true: asks lrclib.net for the lyrics of the song that plays
 ai_url = ""       # address that answers while your model server runs, e.g. .../health
 # openrouter_key_file = "~/.config/openrouter.key"   # shows the balance
 ```
+
+With `lyrics = true` the top panel shows synchronised lyrics of the current song; a
+click on a line jumps there. A `.lrc` file beside a local song is used without asking
+anybody.
 
 With `[animations.layer_open]` or `layer_close` in your config add this rule, or sora
 moves the panels a second time:
@@ -636,6 +647,7 @@ sent its `app_id` and title).
 | `togglefullscreen` | — | Fullscreen / restore |
 | `toggleminimized` | — | Minimize / restore |
 | `focusnext` / `focusprev` | — | Cycle keyboard focus |
+| `switchernext` / `switcherprev` | — | Window switcher: live thumbnails of all windows while the modifier is held; release picks, `escape` cancels |
 | `swapnext` / `swapprev` | — | Swap the focused window with its neighbour |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | Focus the nearest window in that direction |
 | `swapleft` / `swapright` / `swapup` / `swapdown` | — | Swap tiles in that direction |
@@ -668,6 +680,7 @@ standalone session via `[[bind]]` entries.
 | `alt` + `r` | cycle tiling layout (spiral → master → grid) |
 | `alt` + `1`…`9` | switch to workspace |
 | `alt shift` + `1`…`9` | move window to workspace |
+| `alt` + `tab` | window switcher |
 | `alt` + `h` / `j` | focus previous |
 | `alt` + `k` / `l` | focus next |
 | `alt shift` + `h` / `j` | swap with previous neighbour |
@@ -691,6 +704,7 @@ focus_follows_mouse = true # hovering a window focuses it (default: true)
 
 ### Mouse
 
+- **Touch screen**: a tap focuses a window or closes a menu; clients get all fingers.
 - **Hover** a window: focus it, without raising it (`focus_follows_mouse`).
 - **Click** on a window: focus and raise it.
 - **alt + left-drag** on a tile: lift it out of the layout. It is tiled again

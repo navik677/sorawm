@@ -88,6 +88,9 @@ pub enum Action {
     MoveToWorkspace(usize),
     FocusNext,
     FocusPrev,
+    /// The window switcher, open while the modifier is held.
+    SwitcherNext,
+    SwitcherPrev,
     ToggleFloating,
     ToggleMaximized,
     ToggleFullscreen,
@@ -554,6 +557,8 @@ pub fn default_binds() -> Vec<Bind> {
         push("alt", digit, Action::Workspace(index));
         push("alt shift", digit, Action::MoveToWorkspace(index));
     }
+    push("alt", "tab", Action::SwitcherNext);
+    push("alt shift", "tab", Action::SwitcherPrev);
     push("alt", "h", Action::FocusPrev);
     push("alt", "j", Action::FocusPrev);
     push("alt", "k", Action::FocusNext);
@@ -939,6 +944,8 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 "workspacenext" => Action::WorkspaceNext,
                 "workspaceprev" => Action::WorkspacePrev,
                 "exit" => Action::Exit,
+                "switchernext" => Action::SwitcherNext,
+                "switcherprev" => Action::SwitcherPrev,
                 "focusnext" => Action::FocusNext,
                 "focusprev" => Action::FocusPrev,
                 "workspace" | "tag" => Action::Workspace(arg.max(0) as usize),

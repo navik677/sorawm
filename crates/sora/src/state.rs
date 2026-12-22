@@ -556,6 +556,10 @@ pub struct Sora {
     pub pointer_hidden: bool,
     /// Fingers on the screen, where they were last.
     pub touch_points: HashMap<TouchSlot, Point<f64, Logical>>,
+    /// The open window switcher.
+    pub switcher: Option<crate::switcher::Switcher>,
+    /// Windows in the order they last had the focus, the latest at the end.
+    pub focus_history: Vec<WindowId>,
     /// Number of touch screens plugged in.
     pub touch_screens: usize,
     /// What the pointer was last pointed at, see `refresh_pointer_focus`.
@@ -697,6 +701,7 @@ impl Sora {
             self.zwlr_toplevel.remove(&handle);
         }
         if self.windows.len() != before {
+            self.prune_switcher();
             let live: Vec<WindowId> = self.windows.iter().map(|entry| entry.id).collect();
             self.solid_cache.retain(|(id, _), _| live.contains(id));
             for layout in &mut self.layouts {
@@ -791,7 +796,7 @@ impl Sora {
     /// layers come, go and move under a resting pointer; without this, scroll
     /// events keep going to the old surface until the pointer is moved.
     pub fn refresh_pointer_focus(&mut self) {
-        if self.drag.is_some() {
+        if self.drag.is_some() || self.switcher.is_some() {
             return;
         }
         let focus = self.pointer_focus(self.pointer_pos);
@@ -1047,6 +1052,8 @@ impl Sora {
         // Borders change, and raising exposes pixels of the window underneath.
         self.full_damage = true;
         self.focused = Some(id);
+        self.focus_history.retain(|other| *other != id);
+        self.focus_history.push(id);
         self.layouts[workspace].set_focus(id);
         self.workspace_focus[workspace] = Some(id);
         let keyboard = self.keyboard.clone();
