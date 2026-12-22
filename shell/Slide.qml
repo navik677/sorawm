@@ -12,7 +12,7 @@ RowLayout {
     property real step: 1
     property real fallback: 0
     property string unit: ""
-    readonly property int digits: step < 0.1 ? 2 : step < 1 ? 1 : 0
+    readonly property int digits: step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0
     property real value: key ? Number(Config.value(key, fallback)) : fallback
     /// What was chosen here, until the configuration says it too.
     property real chosen: NaN

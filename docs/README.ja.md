@@ -709,12 +709,16 @@ arg = 1             # 0 始まりのワークスペースインデックス
   `layer_close` `border` `pulse` `dim`
 - ウィンドウとレイヤーのスタイル: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
 - ワークスペースのスタイル: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
-- カーブ: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+- カーブ: `soft` `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
   `ease-out` `ease-in-out` `expo-out` `overshoot`, または `[animations.curves]` の名前: `{ stiffness, damping }` か `[x1, y1, x2, y2]`
 - その他のキー: `side`（`auto` `top` `bottom` `left` `right`、`slide` 用）、`scale`（`zoom`/`popin` の開始サイズ）、`speed`、`duration`、`strength`（`pulse`、`dim`）
 
+新しいタイルは、プログラムがタイルの大きさで描画してから現れ（最長 0.5 秒）、
+同時に他のタイルが場所を空けます。
+設定ウィンドウの ANIMATIONS ですべてのイベントを変更し、試すことができます。
+
 `[[monitor]]` の `refresh` は省略できます。ネイティブセッションは推奨解像度で最速の
-モードを、ネスト時は親モニターのレートを使います。ネイティブのモードは起動時にのみ、
+モードを、ネスト時は親モニターのレートを使います。ネイティブのモードは即時に変わりますが、
 `"*"` ではなく出力名（`eDP-1`）を指定したルールで選ばれます。
 
 ホットリロードで gap、角丸/半径、透過、ブラー、枠線色、ワークスペース数、

@@ -712,13 +712,17 @@ arg = 1             # 0-базований індекс воркспейсу
   `layer_close` `border` `pulse` `dim`
 - Стилі вікон і шарів: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
 - Стилі воркспейсів: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
-- Криві: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+- Криві: `soft` `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
   `ease-out` `ease-in-out` `expo-out` `overshoot`, або назва з `[animations.curves]`: `{ stiffness, damping }` чи `[x1, y1, x2, y2]`
 - Інші ключі: `side` (`auto` `top` `bottom` `left` `right`, для `slide`), `scale` (початковий розмір для `zoom`/`popin`), `speed`, `duration`, `strength` (`pulse`, `dim`)
 
+Нова плитка зʼявляється, коли програма намалювала її в потрібному розмірі (чекає до
+півсекунди), і тоді ж решта звільняє місце.
+У вікні налаштувань сторінка ANIMATIONS має всі ці події й кнопку, щоб спробувати.
+
 `refresh` у `[[monitor]]` необовʼязковий: нативна сесія бере найшвидший режим
 панелі за бажаної роздільності, вкладена — частоту батьківського монітора.
-Нативний режим обирається лише під час запуску й лише правилом із назвою виходу
+Нативний режим змінюється наживо, але лише правилом із назвою виходу
 (`eDP-1`), а не `"*"`.
 
 Гаряче перезавантаження оновлює gaps, заокруглення/радіус, прозорість,

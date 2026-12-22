@@ -30,6 +30,11 @@ impl Curve {
         };
         Some(match name {
             "smooth" => Self::SMOOTH,
+            // Slow enough to follow with the eyes.
+            "soft" => Self::Spring {
+                stiffness: Some(150.0),
+                damping: 1.0,
+            },
             "gentle" => spring(0.8),
             "bouncy" => spring(0.5),
             "snappy" => Self::Spring {

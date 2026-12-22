@@ -141,6 +141,7 @@ impl Sora {
             alpha: crate::anim::Spring::appear(&self.config.animations.window_open),
             fx: crate::anim::WindowFx::new(&self.config.animations),
             motion: None,
+            late_configure: false,
             snapshot: None,
             title,
             app_id,

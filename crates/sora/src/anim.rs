@@ -1,6 +1,8 @@
 //! Runs the animations: springs and beziers per animated value, window
 //! motions, and the last pictures of things that are already gone.
 
+use std::time::Duration;
+
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
     desktop::layer_map_for_output,
@@ -293,11 +295,40 @@ impl WindowEntry {
         self.motion = Some(motion);
     }
 
-    /// Slow clients map long before they draw; appearing waits for their
-    /// first buffer.
-    fn appearing(&self) -> bool {
+    /// Slow clients map long before they draw.
+    pub fn drawn(&self) -> bool {
         let size = self.window.geometry().size;
-        !self.alpha.settled() && size.w > 0 && size.h > 0
+        size.w > 0 && size.h > 0
+    }
+
+    /// Whether there is a picture worth showing. Some clients (kitty) first
+    /// draw at a size of their own and jump to the one of the tile.
+    pub fn ready(&self) -> bool {
+        let (size, tile) = (self.window.geometry().size, self.rect.size);
+        // Terminals may round to whole cells.
+        let close = |a: i32, b: i32| (a - b).abs() <= 40;
+        self.drawn()
+            && (self.alpha.value > 0.0
+                || self.floating
+                || tile.w <= 0
+                || (close(size.w, tile.w) && close(size.h, tile.h))
+                || self.born.elapsed() >= PATIENCE)
+    }
+
+    fn appearing(&self) -> bool {
+        !self.alpha.settled() && self.ready()
+    }
+
+    /// Whether the picture is still visibly on its way to a smaller size.
+    pub fn shrinking(&self) -> bool {
+        let Some(motion) = self.motion() else {
+            return false;
+        };
+        let (now, size) = (motion.rect().size, self.rect.size);
+        let drawn = self.window.geometry().size;
+        drawn.w >= size.w
+            && drawn.h >= size.h
+            && (now.w - size.w as f64 > 3.0 || now.h - size.h as f64 > 3.0)
     }
 }
 
@@ -327,6 +358,9 @@ pub struct ClosingLayer {
     pub animation: Animation,
 }
 
+/// How long a new tile may take to draw its first picture at the right size.
+const PATIENCE: Duration = Duration::from_millis(500);
+
 fn disappear(from: f64, animation: &Animation) -> Spring {
     Spring::new(from, 0.0, animation.timing(), 0.005)
 }
@@ -338,6 +372,19 @@ fn still_visible(progress: &mut Spring, dt: f64) -> bool {
 }
 
 impl Sora {
+    /// A new tile has no picture yet, so moving the others would only make a
+    /// hole.
+    pub fn awaits_first_picture(&self) -> bool {
+        self.config.animations.window_move.enabled
+            && self.windows.iter().any(|entry| {
+                entry.workspace == self.active_workspace
+                    && !entry.floating
+                    && !entry.minimized
+                    && !entry.ready()
+                    && entry.born.elapsed() < PATIENCE
+            })
+    }
+
     /// Keeps the picture of a removed window for its closing animation.
     pub fn animate_close(&mut self, mut entry: WindowEntry) {
         let animation = self.config.animations.window_close;
@@ -470,6 +517,12 @@ impl Sora {
                     entry.motion = Some(motion);
                 }
             }
+            if entry.late_configure && !entry.shrinking() {
+                entry.late_configure = false;
+                if let Some(toplevel) = entry.window.toplevel() {
+                    toplevel.send_pending_configure();
+                }
+            }
             // Menus never get the focus and must not look disabled.
             let active = focused == Some(entry.id) || entry.override_redirect;
             let can_pulse = !entry.fullscreen && entry.alpha.settled();
@@ -497,12 +550,16 @@ impl Sora {
                 .retain_mut(|closing| !locked && still_visible(&mut closing.progress, dt));
         }
         self.full_damage |= changed;
+        if self.layout_held && !self.awaits_first_picture() {
+            self.layout_dirty = true;
+        }
     }
 
     /// True while another frame is needed without any outside event.
     pub fn animating(&self) -> bool {
         let animations = &self.config.animations;
-        self.ws_anim.is_some()
+        self.layout_held
+            || self.ws_anim.is_some()
             || self.switcher.as_ref().is_some_and(|s| s.visibility() < 1.0)
             || !self.closing.is_empty()
             || !self.closing_layers.is_empty()
@@ -510,7 +567,8 @@ impl Sora {
             || self.windows.iter().any(|entry| {
                 let active = self.focused == Some(entry.id) || entry.override_redirect;
                 entry.motion.is_some()
-                    || entry.appearing()
+                    // Also while it waits for the right size.
+                    || (!entry.alpha.settled() && entry.drawn())
                     || entry.fx.animating(active, animations)
             })
     }
@@ -744,6 +802,60 @@ mod tests {
         assert!(server.state.windows[0].motion().is_none());
         server.state.step_animations(FRAME);
         assert!(server.state.windows[0].motion.is_none());
+    }
+
+    #[test]
+    fn tiles_wait_for_the_first_picture_of_a_new_one() {
+        let area = Rectangle::from_size(Size::from((1000, 800)));
+        let sent = |server: &TestServer| {
+            let toplevel = server.state.windows[0].window.toplevel().unwrap();
+            !toplevel.has_pending_changes()
+        };
+        let mut server = TestServer::new();
+        server.toplevel_buffered("a", "app", 1000, 800);
+        server.state.apply_layout(area);
+        for _ in 0..120 {
+            server.state.step_animations(FRAME);
+        }
+        let old = server.state.windows[0].rect;
+        server.toplevel("slow", "app");
+        server.state.apply_layout(area);
+        assert_eq!(server.state.windows[0].rect, old);
+        assert!(server.state.windows[1].rect.size.w < 600);
+        assert!(server.state.layout_held && server.state.animating());
+
+        // It never draws: go on without it.
+        server.state.layout_dirty = false;
+        server.state.windows[1].born -= PATIENCE;
+        server.state.step_animations(FRAME);
+        assert!(server.state.layout_dirty);
+        server.state.apply_layout(area);
+        assert!(!server.state.layout_held);
+        assert!(server.state.windows[0].rect.size.w < old.size.w);
+
+        // The client shrinks behind the moving edge, not before it.
+        assert!(server.state.windows[0].late_configure && !sent(&server));
+        for _ in 0..120 {
+            server.state.step_animations(FRAME);
+        }
+        assert!(!server.state.windows[0].late_configure && sent(&server));
+        assert!(!server.state.animating());
+    }
+
+    #[test]
+    fn a_first_picture_of_the_wrong_size_is_not_shown() {
+        let mut server = TestServer::new();
+        server.toplevel_buffered("a", "app", 200, 200);
+        server.state.windows[0].born = std::time::Instant::now();
+        let area = Rectangle::from_size(Size::from((1000, 800)));
+        server.state.apply_layout(area);
+        server.state.step_animations(FRAME);
+        assert_eq!(server.state.windows[0].alpha.value, 0.0);
+        assert!(server.state.animating());
+        // It is all this client has.
+        server.state.windows[0].born -= PATIENCE;
+        server.state.step_animations(FRAME);
+        assert!(server.state.windows[0].alpha.value > 0.0);
     }
 
     #[test]

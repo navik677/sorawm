@@ -722,14 +722,18 @@ Without the section windows zoom and glide and workspaces slide.
   `layer_close` `border` `pulse` `dim`
 - Window and layer styles: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
 - Workspace styles: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
-- Curves: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+- Curves: `soft` `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
   `ease-out` `ease-in-out` `expo-out` `overshoot`, or a name from `[animations.curves]`: `{ stiffness, damping }` or `[x1, y1, x2, y2]`
 - Other keys: `side` (`auto` `top` `bottom` `left` `right`, for `slide`), `scale` (where `zoom`/`popin` start), `speed`, `duration`, `strength` (`pulse`, `dim`)
 
+A new tile appears once the program has drawn at the size of the tile (at most half
+a second), and the others make room at the same moment.
+The ANIMATIONS page of the settings window has all these events and a button to try them.
+
 `refresh` in `[[monitor]]` is optional: a native session takes the panel's
 fastest mode at its preferred resolution, a nested one the parent monitor's
-rate. A native mode is chosen at startup only, by a rule that names the output
-(`eDP-1`), not by `"*"`.
+rate. A native mode is chosen by a rule that names the output (`eDP-1`), not by
+`"*"`, and changes live.
 
 Hot-reload updates gaps, rounded corners/radius, opacity, blur, border
 colors, workspace count, default layout, XKB layout and monitor

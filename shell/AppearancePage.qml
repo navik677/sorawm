@@ -71,31 +71,12 @@ ColumnLayout {
         Setting { name: "Blur passes"; detail: "More is softer and costs more"; keys: ["appearance.blur_passes"]; Slide { key: "appearance.blur_passes"; from: 1; to: 8; fallback: 3 } }
     }
     Card {
-        title: "TILING AND ANIMATIONS"
-        component Style: Setting {
-            id: style
-            property string event: ""
-            property string part: "style"
-            property string usual: ""
-            property var names: []
-            keys: ["animations." + event + "." + part]
-            Choice {
-                options: style.names.map(name => ({ text: { slidevert: "SLIDE↕", slidefade: "FADE→" }[name] ?? name.toUpperCase(), value: name }))
-                value: Config.value(style.keys[0], style.usual)
-                onChosen: value => Config.set(style.keys[0], value)
-            }
-        }
+        title: "TILING"
         Setting {
-            name: "Tiling"
+            name: "Layout"
             detail: "For all workspaces"
             keys: ["general.layout"]
             Choice { options: ["spiral", "master", "grid"].map(name => ({ text: name.toUpperCase(), value: name })); value: Config.value("general.layout", "spiral"); onChosen: value => Config.set("general.layout", value) }
         }
-        Setting { name: "Animations"; keys: ["animations.enabled"]; Toggle { key: "animations.enabled" } }
-        Setting { name: "Their speed"; keys: ["animations.speed"]; Slide { key: "animations.speed"; from: 0.2; to: 3; step: 0.1; fallback: 1; unit: "×" } }
-        Style { name: "Windows appear"; event: "window_open"; usual: "zoom"; names: ["fade", "zoom", "popin", "slide", "drop", "squash"] }
-        Style { name: "Windows disappear"; event: "window_close"; usual: "zoom"; names: ["fade", "zoom", "popin", "slide", "drop", "squash"] }
-        Style { name: "Workspaces change"; event: "workspace"; usual: "slide"; names: ["slide", "slidevert", "fade", "slidefade", "zoom", "stack"] }
-        Style { name: "Windows move"; event: "window_move"; part: "curve"; usual: "smooth"; names: ["smooth", "gentle", "bouncy", "snappy"] }
     }
 }

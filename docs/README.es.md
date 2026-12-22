@@ -732,14 +732,18 @@ sección, las ventanas hacen zoom y se deslizan, igual que los espacios.
   `layer_close` `border` `pulse` `dim`
 - Estilos de ventanas y capas: `fade` `zoom` `popin` `slide` `drop` `squash` `none`
 - Estilos de espacios de trabajo: `slide` `slidevert` `fade` `slidefade` `zoom` `stack` `none`
-- Curvas: `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
+- Curvas: `soft` `smooth` `gentle` `bouncy` `snappy` `linear` `ease` `ease-in`
   `ease-out` `ease-in-out` `expo-out` `overshoot`, o un nombre de `[animations.curves]`: `{ stiffness, damping }` o `[x1, y1, x2, y2]`
 - Otras claves: `side` (`auto` `top` `bottom` `left` `right`, para `slide`), `scale` (tamaño inicial de `zoom`/`popin`), `speed`, `duration`, `strength` (`pulse`, `dim`)
 
+Una ventana nueva aparece cuando el programa ha dibujado con el tamaño de su mosaico
+(como mucho medio segundo), y las demás le hacen sitio a la vez.
+La página ANIMATIONS de los ajustes tiene todos estos eventos y un botón para probar.
+
 `refresh` en `[[monitor]]` es opcional: una sesión nativa toma el modo más
 rápido del panel en su resolución preferida y una anidada la frecuencia del
-monitor padre. El modo nativo solo se elige al arrancar
-y con una regla que nombre la salida (`eDP-1`), no con `"*"`.
+monitor padre. El modo nativo cambia al momento, pero solo
+con una regla que nombre la salida (`eDP-1`), no con `"*"`.
 
 La recarga en caliente actualiza gaps, radio de esquinas, opacidad,
 desenfoque, colores, número de espacios, disposición por defecto, diseño XKB

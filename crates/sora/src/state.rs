@@ -376,6 +376,8 @@ pub struct WindowEntry {
     pub fx: crate::anim::WindowFx,
     /// Motion towards `rect`; read it through `motion()`.
     pub motion: Option<crate::anim::RectMotion>,
+    /// The client hears of its new, smaller size when the motion ends.
+    pub late_configure: bool,
     /// What the window looked like in the last frame. Its surfaces are gone
     /// by the time it closes.
     pub snapshot: Option<crate::render::WindowSnapshot>,
@@ -542,6 +544,8 @@ pub struct Sora {
     pub next_window_id: WindowId,
     /// Set when tile geometry must be recomputed and re-sent to clients.
     pub layout_dirty: bool,
+    /// Tiles keep their places until a new window has something to show.
+    pub layout_held: bool,
     pub shortcuts_inhibit: KeyboardShortcutsInhibitState,
     /// Bitmask of held modifiers (see `config::MOD_*`).
     pub held_mods: u8,
@@ -1960,11 +1964,19 @@ impl Sora {
         // What the pointer drags already moves in small steps.
         let drag = self.drag.as_ref().map(|grab| (grab.kind, grab.window));
         let animations = self.config.animations;
-        let apply_rect = |entry: &mut WindowEntry, mut rect: Rectangle<i32, Logical>| {
+        let waiting = self.awaits_first_picture();
+        self.layout_held = false;
+        let mut held = false;
+        let mut apply_rect = |entry: &mut WindowEntry, mut rect: Rectangle<i32, Logical>| {
             // A 0 in a configure means "choose your own size".
             rect.size.w = rect.size.w.max(1);
             rect.size.h = rect.size.h.max(1);
             let old_rect = entry.rect;
+            // Otherwise there is a hole until the new window draws.
+            if waiting && !entry.fullscreen && entry.ready() && old_rect.size.w > 0 {
+                held |= old_rect != rect;
+                return;
+            }
             entry.loc = rect.loc;
             entry.rect = rect;
             let dragged = drag
@@ -1998,7 +2010,12 @@ impl Sora {
                 // Compares against the last configure sent, not against the
                 // committed buffer: a slow client may still have to answer
                 // an older configure with a different size.
-                toplevel.send_pending_configure();
+                // A client that shrinks at once would leave a hole behind the
+                // edge that is still on its way.
+                entry.late_configure = entry.shrinking();
+                if !entry.late_configure {
+                    toplevel.send_pending_configure();
+                }
             } else if let Some(x11) = entry.window.x11_surface()
                 && (old_rect != rect || x11.geometry() != rect)
             {
@@ -2051,6 +2068,7 @@ impl Sora {
                 apply_rect(entry, rect);
             }
         }
+        self.layout_held = held;
         // Tiles move and resize: repaint everything.
         self.full_damage = true;
     }
@@ -2190,6 +2208,7 @@ impl XdgShellHandler for Sora {
             alpha: crate::anim::Spring::appear(&self.config.animations.window_open),
             fx: crate::anim::WindowFx::new(&self.config.animations),
             motion: None,
+            late_configure: false,
             snapshot: None,
             title,
             app_id,

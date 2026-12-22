@@ -300,6 +300,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         workspace_focus: vec![None; workspaces],
         next_window_id: 0,
         layout_dirty: true,
+        layout_held: false,
         held_mods: 0,
         config,
         wayland_display,

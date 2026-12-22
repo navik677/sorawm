@@ -1066,6 +1066,10 @@ Four steps asked for by the owner; `config.toml` must never be written.
    `overrides.toml` and removes those of the last one. `clyde` has no picture on purpose:
    the owner's wallpaper is not ours to publish. sora-wallpaper adds the pieces for
    kitty, btop and fastfetch. No btop or fastfetch config of the user is edited.
+6. **Opening of windows** (done): `WindowEntry::ready` hides a tile until its buffer has the size of the
+   tile or `PATIENCE` (0.5 s) is over; `layout_held` keeps the others in place meanwhile; a shrinking
+   client gets its configure when the motion ends (`late_configure`), so the edge never leaves a hole.
+   Test clients never resize, so `toplevel_buffered` makes them old. `AnimationsPage.qml` edits it all.
 5. **Bar of one's own** (done): `Look.qml` reads `[shell.bar]` and knows all modules; `Bar.qml`
    places three groups, `BarModule.qml` has the modules, `BarItem.qml` the text/icon box.
    Orders are strings with spaces, because `Theme.parse` reads single lines only. Sliders

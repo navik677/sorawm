@@ -632,6 +632,7 @@ impl TestServer {
             workspace_focus: vec![None, None, None],
             next_window_id: 0,
             layout_dirty: true,
+            layout_held: false,
             held_mods: 0,
             config: crate::config::default_config(),
             wayland_display: String::new(),
@@ -952,6 +953,10 @@ impl TestServer {
             width,
             height,
         });
+        // This client never answers a configure; do not wait for it.
+        if let Some(entry) = self.state.windows.last_mut() {
+            entry.born -= Duration::from_secs(1);
+        }
     }
 
     pub(crate) fn pump_events(&mut self) {

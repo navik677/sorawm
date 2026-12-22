@@ -35,7 +35,7 @@ enabled = true
 speed = 1.0
 
 # Springs (damping 1 = no overshoot, less = bouncier) or cubic beziers.
-# Built in: smooth gentle bouncy snappy linear ease ease-in ease-out
+# Built in: soft smooth gentle bouncy snappy linear ease ease-in ease-out
 # ease-in-out expo-out overshoot.
 [animations.curves]
 tide = { stiffness = 340, damping = 0.82 }
@@ -45,8 +45,8 @@ ebb = [0.3, 0.0, 0.2, 1.0]
 # Styles: fade zoom popin slide drop squash none. slide takes a `side`.
 [animations.window_open]
 style = "popin"
-scale = 0.82
-curve = "tide"
+scale = 0.9
+curve = "soft"
 
 [animations.window_close]
 style = "popin"
@@ -55,7 +55,7 @@ curve = "ebb"
 duration = 190
 
 [animations.window_move]
-curve = "tide"
+curve = "soft"
 
 [animations.minimize]
 style = "slide"
