@@ -126,11 +126,12 @@ Scope {
     }
 
     PanelWindow {
-        visible: osd.shown || box.opacity > 0
+        visible: osd.shown || rise.value > 0
         anchors.bottom: true
-        margins.bottom: 90
-        implicitWidth: box.width
-        implicitHeight: box.height
+        margins.bottom: 74
+        // Fixed: only the box changes its width.
+        implicitWidth: 640
+        implicitHeight: box.height + 16
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -139,15 +140,21 @@ Scope {
         // Clicks go through to the window below.
         mask: Region {}
 
+        Spring { id: rise; target: osd.shown ? 1 : 0; settle: Motion.leave }
+        Spring { id: wide; target: row.implicitWidth + 32; settle: Motion.leave; precision: 0.3; still: rise.value === 0 }
+        Spring { id: filled; target: Math.max(0, Math.min(1, osd.level)); settle: Motion.quick; still: rise.value === 0 }
+
         Rectangle {
             id: box
-            width: row.implicitWidth + 32
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 16 * (1 - rise.value)
+            width: wide.value
+            clip: true
             height: 44
             radius: Theme.radius
             color: Theme.panel
             border { width: 1; color: osd.warn ? Theme.alert : Theme.outline }
-            opacity: osd.shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            opacity: rise.value
 
             Row {
                 id: row
@@ -167,11 +174,10 @@ Scope {
                     radius: Math.min(Theme.radius, 3)
                     color: Theme.outline
                     Rectangle {
-                        width: parent.width * Math.max(0, Math.min(1, osd.level))
+                        width: parent.width * filled.value
                         height: parent.height
                         radius: parent.radius
                         color: osd.warn ? Theme.alert : Theme.accent
-                        Behavior on width { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                     }
                 }
                 Text {

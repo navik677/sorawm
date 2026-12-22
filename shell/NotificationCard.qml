@@ -15,6 +15,9 @@ Rectangle {
     color: Theme.panel
     border { width: 1; color: critical ? Theme.alert : Theme.outline }
 
+    // Keeps the text while the card of a closed notification slides out.
+    RetainableLock { object: card.notification; locked: true }
+
     // A click does what the program offers for it and removes the card.
     MouseArea {
         anchors.fill: parent

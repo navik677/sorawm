@@ -139,18 +139,18 @@ Drawer {
         model: launcher.results
         readonly property int rowHeight: 38
         boundsBehavior: Flickable.StopAtBounds
-        highlightMoveDuration: 80
+        highlightMoveDuration: Motion.quick
+        highlightMoveVelocity: -1
+        highlightResizeDuration: 0
+        highlight: Rectangle { radius: Math.min(Theme.radius, 8); color: Theme.surface; border { width: 1; color: Theme.accent } }
         onModelChanged: currentIndex = 0
-        delegate: Rectangle {
+        delegate: Item {
             id: row
             required property var modelData
             required property int index
             readonly property bool selected: ListView.isCurrentItem
             width: list.width
             height: list.rowHeight
-            radius: Math.min(Theme.radius, 8)
-            color: selected ? Theme.surface : "transparent"
-            border { width: selected ? 1 : 0; color: Theme.accent }
             IconImage {
                 id: icon
                 visible: !!row.modelData.app
@@ -172,6 +172,7 @@ Drawer {
                 text: row.modelData.text
                 maximumLineCount: 1
                 color: row.selected ? Theme.accent : Theme.foreground
+                Behavior on color { Tint {} }
             }
             Label {
                 anchors { left: name.right; leftMargin: 12; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }

@@ -157,7 +157,7 @@ crates/
   sora-wlcs/            wlcs conformance gate harness
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
-shell/                  sora-shell: bar, launcher, sidebars, notifications
+shell/                  sora-shell: bar, launcher, hidden panels, notifications
 examples/
   quickshell-sora-demo/ warm Gruvbox/amber bottom bar and OSD (Quickshell)
   quickshell-sora-wallpaper/ the wallpaper picker (`sora-wallpaper pick`)
@@ -371,12 +371,13 @@ Generated files, rewritten on every change:
 ### The shell: sora-shell
 
 A complete desktop for sora, made with [Quickshell](https://quickshell.outfoxxed.me/):
-bar, launcher, notifications, on-screen display, session menu and two hidden
-sidebars. Frames follow `[appearance]`, colours follow the wallpaper.
+bar, launcher, notifications, on-screen display, session menu and three hidden
+panels. Frames follow `[appearance]`, colours follow the wallpaper.
 
-**Move the pointer to the edge of the screen** to open a sidebar; it closes when
-the pointer leaves it. Left: calendar, media, system load, weather. Right: Wi-Fi,
-Bluetooth, do not disturb, recording, volume, microphone, brightness, notifications.
+**Move the pointer to the edge of the screen** to open a panel; it closes when
+the pointer leaves it. Top, in the middle third of the edge: clock, calendar, media,
+weather. Left: system load, AI. Right: Wi-Fi, Bluetooth, do not disturb, recording,
+volume, microphone, brightness, notifications.
 Opened by a click on the bar or a key, a panel stays until Esc or a click elsewhere.
 
 ```toml
@@ -384,7 +385,7 @@ Opened by a click on the bar or a key, a panel stays until Esc or a click elsewh
 exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 
 [shell]
-edges = true      # open the sidebars at the screen edges
+edges = true      # open the panels at the screen edges
 city = ""         # weather; asks open-meteo.com only when a city is set
 ai_url = ""       # address that answers while your model server runs, e.g. .../health
 # openrouter_key_file = "~/.config/openrouter.key"   # shows the balance
@@ -398,7 +399,7 @@ publish the limits of subscriptions. Needs `python3` and `curl`.
 
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
-`calculator`, `commands`, `dashboard` (left), `sidebar` (right) or `session`; also
+`calculator`, `commands`, `top`, `dashboard` (left), `sidebar` (right) or `session`; also
 `sora-shell quiet`, `clear`, `record`, `close`.
 In the launcher `=` calculates, `;` searches the clipboard, `:` emoji, `>` commands.
 

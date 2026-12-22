@@ -22,6 +22,18 @@ Drawer {
     }
     onOpenChanged: if (open) { index = 0; row.forceActiveFocus(); }
 
+    // The selection glides from one to the next.
+    Rectangle {
+        x: row.x + place.value
+        y: row.y
+        width: 104
+        height: 64
+        radius: Theme.radius
+        color: Theme.surface
+        border { width: Theme.border; color: session.index > 2 ? Theme.alert : Theme.accent }
+        Behavior on border.color { Tint {} }
+        Spring { id: place; target: session.index * (104 + row.spacing); settle: Motion.leave; precision: 0.3; still: session.shown === 0 }
+    }
     Row {
         id: row
         anchors.centerIn: parent
@@ -52,8 +64,8 @@ Drawer {
                 width: 104
                 height: 64
                 radius: Theme.radius
-                color: selected ? Theme.surface : "transparent"
-                border { width: selected ? Theme.border : 1; color: selected ? tint : Theme.outline }
+                color: "transparent"
+                border { width: 1; color: Theme.outline }
                 Column {
                     anchors.centerIn: parent
                     spacing: 4

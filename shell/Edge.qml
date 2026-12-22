@@ -1,4 +1,4 @@
-// An invisible strip along the edge of the screen that opens a hidden sidebar.
+// An invisible strip along an edge of the screen that opens a hidden panel.
 import Quickshell
 import Quickshell.Wayland
 import QtQuick
@@ -6,11 +6,16 @@ import QtQuick
 PanelWindow {
     id: strip
     required property string opens
-    property bool right: false
+    /// "left", "right" or "top".
+    property string edge: "left"
+    readonly property bool side: edge !== "top"
 
     visible: Theme.edges
-    anchors { top: true; bottom: true; left: !right; right: strip.right }
-    implicitWidth: 2
+    anchors { top: true; bottom: strip.side; left: strip.edge === "left"; right: strip.edge === "right" }
+    // At the top only the middle: tabs and buttons of windows are up there too.
+    // Never wider than the panel, or the pointer would open it from beside it.
+    implicitWidth: side ? 2 : Math.min(860, (screen?.width ?? 1920) / 3)
+    implicitHeight: 2
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
     color: "transparent"

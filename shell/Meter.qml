@@ -32,7 +32,7 @@ RowLayout {
             height: parent.height
             radius: parent.radius
             color: meter.warn ? Theme.alert : Theme.accent
-            Behavior on width { enabled: !drag.pressed; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: !drag.pressed; NumberAnimation { duration: Motion.leave; easing.type: Easing.OutCubic } }
         }
         MouseArea {
             id: drag

@@ -6,13 +6,15 @@ import QtQuick
 Singleton {
     id: panels
 
-    readonly property var names: ["launcher", "dashboard", "sidebar", "session"]
+    readonly property var names: ["launcher", "dashboard", "sidebar", "top", "session"]
     property string current: ""
     /// Opened on purpose: stays until it is closed. A panel opened by touching
     /// the edge closes when the pointer leaves it.
     property bool pinned: false
     /// What the launcher starts with.
     property string query: ""
+    /// How far the open top panel reaches down, and its width.
+    property size top: Qt.size(0, 0)
 
     /// Prefixes that make the launcher something else.
     readonly property var modes: ({ clipboard: ";", emoji: ":", commands: ">", calculator: "=" })

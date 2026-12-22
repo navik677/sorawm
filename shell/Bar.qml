@@ -19,6 +19,12 @@ PanelWindow {
         id: left
         anchors { left: parent.left; leftMargin: 3; verticalCenter: parent.verticalCenter }
         spacing: 4
+        add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Motion.quick } }
+        // Also finishes an `add` it interrupts.
+        move: Transition {
+            NumberAnimation { property: "x"; duration: Motion.leave; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; to: 1; duration: Motion.quick }
+        }
         Repeater {
             model: Sora.count
             Box {
@@ -51,8 +57,8 @@ PanelWindow {
         x: Math.min((bar.width - width) / 2, right.x - width - 8)
         anchors.verticalCenter: parent.verticalCenter
         spacing: 4
-        Box { text: Qt.locale("en_US").toString(clock.date, "ddd dd MMM"); onClicked: Panels.toggle("dashboard") }
-        Box { text: Qt.formatTime(clock.date, "HH:mm"); tint: Theme.accentDim; onClicked: Panels.toggle("dashboard") }
+        Box { text: Qt.locale("en_US").toString(clock.date, "ddd dd MMM"); onClicked: Panels.toggle("top") }
+        Box { text: Qt.formatTime(clock.date, "HH:mm"); tint: Theme.accentDim; onClicked: Panels.toggle("top") }
     }
 
     Row {
@@ -70,6 +76,7 @@ PanelWindow {
                 radius: Math.min(Theme.radius, height / 2)
                 color: hover.containsMouse ? Theme.surface : Theme.panel
                 border { width: 1; color: Theme.outline }
+                Behavior on color { Tint {} }
                 IconImage { anchors.centerIn: parent; implicitSize: 14; source: item.modelData.icon }
                 QsMenuAnchor { id: menu; menu: item.modelData.menu; anchor.item: item; anchor.edges: Edges.Top | Edges.Left; anchor.gravity: Edges.Top | Edges.Right }
                 MouseArea {

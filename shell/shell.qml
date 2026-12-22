@@ -1,4 +1,4 @@
-// sora-shell: bar, launcher, sidebars, notifications, OSD and session menu.
+// sora-shell: bar, launcher, top panel, sidebars, notifications, OSD and session menu.
 // Start it with `sora-shell`; `sora-shell toggle launcher` talks to it.
 import Quickshell
 import Quickshell.Io
@@ -6,9 +6,11 @@ import Quickshell.Io
 ShellRoot {
     Bar {}
     Edge { opens: "dashboard" }
-    Edge { opens: "sidebar"; right: true }
+    Edge { opens: "sidebar"; edge: "right" }
+    Edge { opens: "top"; edge: "top" }
     Dashboard {}
     Sidebar {}
+    Top {}
     Launcher {}
     Session {}
     Popups {}

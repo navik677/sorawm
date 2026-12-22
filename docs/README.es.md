@@ -159,7 +159,7 @@ crates/
   sora-wlcs/            arnés del gate de conformidad wlcs
   test-client/          sondas de protocolo: --lock, --toplevels, --inhibit
 packaging/              instalador, sesión de inicio, preferencias de portales
-shell/                  sora-shell: barra, lanzador, paneles laterales, avisos
+shell/                  sora-shell: barra, lanzador, paneles ocultos, avisos
 examples/
   quickshell-sora-demo/ barra inferior Gruvbox/ámbar y OSD (Quickshell)
   quickshell-sora-wallpaper/ el selector de fondos (`sora-wallpaper pick`)
@@ -376,12 +376,12 @@ Archivos generados, reescritos en cada cambio:
 ### El shell: sora-shell
 
 Un escritorio completo para sora hecho con [Quickshell](https://quickshell.outfoxxed.me/):
-barra, lanzador, notificaciones, indicadores, menú de sesión y dos paneles laterales
+barra, lanzador, notificaciones, indicadores, menú de sesión y tres paneles
 ocultos. Los marcos siguen `[appearance]` y los colores, el fondo de pantalla.
 
-**Lleva el puntero al borde de la pantalla** para abrir un panel lateral; se cierra al
-salir de él. Izquierda: calendario, música, carga del sistema, tiempo. Derecha: Wi-Fi,
-Bluetooth, no molestar, grabación, volumen, micrófono, brillo, notificaciones.
+**Lleva el puntero al borde de la pantalla** para abrir un panel; se cierra al
+salir de él. Arriba, en el tercio central del borde: reloj, calendario, música, tiempo.
+Izquierda: carga del sistema, AI. Derecha: Wi-Fi, Bluetooth, no molestar, grabación, volumen, micrófono, brillo, notificaciones.
 Abierto con un clic en la barra o una tecla, el panel queda hasta Esc o un clic fuera.
 
 ```toml
@@ -403,7 +403,7 @@ publican. Requiere `python3` y `curl`.
 
 `sora-shell` también es el demonio de notificaciones: no inicies dunst ni mako a la vez.
 Para atajos: `sora-shell toggle PANEL` con `launcher`, `clipboard`, `emoji`,
-`calculator`, `commands`, `dashboard` (izquierda), `sidebar` (derecha) o `session`;
+`calculator`, `commands`, `top` (arriba), `dashboard` (izquierda), `sidebar` (derecha) o `session`;
 además `sora-shell quiet`, `clear`, `record`, `close`.
 En el lanzador `=` calcula, `;` busca en el portapapeles, `:` emoji, `>` órdenes.
 

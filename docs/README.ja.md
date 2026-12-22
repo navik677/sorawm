@@ -146,7 +146,7 @@ crates/
   sora-wlcs/            wlcs 互換性ゲートのハーネス
   test-client/          プロトコルプローブ: --lock, --toplevels, --inhibit
 packaging/              インストーラー、ログインセッション、ポータル設定
-shell/                  sora-shell: バー、ランチャー、サイドバー、通知
+shell/                  sora-shell: バー、ランチャー、隠しパネル、通知
 examples/
   quickshell-sora-demo/ Gruvbox/amber のボトムバーと OSD（Quickshell）
   quickshell-sora-wallpaper/ 壁紙の選択画面（`sora-wallpaper pick`）
@@ -361,11 +361,11 @@ on_change = "dunstctl reload"          # 任意。$WALLPAPER は画像
 ### シェル: sora-shell
 
 [Quickshell](https://quickshell.outfoxxed.me/) で作られた sora 用のデスクトップ一式です:
-バー、ランチャー、通知、OSD、セッションメニュー、隠れた 2 つのサイドバー。
+バー、ランチャー、通知、OSD、セッションメニュー、隠れた 3 つのパネル。
 枠は `[appearance]`、色は壁紙に従います。
 
-**ポインターを画面の端に移動**するとサイドバーが開き、離れると閉じます。左:
-カレンダー、メディア、システム負荷、天気。右: Wi-Fi、Bluetooth、おやすみモード、録画、
+**ポインターを画面の端に移動**するとパネルが開き、離れると閉じます。上
+（端の中央 3 分の 1）: 時計、カレンダー、メディア、天気。左: システム負荷、AI。右: Wi-Fi、Bluetooth、おやすみモード、録画、
 音量、マイク、明るさ、通知。バーのクリックやキーで開いたパネルは、Esc か外側の
 クリックまで開いたままです。
 
@@ -374,7 +374,7 @@ on_change = "dunstctl reload"          # 任意。$WALLPAPER は画像
 exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 
 [shell]
-edges = true      # 画面の端でサイドバーを開く
+edges = true      # 画面の端でパネルを開く
 city = ""         # 天気。都市を設定したときだけ open-meteo.com に問い合わせる
 ai_url = ""       # モデルサーバーの稼働中に応答するアドレス（例: .../health）
 # openrouter_key_file = "~/.config/openrouter.key"   # 残高を表示
@@ -387,7 +387,7 @@ ai_url = ""       # モデルサーバーの稼働中に応答するアドレス
 
 `sora-shell` は通知デーモンでもあるため、dunst や mako と同時に起動しないでください。
 キー割り当て用: `sora-shell toggle パネル`（`launcher`、`clipboard`、`emoji`、
-`calculator`、`commands`、`dashboard`（左）、`sidebar`（右）、`session`）。ほかに
+`calculator`、`commands`、`top`（上）、`dashboard`（左）、`sidebar`（右）、`session`）。ほかに
 `sora-shell quiet`、`clear`、`record`、`close`。
 ランチャーでは `=` が計算、`;` がクリップボード、`:` が絵文字、`>` がコマンドです。
 

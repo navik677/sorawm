@@ -988,7 +988,7 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
 - `shell/` is a separate Quickshell program with its own code (Caelestia is GPL).
   Singletons hold state (`Theme`, `Sora`, `System`, `Notifications`, `Panels`,
   `Recorder`, `Weather`); `Drawer.qml` is the frame of every panel, `Edge.qml` the
-  strip that opens a sidebar. `Panels.pinned` tells a panel opened on purpose
+  strip that opens one. `Panels.pinned` tells a panel opened on purpose
   (keyboard, click outside closes) from one opened at the edge (closes on leave).
 - `Theme.qml` reads `[appearance]` and `[shell]` from `config.toml` by lines.
 - Edge strips are on the Top layer, so fullscreen windows keep their edges.
@@ -998,6 +998,16 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   The five-hour reset is estimated. Checked with a fake server; the OpenRouter
   balance was not checked with a real key.
 - `emoji.txt` is generated from Python's `unicodedata`.
+- Top panel and motion (design: `docs/superpowers/specs/2026-12-22-shell-top-panel-design.md`):
+  `Top.qml` took clock, calendar, media and weather from `Dashboard.qml`, which is
+  now only as high as its content. `Motion.qml` holds the durations; `Spring.qml` is
+  a critically damped spring solved per frame (Qt's `SpringAnimation` steps by 16 ms,
+  uneven above 60 Hz) and moves panels, folds (`Fold.qml`) and the OSD; `Cards.qml`
+  animates notification lists, `Tint.qml` colours. The popup window has the full
+  height and a mask, so it is not resized while cards move; `RetainableLock` keeps
+  the text of a notification that was closed. Checked in the cage: frames of a
+  panel reversed on the way, popups closed by their program, 1280x720. Not checked:
+  screens above 60 Hz, the lists with real networks.
 - Test it with `dbus-run-session` in the headless cage and **without the system
   bus** (`DBUS_SYSTEM_BUS_ADDRESS` to nowhere, stubs for `systemctl` and
   `brightnessctl`): a click in the sidebar would change the owner's real Wi-Fi.

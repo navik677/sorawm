@@ -42,6 +42,8 @@ Drawer {
         radius: Theme.radius
         color: on ? Theme.accent : area.containsMouse ? Theme.surface : "transparent"
         border { width: 1; color: on ? Theme.accent : Theme.outline }
+        Behavior on color { Tint {} }
+        Behavior on border.color { Tint {} }
         Column {
             anchors { left: parent.left; leftMargin: 10; right: fold.visible ? fold.left : parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
             Label { text: tile.name; color: tile.on ? Theme.background : Theme.accent }
@@ -67,6 +69,7 @@ Drawer {
         implicitHeight: 28
         radius: Math.min(Theme.radius, 8)
         color: over.containsMouse ? Theme.surface : "transparent"
+        Behavior on color { Tint {} }
         Label { anchors { left: parent.left; leftMargin: 8; right: info.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: entry.name; color: entry.active ? Theme.accent : Theme.foreground }
         Label { id: info; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: entry.detail; color: Theme.muted; font { pixelSize: 12; bold: false } }
         MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: mouse => entry.chosen(mouse) }
@@ -112,75 +115,79 @@ Drawer {
             }
         }
 
-        Card {
-            visible: sidebar.list === "wifi"
-            title: "NETWORKS"
-            spacing: 2
-            Label { visible: sidebar.networks.length === 0; text: Networking.wifiEnabled ? "Searching…" : "Wi-Fi is off"; color: Theme.muted }
-            Repeater {
-                model: ScriptModel { values: sidebar.networks }
-                ColumnLayout {
-                    id: network
-                    required property var modelData
-                    readonly property bool open: modelData.security === WifiSecurityType.Open || modelData.security === WifiSecurityType.Owe
-                    Layout.fillWidth: true
-                    spacing: 4
-                    Entry {
-                        name: network.modelData.name
-                        active: network.modelData.connected
-                        detail: network.modelData.stateChanging ? "…" : (network.modelData.connected ? "connected  " : network.modelData.known ? "saved  " : network.open ? "open  " : "") + Math.round(network.modelData.signalStrength * 100) + "%"
-                        onChosen: {
-                            const it = network.modelData;
-                            if (it.connected) it.disconnect();
-                            else if (it.known || network.open) it.connect();
-                            else {
-                                // Typing needs the keyboard, and the panel must not close.
-                                Panels.pinned = true;
-                                sidebar.asking = sidebar.asking === it.name ? "" : it.name;
+        Fold {
+            open: sidebar.list === "wifi"
+            Card {
+                title: "NETWORKS"
+                spacing: 2
+                Label { visible: sidebar.networks.length === 0; text: Networking.wifiEnabled ? "Searching…" : "Wi-Fi is off"; color: Theme.muted }
+                Repeater {
+                    model: ScriptModel { values: sidebar.networks }
+                    ColumnLayout {
+                        id: network
+                        required property var modelData
+                        readonly property bool open: modelData.security === WifiSecurityType.Open || modelData.security === WifiSecurityType.Owe
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Entry {
+                            name: network.modelData.name
+                            active: network.modelData.connected
+                            detail: network.modelData.stateChanging ? "…" : (network.modelData.connected ? "connected  " : network.modelData.known ? "saved  " : network.open ? "open  " : "") + Math.round(network.modelData.signalStrength * 100) + "%"
+                            onChosen: {
+                                const it = network.modelData;
+                                if (it.connected) it.disconnect();
+                                else if (it.known || network.open) it.connect();
+                                else {
+                                    // Typing needs the keyboard, and the panel must not close.
+                                    Panels.pinned = true;
+                                    sidebar.asking = sidebar.asking === it.name ? "" : it.name;
+                                }
                             }
                         }
-                    }
-                    Rectangle {
-                        visible: sidebar.asking === network.modelData.name
-                        onVisibleChanged: if (visible) password.forceActiveFocus()
-                        Layout.fillWidth: true
-                        implicitHeight: 28
-                        radius: Math.min(Theme.radius, 8)
-                        color: "transparent"
-                        border { width: 1; color: Theme.accent }
-                        TextInput {
-                            id: password
-                            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                            verticalAlignment: TextInput.AlignVCenter
-                            echoMode: TextInput.Password
-                            clip: true
-                            color: Theme.foreground
-                            font { family: Theme.font; pixelSize: 13 }
-                            onAccepted: if (text) { network.modelData.connectWithPsk(text); text = ""; sidebar.asking = ""; }
-                            Keys.onEscapePressed: { text = ""; sidebar.asking = ""; }
-                            Label { visible: !password.text; anchors.verticalCenter: parent.verticalCenter; text: "Password, then Enter"; color: Theme.muted; font.bold: false }
+                        Rectangle {
+                            visible: sidebar.asking === network.modelData.name
+                            onVisibleChanged: if (visible) password.forceActiveFocus()
+                            Layout.fillWidth: true
+                            implicitHeight: 28
+                            radius: Math.min(Theme.radius, 8)
+                            color: "transparent"
+                            border { width: 1; color: Theme.accent }
+                            TextInput {
+                                id: password
+                                anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                                verticalAlignment: TextInput.AlignVCenter
+                                echoMode: TextInput.Password
+                                clip: true
+                                color: Theme.foreground
+                                font { family: Theme.font; pixelSize: 13 }
+                                onAccepted: if (text) { network.modelData.connectWithPsk(text); text = ""; sidebar.asking = ""; }
+                                Keys.onEscapePressed: { text = ""; sidebar.asking = ""; }
+                                Label { visible: !password.text; anchors.verticalCenter: parent.verticalCenter; text: "Password, then Enter"; color: Theme.muted; font.bold: false }
+                            }
                         }
                     }
                 }
             }
         }
-        Card {
-            visible: sidebar.list === "bluetooth"
-            title: "DEVICES"
-            spacing: 2
-            Label { visible: sidebar.devices.length === 0; text: sidebar.adapter?.enabled ? "Searching…" : "Bluetooth is off"; color: Theme.muted }
-            Repeater {
-                model: ScriptModel { values: sidebar.devices }
-                Entry {
-                    required property BluetoothDevice modelData
-                    name: modelData.name
-                    active: modelData.connected
-                    detail: modelData.pairing || [BluetoothDeviceState.Connecting, BluetoothDeviceState.Disconnecting].includes(modelData.state) ? "…"
-                        : modelData.connected ? (modelData.batteryAvailable ? Math.round(modelData.battery * 100) + "%" : "connected") : modelData.paired ? "saved" : "new"
-                    onChosen: {
-                        if (modelData.connected) modelData.disconnect();
-                        else if (modelData.paired) modelData.connect();
-                        else modelData.pair();
+        Fold {
+            open: sidebar.list === "bluetooth"
+            Card {
+                title: "DEVICES"
+                spacing: 2
+                Label { visible: sidebar.devices.length === 0; text: sidebar.adapter?.enabled ? "Searching…" : "Bluetooth is off"; color: Theme.muted }
+                Repeater {
+                    model: ScriptModel { values: sidebar.devices }
+                    Entry {
+                        required property BluetoothDevice modelData
+                        name: modelData.name
+                        active: modelData.connected
+                        detail: modelData.pairing || [BluetoothDeviceState.Connecting, BluetoothDeviceState.Disconnecting].includes(modelData.state) ? "…"
+                            : modelData.connected ? (modelData.batteryAvailable ? Math.round(modelData.battery * 100) + "%" : "connected") : modelData.paired ? "saved" : "new"
+                        onChosen: {
+                            if (modelData.connected) modelData.disconnect();
+                            else if (modelData.paired) modelData.connect();
+                            else modelData.pair();
+                        }
                     }
                 }
             }
@@ -219,16 +226,16 @@ Drawer {
 
         RowLayout {
             Layout.fillWidth: true
+            // As high as with the button, which is not always there.
+            Layout.preferredHeight: 22
             Label { Layout.fillWidth: true; text: "NOTIFICATIONS"; color: Theme.muted; font.pixelSize: 12 }
             Box { visible: Notifications.all.length > 0; text: "CLEAR"; onClicked: Notifications.clear() }
         }
-        ListView {
+        Cards {
             id: messages
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: 8
-            boundsBehavior: Flickable.StopAtBounds
             model: ScriptModel { values: Notifications.all }
             delegate: NotificationCard {
                 required property Notification modelData
@@ -236,7 +243,7 @@ Drawer {
                 width: ListView.view.width
                 onDismissed: modelData?.dismiss()
             }
-            Label { parent: messages; anchors.centerIn: parent; visible: messages.count === 0; text: "Nothing new"; color: Theme.muted }
+            Label { parent: messages; anchors.centerIn: parent; opacity: messages.count ? 0 : 1; text: "Nothing new"; color: Theme.muted; Behavior on opacity { NumberAnimation { duration: Motion.leave } } }
         }
     }
 }
