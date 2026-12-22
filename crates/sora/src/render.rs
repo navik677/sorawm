@@ -71,6 +71,7 @@ pub struct RenderResources {
     /// `None` means shader compilation failed; rendering falls back to the
     /// plain compositor path instead of producing an empty frame.
     pub programs: Option<ProgramSet>,
+    pub backdrop: Option<BackdropCache>,
 }
 
 /// A fully built frame.
@@ -453,7 +454,10 @@ fn ensure_programs(state: &mut Sora, renderer: &mut GlesRenderer) -> Option<Prog
             }
         };
         // Cache the failure too, so we do not recompile/log every frame.
-        state.render_resources = Some(RenderResources { programs });
+        state.render_resources = Some(RenderResources {
+            programs,
+            backdrop: None,
+        });
     }
     state
         .render_resources
@@ -472,7 +476,7 @@ pub fn build_scene(
     draw_cursor: bool,
 ) -> Option<Scene> {
     let output = state.output.clone();
-    let clear_color = color(state.config.decoration.background);
+    let clear_color = clear_color(state);
     let appearance = state.config.appearance.clone();
     let active = state.active_workspace;
     let (anim_prev, anim_dir, anim_p) = match &state.ws_anim {
@@ -738,27 +742,201 @@ fn draw_elements(
     Ok(())
 }
 
-fn render_background_base(
-    renderer: &mut GlesRenderer,
-    scene: &Scene,
+/// Identity, content version and placement of one background element.
+type ElementKey = (
+    Id,
+    CommitCounter,
+    Rectangle<i32, Physical>,
+    Rectangle<f64, BufferCoords>,
+    f32,
+);
+
+/// Everything the rendered background depends on. While it stays equal the
+/// cached textures are reused as they are.
+#[derive(PartialEq)]
+struct BackdropKey {
+    elements: Vec<ElementKey>,
+    clear_color: Color32F,
+}
+
+impl BackdropKey {
+    fn new(scene: &Scene, scale: Scale<f64>) -> Self {
+        Self {
+            elements: scene
+                .background
+                .iter()
+                .map(|element| {
+                    (
+                        element.id().clone(),
+                        element.current_commit(),
+                        element.geometry(scale),
+                        element.src(),
+                        element.alpha(),
+                    )
+                })
+                .collect(),
+            clear_color: scene.clear_color,
+        }
+    }
+}
+
+/// Offscreen background and Kawase textures kept between frames. Textures
+/// are allocated once per output size, contents redrawn only on change.
+pub struct BackdropCache {
     size: Size<i32, Physical>,
-    scale: Scale<f64>,
+    base: GlesTexture,
+    /// `None` while `base` has no valid contents.
+    key: Option<BackdropKey>,
+    blur: Option<BlurChain>,
+}
+
+struct BlurChain {
+    /// Render targets in pass order; the last one is the full-size result.
+    targets: Vec<GlesTexture>,
+    levels: usize,
+    /// Blur radius of the current contents, `None` when stale.
+    radius: Option<i32>,
+}
+
+fn offscreen_texture(
+    renderer: &mut GlesRenderer,
+    size: Size<i32, Physical>,
 ) -> Result<GlesTexture, GlesError> {
-    let tex_size = Size::<i32, BufferCoords>::from((size.w, size.h));
-    let mut base = Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, tex_size)?;
-    {
-        let mut framebuffer = renderer.bind(&mut base)?;
+    Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, (size.w, size.h).into())
+}
+
+impl BackdropCache {
+    fn new(renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Result<Self, GlesError> {
+        Ok(Self {
+            size,
+            base: offscreen_texture(renderer, size)?,
+            key: None,
+            blur: None,
+        })
+    }
+
+    /// Redraws the sharp background if anything in it changed.
+    fn update_base(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        scene: &Scene,
+        scale: Scale<f64>,
+    ) -> Result<(), GlesError> {
+        let key = BackdropKey::new(scene, scale);
+        if self.key.as_ref() == Some(&key) {
+            return Ok(());
+        }
+        // Stay invalid if drawing fails half-way.
+        self.key = None;
+        if let Some(blur) = &mut self.blur {
+            blur.radius = None;
+        }
+        let mut framebuffer = renderer.bind(&mut self.base)?;
         // Offscreen FBO targets use Transform::Normal (Flipped180 belongs to
         // the window/surface swapchain path). Using Flipped180 here inverted
         // the background texture vertically relative to the later Normal
         // sampling, which displaced backdrop/corner samples.
-        let mut frame = renderer.render(&mut framebuffer, size, Transform::Normal)?;
-        let full = Rectangle::from_size(size);
-        frame.clear(scene.clear_color, &[full])?;
+        let mut frame = renderer.render(&mut framebuffer, self.size, Transform::Normal)?;
+        frame.clear(scene.clear_color, &[Rectangle::from_size(self.size)])?;
         draw_elements(&mut frame, &scene.background, scale)?;
         let _ = frame.finish()?;
+        self.key = Some(key);
+        Ok(())
     }
-    Ok(base)
+
+    /// Returns the blurred copy of `base`, re-running the passes only when
+    /// the background or the blur settings changed.
+    fn update_blur(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        appearance: &AppearanceConfig,
+        programs: &ProgramSet,
+    ) -> Result<GlesTexture, GlesError> {
+        let levels = appearance.blur_passes.clamp(1, 4) as usize;
+        let mut chain = match self.blur.take() {
+            Some(chain) if chain.levels == levels => chain,
+            _ => BlurChain::new(renderer, self.size, levels)?,
+        };
+        if chain.radius != Some(appearance.blur_radius) {
+            // On error the chain is dropped and rebuilt next time.
+            chain.render(renderer, &self.base, appearance.blur_radius, programs)?;
+        }
+        let result = chain.targets[chain.targets.len() - 1].clone();
+        self.blur = Some(chain);
+        Ok(result)
+    }
+}
+
+impl BlurChain {
+    fn new(
+        renderer: &mut GlesRenderer,
+        size: Size<i32, Physical>,
+        levels: usize,
+    ) -> Result<Self, GlesError> {
+        let targets = (1..=levels)
+            .chain((0..levels).rev())
+            .map(|level| {
+                let level_size = ((size.w >> level).max(1), (size.h >> level).max(1));
+                offscreen_texture(renderer, level_size.into())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            targets,
+            levels,
+            radius: None,
+        })
+    }
+
+    /// Runs the Dual Kawase passes: `levels` down, then `levels` up.
+    fn render(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        base: &GlesTexture,
+        radius: i32,
+        programs: &ProgramSet,
+    ) -> Result<(), GlesError> {
+        self.radius = None;
+        let factor = (radius.max(1) as f32 / 12.0).clamp(0.5, 8.0);
+        let mut source = base.clone();
+        for (pass, target) in self.targets.iter_mut().enumerate() {
+            let src_size = source.size();
+            let size = Size::<i32, Physical>::from((target.size().w, target.size().h));
+            // Offsets are measured in texels of the larger texture.
+            let (program, texel_of) = if pass < self.levels {
+                (&programs.kawase_down, (src_size.w, src_size.h))
+            } else {
+                (&programs.kawase_up, (size.w, size.h))
+            };
+            let texel = UniformValue::_2f(
+                factor * 0.5 / texel_of.0.max(1) as f32,
+                factor * 0.5 / texel_of.1.max(1) as f32,
+            );
+            let full = Rectangle::from_size(size);
+            let mut framebuffer = renderer.bind(target)?;
+            let mut frame = renderer.render(&mut framebuffer, size, Transform::Normal)?;
+            // Passes are blended and the target still holds the last result.
+            frame.clear(Color32F::TRANSPARENT, &[full])?;
+            frame.render_texture_from_to(
+                &source,
+                Rectangle::from_size(src_size.to_f64()),
+                full,
+                &[full],
+                &[],
+                Transform::Normal,
+                1.0,
+                Some(program),
+                &[
+                    Uniform::new("texel_size", texel),
+                    Uniform::new("half_pixel", half_pixel(src_size)),
+                ],
+            )?;
+            let _ = frame.finish()?;
+            drop(framebuffer);
+            source = target.clone();
+        }
+        self.radius = Some(radius);
+        Ok(())
+    }
 }
 
 /// Half a texel of a `size` texture, in texture coordinates.
@@ -790,96 +968,6 @@ fn mask_uniforms(
     ]
 }
 
-fn blur_background(
-    renderer: &mut GlesRenderer,
-    base: &GlesTexture,
-    size: Size<i32, Physical>,
-    appearance: &AppearanceConfig,
-    programs: &ProgramSet,
-) -> Result<GlesTexture, GlesError> {
-    let levels = appearance.blur_passes.clamp(1, 4) as usize;
-    let factor = (appearance.blur_radius.max(1) as f32 / 12.0).clamp(0.5, 8.0);
-    let mut current = base.clone();
-    let mut down_sizes: Vec<Size<i32, Physical>> = Vec::new();
-    for level in 1..=levels {
-        let divisor = 1 << level;
-        let down_size = Size::from(((size.w / divisor).max(1), (size.h / divisor).max(1)));
-        let mut dst = Offscreen::<GlesTexture>::create_buffer(
-            renderer,
-            Fourcc::Abgr8888,
-            Size::<i32, BufferCoords>::from((down_size.w, down_size.h)),
-        )?;
-        {
-            let src_size = current.size();
-            let mut framebuffer = renderer.bind(&mut dst)?;
-            let mut frame = renderer.render(&mut framebuffer, down_size, Transform::Normal)?;
-            let dest = Rectangle::from_size(down_size);
-            let damage = Rectangle::from_size(down_size);
-            let texel = (
-                factor * 0.5 / src_size.w.max(1) as f32,
-                factor * 0.5 / src_size.h.max(1) as f32,
-            );
-            frame.render_texture_from_to(
-                &current,
-                Rectangle::from_size(src_size.to_f64()),
-                dest,
-                &[damage],
-                &[],
-                Transform::Normal,
-                1.0,
-                Some(&programs.kawase_down),
-                &[
-                    Uniform::new("texel_size", UniformValue::_2f(texel.0, texel.1)),
-                    Uniform::new("half_pixel", half_pixel(src_size)),
-                ],
-            )?;
-            let _ = frame.finish()?;
-        }
-        down_sizes.push(down_size);
-        current = dst;
-    }
-    for level in (0..levels).rev() {
-        let target_size = if level == 0 {
-            size
-        } else {
-            down_sizes[level - 1]
-        };
-        let mut dst = Offscreen::<GlesTexture>::create_buffer(
-            renderer,
-            Fourcc::Abgr8888,
-            Size::<i32, BufferCoords>::from((target_size.w, target_size.h)),
-        )?;
-        {
-            let src_size = current.size();
-            let mut framebuffer = renderer.bind(&mut dst)?;
-            let mut frame = renderer.render(&mut framebuffer, target_size, Transform::Normal)?;
-            let dest = Rectangle::from_size(target_size);
-            let damage = Rectangle::from_size(target_size);
-            let texel = (
-                factor * 0.5 / target_size.w.max(1) as f32,
-                factor * 0.5 / target_size.h.max(1) as f32,
-            );
-            frame.render_texture_from_to(
-                &current,
-                Rectangle::from_size(src_size.to_f64()),
-                dest,
-                &[damage],
-                &[],
-                Transform::Normal,
-                1.0,
-                Some(&programs.kawase_up),
-                &[
-                    Uniform::new("texel_size", UniformValue::_2f(texel.0, texel.1)),
-                    Uniform::new("half_pixel", half_pixel(src_size)),
-                ],
-            )?;
-            let _ = frame.finish()?;
-        }
-        current = dst;
-    }
-    Ok(current)
-}
-
 /// Builds the scene and renders its background layer (and, when enabled,
 /// the blurred copy) into offscreen textures. Never aborts the frame when
 /// an effect fails: it logs once and returns a fallback prepared scene.
@@ -894,41 +982,44 @@ pub fn prepare_scene(
     let programs = ensure_programs(state, renderer);
     let scene = build_scene(state, renderer, size, scale, render_debug, draw_cursor)?;
     let appearance = state.config.appearance.clone();
-    let (background, blurred) = match render_background_base(renderer, &scene, size, scale) {
-        Ok(base) => {
-            if appearance.blur_enabled && !scene.background.is_empty() {
-                if let Some(programs) = programs.as_ref() {
-                    match blur_background(renderer, &base, size, &appearance, programs) {
-                        Ok(tex) => (Some(base), Some(tex)),
-                        Err(err) => {
-                            if !state.render_fallback_logged {
-                                state.render_fallback_logged = true;
-                                tracing::warn!(
-                                    error = ?err,
-                                    "background blur failed; continuing without blur"
-                                );
-                            }
-                            (Some(base), None)
-                        }
+    let wants_blur = appearance.blur_enabled && !scene.background.is_empty();
+    let mut error = None;
+    let mut background = None;
+    let mut blurred = None;
+    if let Some(resources) = state.render_resources.as_mut() {
+        // Taken out of the resources so that a failure drops it.
+        let cache = match resources.backdrop.take() {
+            Some(cache) if cache.size == size => Ok(cache),
+            _ => BackdropCache::new(renderer, size),
+        };
+        let base = cache.and_then(|mut cache| {
+            cache.update_base(renderer, &scene, scale)?;
+            Ok(cache)
+        });
+        match base {
+            Ok(mut cache) => {
+                background = Some(cache.base.clone());
+                if !appearance.blur_enabled {
+                    cache.blur = None;
+                } else if wants_blur && let Some(programs) = &programs {
+                    match cache.update_blur(renderer, &appearance, programs) {
+                        Ok(texture) => blurred = Some(texture),
+                        Err(err) => error = Some((err, "blur failed; continuing without blur")),
                     }
-                } else {
-                    (Some(base), None)
                 }
-            } else {
-                (Some(base), None)
+                resources.backdrop = Some(cache);
+            }
+            Err(err) => {
+                error = Some((err, "offscreen background failed; drawing it directly"));
             }
         }
-        Err(err) => {
-            if !state.render_fallback_logged {
-                state.render_fallback_logged = true;
-                tracing::warn!(
-                    error = ?err,
-                    "background offscreen render failed; drawing background directly"
-                );
-            }
-            (None, None)
-        }
-    };
+    }
+    if let Some((err, message)) = error
+        && !state.render_fallback_logged
+    {
+        state.render_fallback_logged = true;
+        tracing::warn!(error = ?err, "{message}");
+    }
     Some(PreparedScene {
         scene,
         background,
@@ -1151,6 +1242,10 @@ pub fn render_frame(
 
 /// Background clear color for the output.
 pub fn clear_color(state: &Sora) -> Color32F {
+    if state.locker_lost() {
+        // Tells a dead locker apart from a hung compositor.
+        return Color32F::new(0.25, 0.0, 0.0, 1.0);
+    }
     color(state.config.decoration.background)
 }
 
@@ -1226,7 +1321,9 @@ mod tests {
             border_radius: radius,
         };
         let programs = compile_programs(renderer).expect("shaders compile");
-        let background = render_background_base(renderer, &scene, size, scale).unwrap();
+        let mut cache = BackdropCache::new(renderer, size).unwrap();
+        cache.update_base(renderer, &scene, scale).unwrap();
+        let background = cache.base;
         let prepared = PreparedScene {
             scene,
             background: Some(background),
@@ -1312,9 +1409,13 @@ mod tests {
             ..AppearanceConfig::default()
         };
         let programs = compile_programs(&mut renderer).unwrap();
-        let base = render_background_base(&mut renderer, &scene, size, Scale::from(1.0)).unwrap();
-        let mut blurred =
-            blur_background(&mut renderer, &base, size, &appearance, &programs).unwrap();
+        let mut cache = BackdropCache::new(&mut renderer, size).unwrap();
+        cache
+            .update_base(&mut renderer, &scene, Scale::from(1.0))
+            .unwrap();
+        let mut blurred = cache
+            .update_blur(&mut renderer, &appearance, &programs)
+            .unwrap();
         let framebuffer = renderer.bind(&mut blurred).unwrap();
         let mapping = renderer
             .copy_framebuffer(
@@ -1371,5 +1472,64 @@ mod tests {
         let scene =
             build_scene(state, &mut renderer, size, Scale::from(2.0), false, false).unwrap();
         assert_eq!(scene.windows[0].rect.loc.x, 3000);
+    }
+
+    #[test]
+    fn backdrop_textures_are_reused_and_refreshed() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let size = Size::<i32, Physical>::from(SIZE);
+        let scale = Scale::from(1.0);
+        let id = Id::new();
+        let scene = |commit: usize, color: Color32F| Scene {
+            background: vec![SoraRenderElement::Solid(SolidColorRenderElement::new(
+                id.clone(),
+                Rectangle::from_size(size),
+                CommitCounter::from(commit),
+                color,
+                Kind::Unspecified,
+            ))],
+            windows: Vec::new(),
+            overlay: Vec::new(),
+            clear_color: BLUE,
+            border_width: 0.0,
+            border_radius: 0.0,
+        };
+        let programs = compile_programs(&mut renderer).unwrap();
+        let mut appearance = AppearanceConfig::default();
+        let mut cache = BackdropCache::new(&mut renderer, size).unwrap();
+        let mut run = |cache: &mut BackdropCache, scene: &Scene, appearance: &AppearanceConfig| {
+            cache.update_base(&mut renderer, scene, scale).unwrap();
+            let redraw = cache.blur.as_ref().and_then(|blur| blur.radius).is_none();
+            let mut blurred = cache
+                .update_blur(&mut renderer, appearance, &programs)
+                .unwrap();
+            let texture = blurred.tex_id();
+            let framebuffer = renderer.bind(&mut blurred).unwrap();
+            let mapping = renderer
+                .copy_framebuffer(
+                    &framebuffer,
+                    Rectangle::from_size(SIZE.into()),
+                    Fourcc::Abgr8888,
+                )
+                .unwrap();
+            let pixels = renderer.map_texture(&mapping).unwrap();
+            (texture, redraw, pixel(pixels, 150, 100))
+        };
+        let (first, redraw, color) = run(&mut cache, &scene(1, RED), &appearance);
+        assert!(redraw);
+        assert_eq!(color, [255, 0, 0]);
+        // Unchanged background: same texture, no passes.
+        let (texture, redraw, _) = run(&mut cache, &scene(1, RED), &appearance);
+        assert_eq!((texture, redraw), (first, false));
+        // New commit: same texture, new contents.
+        let green = Color32F::new(0.0, 1.0, 0.0, 1.0);
+        let (texture, redraw, color) = run(&mut cache, &scene(2, green), &appearance);
+        assert_eq!((texture, redraw, color), (first, true, [0, 255, 0]));
+        // A different pass count needs a different chain.
+        appearance.blur_passes = 1;
+        run(&mut cache, &scene(2, green), &appearance);
+        assert_eq!(cache.blur.as_ref().unwrap().targets.len(), 2);
     }
 }

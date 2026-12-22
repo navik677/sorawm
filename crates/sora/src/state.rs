@@ -16,9 +16,8 @@ use smithay::{
     delegate_compositor, delegate_cursor_shape, delegate_data_control, delegate_data_device,
     delegate_dmabuf, delegate_ext_data_control, delegate_foreign_toplevel_list,
     delegate_fractional_scale, delegate_idle_inhibit, delegate_layer_shell, delegate_output,
-    delegate_primary_selection, delegate_seat, delegate_session_lock, delegate_shm,
-    delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
-    delegate_xwayland_shell,
+    delegate_primary_selection, delegate_seat, delegate_shm, delegate_viewporter,
+    delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell, delegate_xwayland_shell,
     desktop::{
         LayerMap, LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind,
         PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType,
@@ -71,7 +70,7 @@ use smithay::{
             },
             wlr_data_control,
         },
-        session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
+        session_lock::{LockSurface, SessionLockManagerState},
         shell::{
             wlr_layer::{
                 KeyboardInteractivity, Layer as WlrLayer, LayerSurface as WlrLayerSurface,
@@ -451,8 +450,10 @@ pub struct Sora {
     pub lock_surfaces: Vec<LockSurface>,
     /// True while a session lock is active.
     pub locked: bool,
-    /// True once a lock surface was mapped: gates auto-unlock on client death.
-    pub lock_surfaces_seen: bool,
+    /// Who holds the session lock (see `session_lock.rs`).
+    pub lock_control: crate::session_lock::LockControl,
+    /// VT switch requested with ctrl+alt+Fn, executed by the DRM backend.
+    pub pending_vt: Option<i32>,
     pub shm_state: ShmState,
     /// Linux dmabuf protocol state/global (GPU client buffers).
     pub dmabuf_state: DmabufState,
@@ -496,6 +497,8 @@ pub struct Sora {
     pub xwm: Option<smithay::xwayland::X11Wm>,
     /// Calloop handle for XWM selection transfers.
     pub xwm_handle: Option<calloop::LoopHandle<'static, crate::app::App>>,
+    /// The Xwayland server's Wayland connection (its scale follows the output).
+    pub xwayland_client: Option<Client>,
     /// XWayland display number (`DISPLAY=:N`).
     pub x_display: Option<u32>,
     /// Cached GLES shader programs for the eye-candy renderer.
@@ -2554,67 +2557,6 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
     }
 }
 
-impl SessionLockHandler for Sora {
-    fn lock_state(&mut self) -> &mut SessionLockManagerState {
-        &mut self.session_lock
-    }
-
-    fn lock(&mut self, confirmation: SessionLocker) {
-        if self.locked {
-            // Dropping the confirmation notifies the client about the failure.
-            return;
-        }
-        self.locked = true;
-        tracing::info!("session locked");
-        self.full_damage = true;
-        confirmation.lock();
-    }
-
-    fn unlock(&mut self) {
-        if !self.locked {
-            return;
-        }
-        self.locked = false;
-        self.lock_surfaces.clear();
-        self.lock_surfaces_seen = false;
-        // Restore keyboard focus to the active workspace's window (the lock
-        // surface held it while locked).
-        let serial = self.next_serial();
-        let target = self
-            .focused_window()
-            .or_else(|| self.focus_order(self.active_workspace).into_iter().next());
-        if let Some(id) = target
-            && let Some(index) = self.windows.iter().position(|entry| entry.id == id)
-        {
-            self.focus_window(index, serial);
-        } else {
-            self.clear_focus(serial);
-        }
-        tracing::info!("session unlocked");
-        self.full_damage = true;
-    }
-
-    fn new_surface(&mut self, surface: LockSurface, _output: WlOutput) {
-        tracing::info!("lock surface mapped");
-        self.lock_surfaces_seen = true;
-        self.lock_surfaces.push(surface.clone());
-        // The lock screen covers the whole output: tell the client its size
-        // before smithay's bind-time configure goes out (send_configure is a
-        // no-op until the server sets a pending size, and a client that
-        // commits without ever seeing a configure violates the protocol).
-        let size = self.output_size;
-        surface.with_pending_state(|state| {
-            state.size = Some(Size::from((size.w.max(0) as u32, size.h.max(0) as u32)))
-        });
-        // Route keyboard input to the lock screen while locked.
-        let keyboard = self.keyboard.clone();
-        let owned = surface.wl_surface().clone();
-        let serial = self.next_serial();
-        keyboard.set_focus(self, Some(FocusTarget::Surface(owned)), serial);
-        self.full_damage = true;
-    }
-}
-
 impl WlrLayerShellHandler for Sora {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
         &mut self.layer_shell
@@ -3442,15 +3384,6 @@ mod tests {
         keyboard.set_focus(&mut server.state, None, serial);
         server.toplevel("B", "app-b");
         assert!(keyboard.current_focus().is_none());
-        // The window becomes focused as soon as the session is unlocked.
-        server.state.unlock();
-        let focus = keyboard.current_focus().unwrap();
-        let index = server.state.windows.len() - 1;
-        assert_eq!(server.state.windows[index].title, "B");
-        assert_eq!(
-            focus.wl_surface().as_deref(),
-            server.state.windows[index].window.wl_surface().as_deref()
-        );
     }
 
     #[test]
@@ -3538,7 +3471,6 @@ delegate_ext_data_control!(Sora);
 delegate_layer_shell!(Sora);
 delegate_foreign_toplevel_list!(Sora);
 delegate_idle_inhibit!(Sora);
-delegate_session_lock!(Sora);
 delegate_compositor!(Sora);
 delegate_shm!(Sora);
 delegate_seat!(Sora);

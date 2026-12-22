@@ -1,9 +1,11 @@
-# sora warm Gruvbox + amber configuration example.
-# Copy to ~/.config/sora/config.toml — everything is hot-reloaded on save.
+# sora default configuration: warm Gruvbox + amber.
 #
-# Pairs with examples/quickshell-sora-demo/shell.qml (the warm bottom bar):
-#   cp -r examples/quickshell-sora-demo ~/.config/quickshell/sora-demo
-#   quickshell -c sora-demo
+# `packaging/install.sh` (or the first `sora-session` login) copies this file
+# to ~/.config/sora/config.toml. Everything except the autostart list is
+# hot-reloaded on save; a file with a syntax error is ignored until fixed.
+#
+# Pairs with examples/quickshell-sora-demo/shell.qml (the warm bottom bar),
+# installed as ~/.config/quickshell/sora-demo.
 
 [general]
 # Number of tags/workspaces (0-based indices in binds and IPC).
@@ -50,10 +52,13 @@ accel = 1.0
 
 [[monitor]]
 name = "*"
+# Window size of a nested sora. A native session always uses the preferred
+# mode of the display.
 width = 1280
 height = 800
 refresh = 60
-scale = 1.0
+# Uncomment for HiDPI, e.g. 1.5 or 2.0 (default: the parent's scale or 1.0).
+# scale = 1.5
 x = 0
 y = 0
 
@@ -73,12 +78,22 @@ floating = true
 app_id = "mpv"
 workspace = 3
 
+# Session locker (any ext-session-lock-v1 client). ctrl+alt+l or
+# `sora-cli lock` runs it. If it crashes the session stays locked on a dark red
+# screen and the same shortcut starts it again.
+[lock]
+command = "for l in swaylock hyprlock gtklock waylock; do command -v $l >/dev/null && exec $l; done; exit 127"
+
+# Commands run once at startup. Programs that are not installed are skipped.
 [autostart]
 exec-once = [
-  "quickshell -c sora-demo",
-  "swaybg -i ~/Pictures/wallpaper.png",
-  "wl-paste --watch cliphist store",
-  "mako",
+  # Native sessions only: hand the environment to D-Bus/systemd services
+  # (portals, notification daemons). A nested sora must not touch it.
+  "[ -z \"$SORA_SESSION\" ] || { dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; systemctl --user start sora-session.target; }",
+  "command -v quickshell >/dev/null || exit 0; exec quickshell -c sora-demo",
+  "command -v swaybg >/dev/null || exit 0; w=~/Pictures/wallpaper.png; [ -f $w ] && exec swaybg -m fill -i $w; exec swaybg -c 1d2021",
+  "command -v cliphist >/dev/null || exit 0; exec wl-paste --watch cliphist store",
+  "command -v mako >/dev/null || exit 0; exec mako",
 ]
 
 [[bind]]
@@ -120,7 +135,62 @@ action = "exit"
 keys = "alt"
 key = "enter"
 action = "spawn"
-command = "kitty"
+command = "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done"
+
+# Application launcher.
+[[bind]]
+keys = "alt"
+key = "d"
+action = "spawn"
+command = "command -v fuzzel >/dev/null && exec fuzzel; command -v wofi >/dev/null && exec wofi --show drun; exec rofi -show drun"
+
+[[bind]]
+keys = "ctrl alt"
+key = "l"
+action = "lock"
+
+# Screenshot to ~/Pictures.
+[[bind]]
+keys = ""
+key = "print"
+action = "spawn"
+command = "mkdir -p ~/Pictures && exec grim ~/Pictures/sora-$(date +%Y%m%d-%H%M%S).png"
+
+[[bind]]
+keys = ""
+key = "volumeup"
+action = "spawn"
+command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
+
+[[bind]]
+keys = ""
+key = "volumedown"
+action = "spawn"
+command = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+
+[[bind]]
+keys = ""
+key = "mute"
+action = "spawn"
+command = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+
+[[bind]]
+keys = ""
+key = "micmute"
+action = "spawn"
+command = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+
+[[bind]]
+keys = ""
+key = "brightnessup"
+action = "spawn"
+command = "brightnessctl set 5%+"
+
+[[bind]]
+keys = ""
+key = "brightnessdown"
+action = "spawn"
+command = "brightnessctl set 5%-"
 
 [[bind]]
 keys = "alt"
@@ -147,6 +217,12 @@ action = "workspace"
 arg = 3
 
 [[bind]]
+keys = "alt"
+key = "5"
+action = "workspace"
+arg = 4
+
+[[bind]]
 keys = "alt shift"
 key = "1"
 action = "movetoworkspace"
@@ -169,6 +245,12 @@ keys = "alt shift"
 key = "4"
 action = "movetoworkspace"
 arg = 3
+
+[[bind]]
+keys = "alt shift"
+key = "5"
+action = "movetoworkspace"
+arg = 4
 
 [[bind]]
 keys = "alt"

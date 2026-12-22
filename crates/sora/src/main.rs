@@ -14,6 +14,7 @@ mod ipc;
 mod layout;
 mod render;
 mod screencopy;
+mod session_lock;
 mod state;
 #[cfg(test)]
 mod test_support;
@@ -235,7 +236,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         session_lock: SessionLockManagerState::new::<Sora, _>(&dh, |_client: &Client| true),
         lock_surfaces: Vec::new(),
         locked: false,
-        lock_surfaces_seen: false,
+        lock_control: Default::default(),
+        pending_vt: None,
         output: output.clone(),
         shm_state: ShmState::new::<Sora>(&dh, vec![]),
         dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
@@ -262,6 +264,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         xwayland_shell_state,
         xwm: None,
         xwm_handle: None,
+        xwayland_client: None,
         x_display: None,
         render_resources: None,
         render_fallback_logged: false,

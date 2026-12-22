@@ -478,7 +478,8 @@ impl TestServer {
             session_lock: SessionLockManagerState::new::<Sora, _>(&dh, |_client: &Client| true),
             lock_surfaces: Vec::new(),
             locked: false,
-            lock_surfaces_seen: false,
+            lock_control: Default::default(),
+            pending_vt: None,
             output,
             shm_state: ShmState::new::<Sora>(&dh, vec![]),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
@@ -505,6 +506,7 @@ impl TestServer {
             xwayland_shell_state,
             xwm: None,
             xwm_handle: None,
+            xwayland_client: None,
             x_display: None,
             render_resources: None,
             render_fallback_logged: false,
@@ -794,6 +796,12 @@ impl Drop for TestServer {
     fn drop(&mut self) {
         let _ = self.commands.send(Command::Quit);
         if let Some(client) = self.client.take() {
+            // The client may still be inside its initial roundtrip; keep
+            // answering or the join never returns.
+            while !client.is_finished() {
+                self.pump();
+                thread::sleep(Duration::from_millis(1));
+            }
             let _ = client.join();
         }
     }

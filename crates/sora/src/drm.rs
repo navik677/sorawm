@@ -79,6 +79,8 @@ pub struct DrmBackend {
     pub mode_size: Size<i32, Physical>,
     pub scale: f64,
     pub libinput: Libinput,
+    /// Kept for VT switching.
+    pub session: LibSeatSession,
     pub sources: Option<DrmSources>,
     pub frame_pending: bool,
     pub active: bool,
@@ -278,6 +280,7 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
             }),
             frame_pending: false,
             active: session.is_active(),
+            session,
         },
         output,
         output_size,

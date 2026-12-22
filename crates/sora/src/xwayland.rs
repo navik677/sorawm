@@ -57,10 +57,8 @@ pub fn start(app: &mut App, handle: &LoopHandle<'static, App>) {
         } => {
             app.state.x_display = Some(display_number);
             let scale = app.state.output.current_scale().fractional_scale();
-            use smithay::wayland::compositor::CompositorHandler;
-            app.state
-                .client_compositor_state(&client)
-                .set_client_scale(scale);
+            app.state.xwayland_client = Some(client.clone());
+            app.state.set_xwayland_scale(scale);
             match X11Wm::start_wm(loop_handle.clone(), x11_socket, client.clone()) {
                 Ok(wm) => {
                     app.state.xwm = Some(wm);
@@ -77,6 +75,29 @@ pub fn start(app: &mut App, handle: &LoopHandle<'static, App>) {
 }
 
 impl Sora {
+    /// Makes Xwayland render at the output scale. Call before the output
+    /// itself changes: the sizes advertised to Xwayland are converted with it.
+    pub fn set_xwayland_scale(&mut self, scale: f64) {
+        use smithay::wayland::compositor::CompositorHandler;
+        let Some(client) = self.xwayland_client.clone() else {
+            return;
+        };
+        let current = self.client_compositor_state(&client);
+        if current.client_scale() == scale {
+            return;
+        }
+        current.set_client_scale(scale);
+        // Logical geometry is unchanged, so the layout pass sees no
+        // difference: push the new pixel geometry to existing windows here.
+        for entry in &self.windows {
+            if let Some(x11) = entry.window.x11_surface()
+                && !entry.override_redirect
+            {
+                let _ = x11.configure(Some(x11.geometry()));
+            }
+        }
+    }
+
     fn x11_window_index(&self, surface: &X11Surface) -> Option<usize> {
         self.windows
             .iter()
@@ -455,6 +476,7 @@ impl XwmHandler for Sora {
         // stays: pending selection transfers may still ask for it.
         tracing::warn!("XWayland connection lost, removing X11 windows");
         self.x_display = None;
+        self.xwayland_client = None;
         let surfaces: Vec<X11Surface> = self
             .windows
             .iter()

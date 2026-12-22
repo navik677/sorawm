@@ -9,11 +9,10 @@ use std::{
 use calloop::LoopHandle;
 use notify::{RecommendedWatcher, Watcher};
 use smithay::{
-    backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
+    backend::{renderer::gles::GlesRenderer, session::Session as _, winit::WinitGraphicsBackend},
     input::pointer::PointerHandle,
     reexports::wayland_server::Display,
     utils::{Physical, Size},
-    wayland::session_lock::SessionLockHandler,
 };
 
 use crate::{config, input, ipc, render::render_frame, state::Sora};
@@ -84,12 +83,13 @@ impl App {
         self.state.cleanup_popup_grab();
         self.state.tick_idle_notify();
 
-        // Auto-unlock if the lock client died: no lock surface left alive.
-        if self.state.locked && self.state.lock_surfaces_seen {
-            self.state.lock_surfaces.retain(|ls| ls.alive());
-            if self.state.lock_surfaces.is_empty() {
-                self.state.unlock();
-            }
+        self.state.lock_surfaces.retain(|surface| surface.alive());
+
+        if let Some(vt) = self.state.pending_vt.take()
+            && let RenderBackend::Drm(drm) = &mut self.backend
+            && let Err(err) = drm.session.change_vt(vt)
+        {
+            tracing::warn!(?err, vt, "VT switch failed");
         }
 
         if self.config_dirty {
@@ -215,6 +215,7 @@ impl App {
             {
                 refresh = mode.refresh;
             }
+            self.state.set_xwayland_scale(scale);
             output.change_current_state(
                 Some(smithay::output::Mode {
                     size: mode_size,
@@ -233,6 +234,9 @@ impl App {
                     (size.w as f64 / scale).round() as i32,
                     (size.h as f64 / scale).round() as i32,
                 ));
+            }
+            if self.state.locked {
+                self.state.resize_lock_surfaces();
             }
             if let RenderBackend::Drm(drm) = &mut self.backend {
                 drm.scale = scale;

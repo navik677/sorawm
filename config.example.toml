@@ -95,17 +95,26 @@ workspace = 3
 # pointing at sora. They are not restarted on config reload.
 [autostart]
 exec-once = [
-  "quickshell -c sora-shell",
+  "quickshell -c sora-demo",
   "swaybg -i ~/Pictures/wallpaper.png",
   "wl-paste --watch cliphist store",
   "mako",
 ]
 
+# Session locker, started by the `lock` action or `sora-cli lock`. If it
+# crashes the session stays locked; the same shortcut (ctrl+alt+l always
+# works for this) starts it again.
+[lock]
+command = "swaylock"
+
 # Key bindings: keys = modifier list (alt, super, shift, ctrl),
 # key = key name, action = one of close, togglefloating, togglemaximized,
 # togglefullscreen, toggleminimized, focusnext, focusprev, swapnext,
 # swapprev, layoutnext, workspace (arg = index), movetoworkspace
-# (arg = index), spawn (command = shell command), exit.
+# (arg = index), spawn (command = shell command), lock, exit. Keys: a-z, 0-9,
+# enter, escape, tab, space, print, up/down/left/right, volumeup, volumedown,
+# mute, micmute, playpause, brightnessup, brightnessdown. keys = "" binds a key
+# without modifiers.
 [[bind]]
 keys = "alt"
 key = "q"
@@ -140,6 +149,11 @@ action = "layoutnext"
 keys = "alt shift"
 key = "q"
 action = "exit"
+
+[[bind]]
+keys = "ctrl alt"
+key = "l"
+action = "lock"
 
 [[bind]]
 keys = "alt"

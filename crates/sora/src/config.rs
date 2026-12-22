@@ -52,6 +52,11 @@ impl Modifier {
 /// Upper bound for sizes, gaps and offsets read from the config. Keeps the
 /// i64 -> i32 conversion and later geometry arithmetic from overflowing.
 const MAX_PIXELS: i64 = 65_535;
+/// First installed terminal; used by the default alt+enter bind.
+const DEFAULT_TERMINAL: &str =
+    "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done";
+/// First installed ext-session-lock client.
+const DEFAULT_LOCKER: &str = "for l in swaylock hyprlock gtklock waylock; do command -v $l >/dev/null && exec $l; done; exit 127";
 /// Upper bound for the workspace count.
 const MAX_WORKSPACES: i64 = 256;
 
@@ -79,6 +84,8 @@ pub enum Action {
     /// Spawn a shell command (config field `command`) as a detached child
     /// pointed at sora's Wayland socket.
     Spawn(String),
+    /// Run the `[lock]` command, or restart a locker that died.
+    Lock,
     Exit,
 }
 
@@ -306,6 +313,8 @@ pub struct Config {
     pub window_rules: Vec<WindowRule>,
     /// Commands executed once at compositor startup.
     pub autostart: Vec<String>,
+    /// Shell command of the ext-session-lock client (`[lock] command`).
+    pub lock_command: String,
     pub binds: Vec<Bind>,
 }
 
@@ -382,6 +391,22 @@ const KEY_MAP: &[(&str, u32)] = &[
     ("7", 8),
     ("8", 9),
     ("9", 10),
+    ("0", 11),
+    ("escape", 1),
+    ("tab", 15),
+    ("space", 57),
+    ("print", 99),
+    ("up", 103),
+    ("left", 105),
+    ("right", 106),
+    ("down", 108),
+    ("mute", 113),
+    ("volumedown", 114),
+    ("volumeup", 115),
+    ("playpause", 164),
+    ("brightnessdown", 224),
+    ("brightnessup", 225),
+    ("micmute", 248),
 ];
 
 fn key_code(name: &str) -> Option<u32> {
@@ -429,7 +454,8 @@ pub fn default_binds() -> Vec<Bind> {
     push("alt", "r", Action::LayoutNext);
     push("alt shift", "m", Action::ToggleMaximized);
     push("alt shift", "q", Action::Exit);
-    push("alt", "enter", Action::Spawn("kitty".to_string()));
+    push("ctrl alt", "l", Action::Lock);
+    push("alt", "enter", Action::Spawn(DEFAULT_TERMINAL.to_string()));
     for (index, digit) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
         .into_iter()
         .enumerate()
@@ -460,6 +486,7 @@ pub fn default_config() -> Config {
         layout: LayoutMode::Spiral,
         window_rules: Vec::new(),
         autostart: Vec::new(),
+        lock_command: DEFAULT_LOCKER.to_string(),
         binds: default_binds(),
     }
 }
@@ -665,6 +692,14 @@ pub fn load(path: &Path) -> Result<Config, String> {
         }
     }
 
+    if let Some(command) = doc
+        .get("lock")
+        .and_then(|lock| lock.get("command"))
+        .and_then(|v| v.as_str())
+    {
+        config.lock_command = command.to_string();
+    }
+
     if let Some(items) = doc.get("bind").and_then(|b| b.as_array_of_tables()) {
         let mut binds = Vec::new();
         for table in items.iter() {
@@ -714,11 +749,12 @@ pub fn load(path: &Path) -> Result<Config, String> {
                     }
                     Action::Spawn(command)
                 }
+                "lock" => Action::Lock,
                 "exit" => Action::Exit,
                 "focusnext" => Action::FocusNext,
                 "focusprev" => Action::FocusPrev,
-                "workspace" => Action::Workspace(arg.max(0) as usize),
-                "movetoworkspace" => Action::MoveToWorkspace(arg.max(0) as usize),
+                "workspace" | "tag" => Action::Workspace(arg.max(0) as usize),
+                "movetoworkspace" | "movetotag" => Action::MoveToWorkspace(arg.max(0) as usize),
                 _ => {
                     tracing::warn!(action, "config: unknown action");
                     continue;
@@ -873,7 +909,7 @@ mod tests {
                 .iter()
                 .any(|b| b.key == key_code("enter").unwrap()
                     && b.mods == [Modifier::Alt]
-                    && matches!(&b.action, Action::Spawn(cmd) if cmd == "kitty"))
+                    && matches!(&b.action, Action::Spawn(cmd) if cmd == DEFAULT_TERMINAL))
         );
     }
 

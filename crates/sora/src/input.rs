@@ -27,6 +27,10 @@ use crate::{App, config, state::Sora};
 
 /// Linux evdev keycode for Escape (dismisses popup grabs).
 const KEY_ESC: u32 = 1;
+/// Linux evdev keycode for L (built-in ctrl+alt+l locker restart).
+const KEY_L: u32 = 38;
+/// `XF86Switch_VT_1`..`XF86Switch_VT_12` keysyms.
+const SWITCH_VT: std::ops::RangeInclusive<u32> = 0x1008_fe01..=0x1008_fe0c;
 
 /// Maps xkb's modifier state to the compositor's `config::MOD_*` bitmask.
 fn mods_mask(mods: &ModifiersState) -> u8 {
@@ -46,10 +50,28 @@ fn mods_mask(mods: &ModifiersState) -> u8 {
     mask
 }
 
+fn start_locker(state: &mut Sora) {
+    if let Err(reason) = state.start_locker() {
+        tracing::warn!(reason, "locker not started");
+    }
+}
+
 /// Handles a key press against the config keymap. Returns true if consumed.
 fn handle_keybind(state: &mut Sora, code: u32) -> bool {
     if state.locked {
-        return false;
+        // The only thing the keyboard can do without a locker is start one.
+        // ctrl+alt+l always works, whatever `[[bind]]` says.
+        let wants_lock = (code == KEY_L && state.held_mods == config::MOD_CTRL | config::MOD_ALT)
+            || state.config.binds.iter().any(|bind| {
+                bind.action == config::Action::Lock
+                    && bind.key == code
+                    && config::mods_mask(&bind.mods) == state.held_mods
+            });
+        if !state.locker_lost() || !wants_lock {
+            return false;
+        }
+        start_locker(state);
+        return true;
     }
     let Some(bind) = state
         .config
@@ -70,6 +92,7 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
         config::Action::ToggleFullscreen => state.toggle_fullscreen(),
         config::Action::ToggleMinimized => state.toggle_minimized(),
         config::Action::Exit => state.should_exit = true,
+        config::Action::Lock => start_locker(state),
         config::Action::Workspace(index) => {
             let serial = state.next_serial();
             state.switch_workspace(index, serial);
@@ -121,8 +144,14 @@ pub fn spawn_command(cmd: &str, wayland_display: &str, x_display: Option<u32>) {
             // stays behind as a zombie until sora itself quits.
             let reaper = std::thread::Builder::new()
                 .name("sora-reaper".to_string())
-                .spawn(move || {
-                    let _ = child.wait();
+                .spawn({
+                    let cmd = cmd.to_string();
+                    move || match child.wait() {
+                        Ok(status) if !status.success() => {
+                            tracing::warn!(cmd, %status, "spawned command failed");
+                        }
+                        _ => {}
+                    }
                 });
             if let Err(err) = reaper {
                 tracing::warn!(error = %err, "failed to start child reaper");
@@ -316,9 +345,16 @@ pub fn keyboard_input(
     let pressed = key_state == KeyState::Pressed;
     let keyboard = state.keyboard.clone();
     let (consumed, mods_changed) =
-        keyboard.input_intercept::<bool, _>(state, keycode, key_state, |state, mods, _| {
+        keyboard.input_intercept::<bool, _>(state, keycode, key_state, |state, mods, key| {
             state.held_mods = mods_mask(mods);
             if pressed {
+                // Works while locked too: it only leads to another login.
+                let sym = key.modified_sym().raw();
+                if SWITCH_VT.contains(&sym) {
+                    state.pending_vt = Some((sym - SWITCH_VT.start()) as i32 + 1);
+                    consumed_keys.insert(code);
+                    return true;
+                }
                 if code == KEY_ESC && !state.locked && state.dismiss_popup_grab() {
                     consumed_keys.insert(code);
                     return true;
@@ -351,6 +387,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
                 .monitor_for(&output.name())
                 .and_then(|monitor| monitor.scale)
                 .unwrap_or_else(|| app.backend.scale_factor());
+            app.state.set_xwayland_scale(scale);
             let refresh = crate::render::output_refresh_mhz(&app.state);
             app.state.full_damage = true;
             app.state.layout_dirty = true;

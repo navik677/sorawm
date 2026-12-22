@@ -357,6 +357,18 @@ fn process(state: &mut Sora, request: &str) -> String {
             state.toggle_floating(area);
             "ok".to_string()
         }
+        "lock" => match state.start_locker() {
+            Ok(()) => "ok".to_string(),
+            Err(reason) => format!("error: {reason}"),
+        },
+        "lockstatus" => if !state.locked {
+            "unlocked"
+        } else if state.locker_lost() {
+            "locked no-locker"
+        } else {
+            "locked"
+        }
+        .to_string(),
         "exit" => {
             state.should_exit = true;
             "ok".to_string()
