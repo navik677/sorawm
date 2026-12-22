@@ -19,7 +19,7 @@
 
 ## 目的
 
-- **純 Wayland 上の滑らかなタイリング体験**: spiral dwindle レイアウト、
+- **純 Wayland 上の滑らかなタイリング体験**: spiral dwindle / master / grid レイアウト、
   ワークスペース、高速キーバインド、滑らかなアニメーション — X11 の
   習慣を後からくっつけたものではありません。
 - **コンポジターはコアのみ**: sora が実装するのはウィンドウ管理のコアだけ。
@@ -35,13 +35,13 @@
 ## 機能
 
 ### タイリングとウィンドウ
-- ワークスペースごとの spiral dwindle レイアウト（新しいウィンドウは
-  フォーカス中のウィンドウを分割; 分割方向はウィンドウのアスペクト比に
-  応じる）
-- 滑らかなワークスペース切替アニメーション（carousel スライド）
-- フローティングウィンドウ: 切り替え、ポインタによるドラッグ、エッジからの
-  リサイズ
-- タイリングウィンドウ間の隙間（gap）を設定可能
+- ワークスペースごとに 3 つのタイリングレイアウト: spiral dwindle（既定）、
+  master（大きなマスター + 右カラムにスタック）、grid。IPC やキーバインドで切替
+- ワークスペース／タグの滑らかな切替アニメーション（carousel スライド）
+- フローティングウィンドウ: 切り替え、ポインタドラッグ、エッジリサイズ、
+  z-order とフォーカス
+- 外観設定: 内側／外側の gap、角丸、細いアクティブ／非アクティブ枠線、
+  透過、Dual Kawase 背景ブラー
 - フォーカス循環、隣接ウィンドウとの入れ替え
 - ウィンドウ状態: クライアントからの maximize / fullscreen / minimize 要求
   （`xdg_toplevel` 要求を尊重し、タスクバーへミラーリング）
@@ -73,7 +73,9 @@
 - damage 追跡付きの独自 GLES レンダリングパイプライン
 - ばねベースのアニメーション: 表示時のフェードイン、ワークスペース切替の
   スライド
-- フォーカス枠線
+- 角丸、SDF のアクティブ／非アクティブ枠線、フローティングシャドウ、
+  半透明ウィンドウ／レイヤー背後の Dual Kawase ブラー
+- `[appearance]` による外観設定（ホットリロード）
 
 ### 工学
 - ホットリロード対応の TOML 設定（`~/.config/sora/config.toml`）
@@ -89,9 +91,10 @@
 互換性ゲートは green: **121 テスト通過 + 5 件の期待失敗**
 （書面による理由付き allowlist 済み）。
 
-意図的に先送り（バックログ）: blur、画面共有用の外部 PipeWire ポータル、
-真のマルチモニター（winit バックエンドはウインドウ1つ分; 前提として DRM
-バックエンドが必要）。XWayland と `wlr-screencopy` は実装済みです。
+意図的に先送り（バックログ）: 画面共有用の外部 PipeWire ポータル、真の
+マルチモニター（winit バックエンドはウインドウ1つ分; 前提として DRM
+バックエンドが必要）。ブラー・角丸・枠線・透過のエフェクト、XWayland、
+`wlr_screencopy` は実装済みです。
 
 `HANDOFF.md` に完全な意思決定ログ、検証済みの挙動、既知の制限を記録して
 います。`PLAN.md` はマイルストーンロードマップへの案内です。
@@ -104,7 +107,8 @@ crates/
     main.rs             イベントループ、レンダリング経路、キーバインド処理
     state.rs            プロトコルハンドラ、ウィンドウマップ、フォーカス、
                         レイアウトとの橋渡し
-    layout.rs           純粋な dwindle エンジン（wayland 依存なし、テスト済み）
+    render.rs           GLES シーン、角丸、枠線、ブラー、winit フレーム
+    layout.rs           純粋なレイアウトエンジン: spiral/master/grid（wayland 非依存）
     zwlr_toplevel.rs    zwlr-foreign-toplevel サーバー
     ipc.rs              unix ソケット制御インターフェース
     config.rs           TOML 設定（キーバインド、ワークスペース、gap）
@@ -113,7 +117,8 @@ crates/
   sora-wlcs/           wlcs 互換性ゲートのハーネス
   test-client/         プロトコルプローブ: --lock, --toplevels, --inhibit
 examples/
-  quickshell-sora-demo/ デモバーシェル（Quickshell）
+  quickshell-sora-demo/ Gruvbox/amber の暖色系ボトムバー（Quickshell）
+  config.gruvbox.toml   対応する暖色系テーマ設定例
 ```
 
 データフロー: キーボード/ポインタの入力は winit バックエンドから届き、
@@ -201,9 +206,11 @@ cp -r examples/quickshell-sora-demo ~/.config/quickshell/sora-demo
 WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 ```
 
-デモバーはワークスペース、タスクバー、時計を表示します。sora との通信は
-`sora-cli` 経由のみ（バイナリのパスは `SORA_CLI=/path/to/sora-cli` で
-上書き可能）。
+デモは Gruvbox/amber の暖色系ボトムバーです: 左にタグ（アクティブは強調、
+使用中はマーク）、中央に日付と時刻（`04 Nov   23:20`）、右に CPU・MEM・
+BRI・VOL・WLAN。sora との通信は `sora-cli` 経由のみ（バイナリのパスは
+`SORA_CLI=/path/to/sora-cli` で上書き可能）。対応する暖色系設定は
+[`examples/config.gruvbox.toml`](../examples/config.gruvbox.toml) にあります。
 
 ### 既存の Quickshell シェルを適応させる
 
@@ -222,17 +229,19 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
     バッテリー、NetworkManager、Bluetooth、MPRIS、D-Bus 通知、SNI
     トレイアイコン）。
 - **シェル側で必要な変更**:
-  1. 他コンポジタ固有のワークスペースプロバイダを、`sora-cli workspaces`
-     （`active=N count=M`、**0 始まり**）のポーリングと
-     `sora-cli workspace N`（**0 始まり**）での切り替えに置き換える。
+  1. 他コンポジタ固有のワークスペースプロバイダを、IPC イベントストリーム
+     （`sora-cli subscribe` が `workspace active=N count=M`、
+     `tags active=N occupied=... layout=... count=M`、`activewindow` を送出）
+     と `sora-cli workspace N` / `tag N`（**0 始まり**）での切り替えに置き換える。
   2. アクティブウィンドウ表示を `ToplevelManager`（イベント駆動で推奨）
      または `sora-cli activewindow` に、閉じる／フォーカス操作を
      `sora-cli` または `ToplevelHandle` 要求に置き換える。
   3. Quickshell 0.3.1 を使う場合は内蔵ロックスクリーンを無効化する
      （厳密な `ext-session-lock-v1` の configure 順序に違反し、smithay
      に切断されるため）。
-  4. ウィンドウプレビュー、スクリーンショット、ブラー効果を無効化する
-     （screencopy とブラーは Alpha 0.1 の対象外）。
+  4. ウィンドウプレビューとスクリーンショットウィジェットは
+     `zwlr_screencopy_v1`（実装済み）で動作します。ブラー、角丸、枠線は sora
+     自身が描画するため、シェル側でエミュレートする必要はありません。
   5. ネスト起動時は `WAYLAND_DISPLAY=sora-0` を指定して起動する。
 - **既知の制約**（`STATUS.md` で追跡中）:
   - ポップアップ／メニューは xdg-popup の完全な pointer + keyboard
@@ -262,6 +271,19 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 [general]
 workspaces = 5
 gap = 6
+layout = "spiral"
+
+[appearance]
+border_width = 2
+border_radius = 10
+active_border_color = "#4c8cff"
+inactive_border_color = "#40404d"
+opacity = 1.0
+blur_enabled = false
+blur_radius = 12
+blur_passes = 3
+gaps_in = 6
+gaps_out = 0
 
 [decoration]
 border_width = 2
@@ -327,9 +349,10 @@ action = "movetoworkspace"
 arg = 1             # 0 始まりのワークスペースインデックス
 ```
 
-ホットリロードで gaps、装飾色、ワークスペース数、XKB レイアウト、モニターの
-scale/refresh が再起動なしで反映されます。`exec-once` は起動時に一度だけ実行され、
-window rules は最初の commit（`app_id` とタイトル送信後）に適用されます。
+ホットリロードで gap、角丸/半径、透過、ブラー、枠線色、ワークスペース数、
+既定レイアウト、XKB レイアウト、モニターの scale/refresh が再起動なしで
+反映されます。`exec-once` は起動時に一度だけ実行され、window rules は最初の
+commit（`app_id` とタイトル送信後）に適用されます。
 
 > 注意: **バインドの数字は人的（alt+1 = 最初のワークスペース）ですが、
 > `arg` と IPC のインデックスは 0 始まりです**（`movetoworkspace
@@ -356,8 +379,9 @@ window rules は最初の commit（`app_id` とタイトル送信後）に適用
 | `toggleminimized` | — | 最小化/復元 |
 | `focusnext` / `focusprev` | — | フォーカス循環 |
 | `swapnext` / `swapprev` | — | フォーカス中ウィンドウと隣を交換 |
-| `workspace` | `arg` | ワークスペース `arg` へ切替 |
-| `movetoworkspace` | `arg` | フォーカス中ウィンドウをワークスペース `arg` へ移動 |
+| `layoutnext` | — | アクティブワークスペースのレイアウトを循環（`spiral` → `master` → `grid`） |
+| `workspace` / `tag` | `arg` | ワークスペース／タグ `arg` へ切替 |
+| `movetoworkspace` / `movetotag` | `arg` | フォーカス中ウィンドウをワークスペース／タグ `arg` へ移動 |
 | `spawn` | `command` | コマンドを実行; 子プロセスは sora の Wayland ソケットを受け取りこのコンポジターに参加します |
 | `exit` | — | sora を終了 |
 
@@ -375,6 +399,7 @@ window rules は最初の commit（`app_id` とタイトル送信後）に適用
 | `alt` + `f` | フルスクリーン切り替え |
 | `alt` + `m` | 最小化/復元 |
 | `alt shift` + `m` | 最大化切り替え |
+| `alt` + `r` | タイリングレイアウトを循環（spiral → master → grid） |
 | `alt` + `1`〜`9` | ワークスペースへ切替 |
 | `alt shift` + `1`〜`9` | ウィンドウをワークスペースへ移動 |
 | `alt` + `h` / `j` | 前のウィンドウへフォーカス |
@@ -409,8 +434,10 @@ fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入
 | コマンド | レスポンス | 意味 |
 | --- | --- | --- |
 | `sora-cli workspaces` | `active=N count=M` | アクティブ + ワークスペース総数 |
-| `sora-cli workspace N` | `ok` | ワークスペース `N` へ切替（0 始まり） |
-| `sora-cli movetoworkspace N` | `ok` | フォーカス中ウィンドウをワークスペース `N` へ移動 |
+| `sora-cli tags` | `tags active=N occupied=... layout=... count=M` | アクティブ／使用中タグ、現在のレイアウト、総数 |
+| `sora-cli workspace N` / `tag N` | `ok` | ワークスペース／タグ `N` へ切替（0 始まり） |
+| `sora-cli movetoworkspace N` / `movetotag N` | `ok` | フォーカス中ウィンドウをワークスペース／タグ `N` へ移動 |
+| `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | アクティブワークスペースのレイアウトを取得／切替 |
 | `sora-cli focus next` / `prev` | `ok` | フォーカス循環（別名: `r`/`l`、`p`） |
 | `sora-cli togglefloating` | `ok` | フローティング切り替え |
 | `sora-cli close` | `ok` | フォーカス中ウィンドウを閉じる |
@@ -421,9 +448,10 @@ fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入
 
 どんなプログラムもソケットに直接話しかけられます（通常の unix ソケット、
 接続ごとに1リクエスト）。`subscribe` を送ると接続はイベントストリームに
-切り替わり、現在の `workspace active=N count=M` と
-`activewindow <info>` の行を即座に受け取った後、どちらかの値が変わるたびに
-1 行ずつ受信します（ポーリング不要）。
+切り替わり、現在の `workspace active=N count=M`、
+`tags active=N occupied=... layout=... count=M`、`activewindow <info>` の行を
+即座に受け取った後、いずれかの値が変わるたびに 1 行ずつ受信します
+（ポーリング不要）。
 
 ## 開発とテスト
 
@@ -453,8 +481,9 @@ CI（GitHub Actions）は push ごとに fmt、`-D warnings` 付き clippy、ビ
 
 - **単一モニター**: winit バックエンドはウインドウ内; 真のマルチモニターに
   は DRM バックエンドが必要（バックログ）。
-- **blur なし、画面共有ポータルは未同梱**（意図的なバックログ;
-  `wlr-screencopy` と XWayland は実装済み）。
+- **画面共有ポータルは未同梱**: 画面キャプチャは `wlr-screencopy` で動作
+  しますが、PipeWire 画面共有には外部ポータル（例:
+  `xdg-desktop-portal-wlr`）が必要です。XWayland は実装済みです。
 - **`xdg-decoration` なし**: CSD クライアント（kitty、GTK レイヤーシェル
   アプリ）は自前の装飾を描画; sora は描画しません。
 - **分数スケーリング**は親セッションのウィンドウから継承。

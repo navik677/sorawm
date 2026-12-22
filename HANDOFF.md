@@ -699,14 +699,58 @@ Debug switches kept in code: `SORA_TREE_DEBUG` (surface-tree log),
 `SORA_RENDER_DEBUG` (per-frame window geometry + RendererSurfaceState buffer
 id/size/view via `with_renderer_surface_state`).
 
+## Daily-driver polish (2026-12-22)
+
+- `d6c1434` **appearance config**: `[appearance]` section parsed into
+  `AppearanceConfig` (border width/radius/colors, opacity, blur
+  enabled/radius/passes, gaps_in/gaps_out) with legacy `[decoration]` and
+  `[general] gap` mapped for compatibility; `Config::gaps()`;
+  `Layout::set_gaps` inner/outer gaps; hot-reload in `app.rs`.
+- `46ebc4e` **GLES eye candy**: `render.rs` now builds a `Scene`
+  (background layers, window groups, overlay) and a `PreparedScene` whose
+  background is rendered into an offscreen `GlesTexture` and blurred with
+  Dual Kawase shader passes (`blur_enabled`, `blur_radius`, `blur_passes`).
+  Rounded corners use a `GlesTexProgram` SDF mask restoring background
+  sample corners; borders and floating shadows use `GlesPixelProgram`;
+  global appearance opacity scales window alpha. Shader programs cached in
+  `Sora.render_resources`; if compilation fails it logs and skips the
+  frame (no crash). Winit, DRM (`SceneElement` custom element) and
+  screencopy all use `draw_prepared`. Verified with headless cage + gradient
+  wallpaper + translucent foot (screenshot reviewed).
+- `2709910` **layouts + tags IPC**: `LayoutMode::{Spiral, Master, Grid}` in
+  `layout.rs` with pure assign helpers (`assign_master` 60/40 split,
+  `assign_grid` ceil(sqrt) columns) and unit tests. Config `[general]
+  layout` default, `Action::LayoutNext` (default alt+r). State helpers
+  `active_layout`, `set_layout_mode`, `cycle_layout`, `occupied_tags`.
+  IPC: `tags` (`tags active=N occupied=a,b layout=L count=M`),
+  `layout [spiral|master|grid|next]` returns `layout <name>`, `tag` and
+  `movetotag` aliases; subscriber broadcasts the tags line as well.
+- **Warm theme + bar + docs**: `examples/quickshell-sora-demo/shell.qml`
+  is now a Gruvbox/amber bottom bar (tags left with active/occupied state
+  from the `tags` line, centered `dd Mon   HH:mm`, right stats CPU/MEM/BRI/
+  VOL/WLAN polled every 2 s); `examples/config.gruvbox.toml` matches it;
+  `config.example.toml` documents `[appearance]` and layouts; all four
+  READMEs updated.
+- **Compatibility regression (headless cage, software renderer)**:
+  screenshots reviewed for the warm Quickshell bar (tags with active and
+  occupied states, centered date/time, CPU/MEM/BRI/VOL/WLAN), foot
+  (rounded corners + amber border + Dual Kawase blur over the wallpaper),
+  Firefox (dmabuf buffers import and render the full UI), and mpv
+  (`wlshm` window plus `--vo=tct` TUI playback in foot). Temp sora logs had
+  zero WARN/ERROR lines; `~/.local/state/sora/session.log` has zero
+  WARN/ERROR lines. DRM `SceneElement` path compiles but still needs a
+  real-hardware session check.
+
 ## File map
 
 - `Cargo.toml` — workspace root
 - `crates/sora/src/main.rs` — entry, event loop, input routing, rendering
+- `crates/sora/src/render.rs` — GLES scene, rounded corners, borders, blur, winit frame
 - `crates/sora/src/state.rs` — compositor state, window map, protocol handlers, focus
-- `crates/sora/src/layout.rs` — dwindle tree (pure logic + tests) [M2]
+- `crates/sora/src/layout.rs` — spiral/master/grid layout engine (pure logic + tests)
 - `.github/workflows/ci.yml` — fmt + clippy + build
 - `AGENTS.md` — agent workflow rules, invariants, gotchas
 - `STATUS.md` — code audit findings, open bugs, and tech debt tracker
+- `examples/config.gruvbox.toml` — warm Gruvbox/amber example config
 - `HANDOFF.md` — this file
 - `PLAN.md` — pointer to roadmap + handoff

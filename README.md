@@ -17,7 +17,7 @@ The name *sora* (空) means "sky" in Japanese.
 
 ## Purpose
 
-- **A smooth tiling experience on pure Wayland**: spiral dwindle
+- **A smooth tiling experience on pure Wayland**: spiral dwindle, master and grid
   layout, workspaces, quick keybinds, smooth animations — designed for
   Wayland from the ground up, with no X11 habits bolted on.
 - **Compositor-as-core**: sora implements the window management core only.
@@ -33,11 +33,12 @@ The name *sora* (空) means "sky" in Japanese.
 ## Features
 
 ### Tiling & windows
-- Spiral dwindle layout, per-workspace (each new window splits the focused
-  one; split direction follows the window's aspect ratio)
-- Workspaces with a smooth switch animation (carousel slide)
-- Floating windows: toggle, pointer drag, edge resize
-- Configurable gaps, border width and colors
+- Three tiling layouts per workspace: spiral dwindle (default), master
+  (large master + stacked column) and grid; switch via IPC or keybind
+- Workspaces/tags with a smooth switch animation (carousel slide)
+- Floating windows: toggle, pointer drag, edge resize, z-order and focus
+- Configurable appearance: inner/outer gaps, rounded corners, thin
+  active/inactive borders, opacity and Dual Kawase background blur
 - Focus cycling, window swapping with neighbours
 - Window states: client-requested maximize / fullscreen / minimize
   (`xdg_toplevel` requests honored, mirrored to taskbars)
@@ -73,7 +74,9 @@ The name *sora* (空) means "sky" in Japanese.
 ### Rendering
 - Custom GLES render pipeline with damage tracking
 - Spring-based animations: map fade-in, workspace-switch slide
-- Configurable focus borders, clear color and per-window opacity
+- Rounded corners, SDF active/inactive borders, floating shadows and
+  Dual Kawase blur behind translucent windows/layer surfaces
+- Configurable appearance via `[appearance]` (hot-reloaded)
 
 ### Engineering
 - `calloop` event-driven loop (winit, Wayland display fd, IPC socket,
@@ -96,9 +99,10 @@ tiling, input/focus, rendering & animations, shell integration, polish).
 The conformance gate is green: **121 tests passed + 5 expected failures**
 (allowlisted with written justification).
 
-Deferred by design (backlog): blur, PipeWire portal screen-sharing daemon,
+Deferred by design (backlog): PipeWire portal screen-sharing daemon and
 true multi-monitor (the winit backend is single-window; a DRM backend
-would be the prerequisite). XWayland and `wlr-screencopy` are implemented.
+would be the prerequisite). Eye candy (blur, rounded corners, borders,
+opacity), XWayland and `wlr-screencopy` are implemented.
 
 `HANDOFF.md` records the full decision log, verified behaviour and known
 limitations. `PLAN.md` points at the milestone roadmap.
@@ -111,9 +115,9 @@ crates/
     main.rs             calloop setup and event sources
     app.rs              shared state, tick, config reload, autostart
     input.rs            pointer/keyboard input, keybinds, spawn
-    render.rs           frame rendering (windows, layers, lock)
+    render.rs           GLES scene, rounded corners, borders, blur, winit frame
     state.rs            protocol handlers, window map, focus, layout glue
-    layout.rs           pure dwindle engine (no wayland deps, unit-tested)
+    layout.rs           pure layout engine: spiral/master/grid (no wayland deps)
     zwlr_toplevel.rs    zwlr-foreign-toplevel server
     ipc.rs              unix-socket control interface (calloop sources)
     config.rs           TOML config (binds, monitors, input, rules, ...)
@@ -123,7 +127,8 @@ crates/
   sora-wlcs/           wlcs conformance gate harness
   test-client/         protocol probes: --lock, --toplevels, --inhibit
 examples/
-  quickshell-sora-demo/  demo bar shell (Quickshell)
+  quickshell-sora-demo/  warm Gruvbox/amber bottom bar (Quickshell)
+  config.gruvbox.toml    matching warm theme configuration example
 ```
 
 Data flow: keyboard/pointer events arrive from the winit backend, are
@@ -216,8 +221,12 @@ cp -r examples/quickshell-sora-demo ~/.config/quickshell/sora-demo
 WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 ```
 
-The demo bar shows workspaces, a taskbar and a clock; it talks to sora
-through `sora-cli` only (override the binary with `SORA_CLI=/path/to/sora-cli`).
+The demo is a warm Gruvbox/amber bottom bar: tags on the left (active
+highlighted, occupied marked), date/time in the center (`04 Nov   23:20`),
+and CPU, MEM, BRI, VOL and WLAN on the right. It talks to sora through
+`sora-cli` only (override the binary with `SORA_CLI=/path/to/sora-cli`).
+A matching warm configuration lives in
+[`examples/config.gruvbox.toml`](examples/config.gruvbox.toml).
 
 ### Adapting an existing Quickshell shell
 
@@ -234,17 +243,19 @@ adapted to sora with small changes:
     battery, NetworkManager, Bluetooth, MPRIS, D-Bus notifications, SNI
     tray icons).
 - **Changes needed in the shell**:
-  1. Replace any compositor-specific workspace provider with polling
-     `sora-cli workspaces` (returns `active=N count=M`, **0-based**) and
-     switching via `sora-cli workspace N` (**0-based**).
+  1. Replace any compositor-specific workspace provider with the IPC event
+     stream (`sora-cli subscribe` emits `workspace active=N count=M`,
+     `tags active=N occupied=... layout=... count=M` and `activewindow`)
+     and switch via `sora-cli workspace N` / `tag N` (**0-based**).
   2. Replace active-window widgets with `ToplevelManager` (event-driven,
      preferred) or `sora-cli activewindow`, and close/focus actions with
      `sora-cli` or `ToplevelHandle` requests.
   3. Disable built-in lock screen modules if targeting Quickshell 0.3.1
      (its lock client violates strict `ext-session-lock-v1` configure
      ordering and is disconnected by smithay).
-  4. Disable window previews, screenshot widgets, and compositor blur
-     effects (screencopy and blur are out of scope for Alpha 0.1).
+  4. Window previews and screenshot widgets work through `zwlr_screencopy_v1`
+     (implemented); blur, rounded corners and borders are rendered by sora
+     itself, so shells do not need to emulate them.
   5. When running nested, start the shell with `WAYLAND_DISPLAY=sora-0`.
 - **Current caveats to expect** (tracked in `STATUS.md`):
   - Popups/menus use full pointer + keyboard xdg-popup seat grabs
@@ -266,8 +277,21 @@ A fully commented, ready-to-copy example lives in
 
 ```toml
 [general]
-workspaces = 5      # number of workspaces (default: 4)
-gap = 6             # logical px between tiled windows, 0 = none (default: 0)
+workspaces = 5      # number of workspaces/tags (default: 4)
+gap = 6             # logical px between tiled windows (default: 0)
+layout = "spiral"   # spiral (dwindle) | master | grid
+
+[appearance]
+border_width = 2
+border_radius = 10
+active_border_color = "#4c8cff"
+inactive_border_color = "#40404d"
+opacity = 1.0
+blur_enabled = false
+blur_radius = 12
+blur_passes = 3
+gaps_in = 6
+gaps_out = 0
 
 [decoration]
 border_width = 2
@@ -335,9 +359,9 @@ action = "movetoworkspace"
 arg = 1             # 0-based workspace index
 ```
 
-Hot-reload updates gaps, decoration colors, workspace count, XKB layout and
-monitor scale/refresh without a restart; `exec-once` commands run once at
-startup. Window rules are applied on the first commit (when the client has
+Hot-reload updates gaps, rounded corners/radius, opacity, blur, border
+colors, workspace count, default layout, XKB layout and monitor
+scale/refresh without a restart; `exec-once` commands run once at startup. Window rules are applied on the first commit (when the client has
 sent its `app_id` and title).
 
 > Note: **bind digits are human-facing (alt+1 = first workspace), but
@@ -365,8 +389,9 @@ sent its `app_id` and title).
 | `toggleminimized` | — | Minimize / restore |
 | `focusnext` / `focusprev` | — | Cycle keyboard focus |
 | `swapnext` / `swapprev` | — | Swap the focused window with its neighbour |
-| `workspace` | `arg` | Switch to workspace `arg` |
-| `movetoworkspace` | `arg` | Move the focused window to workspace `arg` |
+| `layoutnext` | — | Cycle the active workspace layout (`spiral` → `master` → `grid`) |
+| `workspace` / `tag` | `arg` | Switch to workspace/tag `arg` |
+| `movetoworkspace` / `movetotag` | `arg` | Move the focused window to workspace/tag `arg` |
 | `spawn` | `command` | Run a command; the child gets sora's Wayland socket so it joins this compositor |
 | `exit` | — | Quit sora |
 
@@ -384,6 +409,7 @@ standalone session via `[[bind]]` entries.
 | `alt` + `f` | toggle fullscreen |
 | `alt` + `m` | minimize / restore |
 | `alt shift` + `m` | toggle maximize |
+| `alt` + `r` | cycle tiling layout (spiral → master → grid) |
 | `alt` + `1`…`9` | switch to workspace |
 | `alt shift` + `1`…`9` | move window to workspace |
 | `alt` + `h` / `j` | focus previous |
@@ -418,8 +444,10 @@ verbatim:
 | Command | Response | Meaning |
 | --- | --- | --- |
 | `sora-cli workspaces` | `active=N count=M` | Active + total workspace count |
-| `sora-cli workspace N` | `ok` | Switch to workspace `N` (0-based) |
-| `sora-cli movetoworkspace N` | `ok` | Move focused window to workspace `N` |
+| `sora-cli tags` | `tags active=N occupied=... layout=... count=M` | Active, occupied tags, current layout and total count |
+| `sora-cli workspace N` / `tag N` | `ok` | Switch to workspace/tag `N` (0-based) |
+| `sora-cli movetoworkspace N` / `movetotag N` | `ok` | Move focused window to workspace/tag `N` |
+| `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | Query or switch the active workspace layout |
 | `sora-cli focus next` / `prev` | `ok` | Cycle focus (aliases: `r`/`l`, `p`) |
 | `sora-cli togglefloating` | `ok` | Toggle floating on focused window |
 | `sora-cli close` | `ok` | Close focused window |
@@ -431,8 +459,9 @@ verbatim:
 Any program can talk to the socket directly (it is a plain unix socket,
 one request per connection). Sending `subscribe` switches the connection
 to an event stream: it immediately receives the current `workspace
-active=N count=M` and `activewindow <info>` lines, then a line whenever
-either value changes (no polling needed).
+active=N count=M`, `tags active=N occupied=... layout=... count=M` and
+`activewindow <info>` lines, then a line whenever any value changes (no
+polling needed).
 
 ## Development & testing
 
@@ -462,8 +491,8 @@ every push.
 
 - **Single monitor**: the winit backend is windowed; true multi-monitor
   needs a DRM backend (backlog).
-- **No blur** (deliberate backlog). Screen capture works via
-  `zwlr_screencopy_v1`; PipeWire screen sharing still needs an external
+- **No integrated screen-sharing portal**: screen capture works via
+  `zwlr_screencopy_v1`, but PipeWire screen sharing still needs an external
   desktop portal daemon (e.g. `xdg-desktop-portal-wlr`). XWayland requires
   the `Xwayland` binary on `PATH`.
 - **No `xdg-decoration`**: CSD clients (kitty, GTK layer-shell apps) draw

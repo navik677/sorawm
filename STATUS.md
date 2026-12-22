@@ -9,13 +9,16 @@ below.
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 41/41 passed:
-  - `layout`: 14, `config`: 8, `anim`: 2, `zwlr_toplevel`: 2,
+- `cargo test` — 48/48 passed:
+  - `layout`: 17 (spiral tree, master/grid layouts, inner/outer gaps,
+    tiny-area guards),
+  - `config`: 11 (defaults, appearance, layout, gruvbox + root examples),
+  - `anim`: 2, `zwlr_toplevel`: 2,
   - `state`: 13 (focus cycle, workspace move/floating, window rules,
     layer-shell exclusive zones + maximized/fullscreen geometry, pointer
     local coordinates, workarea auto-scale, floating drag clamping,
     xdg-activation focus/workspace/restore),
-  - `ipc`: 2 (commands, subscribe lines/broadcast)
+  - `ipc`: 3 (commands, tags/layout, subscribe lines/broadcast)
 - `unsafe` blocks in sora code — 0 (smithay/wayland crates encapsulate theirs)
 - Test harness: `crates/sora/src/test_support.rs` connects a real
   `wayland-client` thread through a `UnixStream` pair to a headless
@@ -85,11 +88,12 @@ below.
   `width`, `height`; applied on first commit once client metadata arrives.
 
 ### 4. Quickshell demo shell
-- [x] `examples/quickshell-sora-demo/shell.qml` rewritten: event-driven via
-  `sora-cli subscribe` with `SplitParser` (auto-restart on exit), clickable
-  workspaces, active window title, taskbar via `ToplevelManager` with
-  left-click activate / right-click close, battery status (hidden if no
-  battery) and clock (HH:mm).
+- [x] `examples/quickshell-sora-demo/shell.qml`: warm Gruvbox/amber bottom
+  bar driven by `sora-cli subscribe` (with `SplitParser` and auto-restart):
+  clickable tags on the left (active highlighted, occupied marked, using
+  the `tags` line), date/time in the center (`04 Nov   23:20`), and
+  CPU / MEM / BRI / VOL / WLAN stats on the right. Matching warm config in
+  `examples/config.gruvbox.toml`.
 
 ### 5. Tests & docs
 - [x] Direct state.rs tests (focus cycle, workspace move/floating/focus
@@ -166,6 +170,39 @@ below.
   bridging, `FocusTarget`/`PointerTargetFocus` keyboard focus; verified
   with `xdpyinfo` + `xmessage` in nested sora.
 
+## Daily-driver polish (2026-12-22)
+
+- [x] `[appearance]` config (`d6c1434`): `border_width`, `border_radius`,
+  `active_border_color`, `inactive_border_color`, `opacity`,
+  `blur_enabled`, `blur_radius`, `blur_passes`, `gaps_in`, `gaps_out` with
+  legacy `[decoration]` / `[general] gap` fallback, inner/outer gaps in
+  `layout.rs`, hot-reload wiring.
+- [x] GLES eye candy (`46ebc4e`): custom GLES scene with background layer
+  rendered offscreen, Dual Kawase down/up blur passes, rounded-corner SDF
+  corner masking, rounded SDF active/inactive borders, floating shadows,
+  global window opacity scaling; shared by winit, DRM (`SceneElement`
+  custom element) and screencopy readback. Verified visually in a headless
+  cage screenshot with a gradient wallpaper + translucent foot window.
+- [x] Layout modes + tags IPC (`2709910`): per-workspace `spiral` (dwindle,
+  default), `master` (60% master + stacked right column) and `grid`
+  layouts; `[general] layout` default, `layoutnext` action (default alt+r);
+  IPC `tags` (active/occupied/layout/count), `layout [name|next]`,
+  `tag` / `movetotag` aliases, broadcast of tags line; 48 tests.
+- [x] Warm theme + docs: `examples/quickshell-sora-demo/shell.qml` redesigned
+  into the amber/Gruvbox bottom bar, `examples/config.gruvbox.toml` added,
+  `config.example.toml` documents `[appearance]` + layouts, READMEs in
+  EN/UK/JA/ES updated.
+- [x] Compatibility regression (nested headless cage, software GLES):
+  reviewed screenshots for the Quickshell warm bar (tags 1–5 with active /
+  occupied states, centered `22 Dec 16:25`, CPU/MEM/BRI/VOL/WLAN stats),
+  foot terminal (rounded corners, amber border, translucent blurred
+  wallpaper), Firefox (dmabuf client renders full UI, no black screen),
+  and mpv (`wlshm` window + `--vo=tct` TUI playback inside foot). `sora`
+  logs showed 0 WARN/ERROR lines; the live session log also has 0
+  WARN/ERROR lines with dmabuf imports succeeding. DRM/KMS output path was
+  updated to the new `SceneElement` render element and compiles, but still
+  requires real-hardware verification.
+
 ## Remaining / future work
 
 - [ ] True multi-monitor and DRM/libinput backend (winit nested backend
@@ -173,6 +210,6 @@ below.
   config values are parsed and stored, natural scroll is applied to winit
   pointer axis events).
 - [ ] Full xdg-decoration negotiation (clients still draw CSD).
-- [ ] External PipeWire screen-sharing portal, blur (deliberate backlog;
-  XWayland and `wlr-screencopy` are implemented).
+- [ ] External PipeWire screen-sharing portal (deliberate backlog;
+  XWayland, `wlr-screencopy`, blur and rounded corners are implemented).
 - [ ] wlcs conformance gate re-run on a machine with the wlcs binary.
