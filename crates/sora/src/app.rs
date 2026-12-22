@@ -158,6 +158,9 @@ impl App {
         self.follow_theme_mode();
 
         self.follow_parent_refresh();
+        if let RenderBackend::Drm(drm) = &mut self.backend {
+            drm.follow_mode(&mut self.state);
+        }
         self.state.step_animations(dt);
 
         if self.state.evict_utility_windows() {
@@ -236,6 +239,28 @@ impl App {
         }
     }
 
+    /// The display, for settings.
+    pub fn output_line(&self) -> String {
+        let output = &self.state.output;
+        let mode = output.current_mode();
+        let size = mode.map_or((0, 0).into(), |mode| mode.size);
+        let refresh = mode.map_or(0, |mode| mode.refresh);
+        let rates = match &self.backend {
+            RenderBackend::Drm(drm) => drm.refresh_rates(),
+            RenderBackend::Winit(_) => vec![refresh],
+        };
+        let hz = |rate: i32| format!("{:.3}", rate as f64 / 1000.0);
+        format!(
+            "output name={} size={}x{} scale={} refresh={} rates={}",
+            output.name(),
+            size.w,
+            size.h,
+            output.current_scale().fractional_scale(),
+            hz(refresh),
+            rates.into_iter().map(hz).collect::<Vec<_>>().join(",")
+        )
+    }
+
     /// Fails when the file cannot be used; the old settings stay.
     pub fn reload_config(&mut self) -> Result<(), String> {
         // A typo or a half-written save must not reset the running session to
@@ -291,8 +316,8 @@ impl App {
                 self.backend.request_inner_size(w, h);
             }
             // Advertise what is really presented. The nested window reports a
-            // granted resize through `Resized`; the DRM backend never changes
-            // the KMS mode after startup.
+            // granted resize through `Resized`, the DRM backend a new mode in
+            // `follow_mode`.
             let mode_size = self.backend.window_size();
             if let RenderBackend::Drm(_) = &self.backend
                 && let Some(mode) = output.current_mode()
@@ -330,6 +355,14 @@ impl App {
             }
         }
 
+        if let RenderBackend::Drm(drm) = &mut self.backend {
+            drm.mode_dirty = true;
+            if old.input.touchpad != self.state.config.input.touchpad {
+                for device in &mut drm.devices {
+                    crate::input::configure_libinput_device(&self.state, device);
+                }
+            }
+        }
         self.state.update_touch();
         self.state.layout_dirty = true;
         self.state.full_damage = true;

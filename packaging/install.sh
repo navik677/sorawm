@@ -52,7 +52,7 @@ units=$destdir$prefix/lib/systemd/user
 if [ "$uninstall" = 1 ]; then
     "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-config" "$bin/sora-shell" "$bin/sora-session" \
         "$destdir/etc/pam.d/sora-lock" \
-        "$share/applications/sora.desktop" "$sessions/sora.desktop" \
+        "$share/applications/sora.desktop" "$share/applications/sora-settings.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
         "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
         "$share/sora/quickshell/sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Theme.qml" \
@@ -78,7 +78,7 @@ done
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-for name in sora sora-session; do
+for name in sora sora-session sora-settings; do
     sed "s|@BINDIR@|$prefix/bin|g" "$repo/packaging/$name.desktop" >"$stage/$name.desktop"
 done
 
@@ -92,6 +92,7 @@ put 755 "$target/sora-config" "$bin/sora-config"
 [ -e "$destdir/etc/pam.d/sora-lock" ] || put 644 "$repo/packaging/sora-lock.pam" "$destdir/etc/pam.d/sora-lock"
 put 755 "$repo/packaging/sora-session.sh" "$bin/sora-session"
 put 644 "$stage/sora.desktop" "$share/applications/sora.desktop"
+put 644 "$stage/sora-settings.desktop" "$share/applications/sora-settings.desktop"
 put 644 "$stage/sora-session.desktop" "$sessions/sora.desktop"
 put 644 "$repo/packaging/sora-portals.conf" "$portals/sora-portals.conf"
 put 644 "$repo/packaging/systemd-user/sora-session.target" "$units/sora-session.target"

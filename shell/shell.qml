@@ -15,10 +15,15 @@ ShellRoot {
     Session {}
     Popups {}
     Osd {}
+    LazyLoader { active: Panels.settings; Settings {} }
 
     IpcHandler {
         target: "shell"
         function toggle(panel: string): string {
+            if (panel === "settings") {
+                Panels.settings = !Panels.settings;
+                return "ok";
+            }
             if (panel === "theme") {
                 Config.toggleTheme();
                 return "ok";

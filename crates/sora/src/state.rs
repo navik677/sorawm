@@ -21,9 +21,10 @@ use smithay::{
     },
     delegate_compositor, delegate_cursor_shape, delegate_data_control, delegate_data_device,
     delegate_dmabuf, delegate_ext_data_control, delegate_foreign_toplevel_list,
-    delegate_fractional_scale, delegate_idle_inhibit, delegate_layer_shell, delegate_output,
-    delegate_primary_selection, delegate_seat, delegate_shm, delegate_viewporter,
-    delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell, delegate_xwayland_shell,
+    delegate_fractional_scale, delegate_idle_inhibit, delegate_keyboard_shortcuts_inhibit,
+    delegate_layer_shell, delegate_output, delegate_primary_selection, delegate_seat, delegate_shm,
+    delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_xwayland_shell,
     desktop::{
         LayerMap, LayerSurface as DesktopLayerSurface, PopupGrab, PopupKeyboardGrab, PopupKind,
         PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType,
@@ -65,6 +66,10 @@ use smithay::{
         },
         fractional_scale::{self, FractionalScaleHandler, FractionalScaleManagerState},
         idle_inhibit::IdleInhibitHandler,
+        keyboard_shortcuts_inhibit::{
+            KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState,
+            KeyboardShortcutsInhibitor, KeyboardShortcutsInhibitorSeat,
+        },
         seat::WaylandFocus,
         selection::{
             SelectionHandler, SelectionSource, SelectionTarget,
@@ -537,6 +542,7 @@ pub struct Sora {
     pub next_window_id: WindowId,
     /// Set when tile geometry must be recomputed and re-sent to clients.
     pub layout_dirty: bool,
+    pub shortcuts_inhibit: KeyboardShortcutsInhibitState,
     /// Bitmask of held modifiers (see `config::MOD_*`).
     pub held_mods: u8,
     /// Active user configuration (keybinds, workspace count).
@@ -1857,14 +1863,19 @@ impl Sora {
             .matching_rules(&app_id, &title)
             .cloned()
             .collect();
-        if rules.is_empty() {
+        // A window that cannot change its size does not fit into a tile.
+        let fixed = self.windows[index]
+            .window
+            .toplevel()
+            .and_then(|toplevel| fixed_size(toplevel.wl_surface()));
+        if rules.is_empty() && fixed.is_none() {
             return;
         }
         let mut target_workspace = self.windows[index].workspace;
-        let mut floating = None;
+        let mut floating = fixed.map(|_| true);
         let mut opacity = None;
-        let mut width = None;
-        let mut height = None;
+        let mut width = fixed.map(|size| size.w);
+        let mut height = fixed.map(|size| size.h);
         for rule in &rules {
             if let Some(workspace) = rule.workspace {
                 target_workspace = workspace.min(self.layouts.len() - 1);
@@ -2071,6 +2082,18 @@ pub(crate) fn usable_zone(map: &LayerMap) -> Rectangle<i32, Logical> {
     zone.size.w = zone.size.w.max(1);
     zone.size.h = zone.size.h.max(1);
     zone
+}
+
+/// The size of a window whose smallest and largest size are the same.
+fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
+    with_states(surface, |states| {
+        let mut cached = states
+            .cached_state
+            .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+        let limits = cached.current();
+        let fixed = limits.min_size == limits.max_size;
+        (fixed && limits.min_size.w > 0 && limits.min_size.h > 0).then_some(limits.min_size)
+    })
 }
 
 /// Scales a floating window rect down (preserving aspect ratio) and clamps
@@ -2638,6 +2661,29 @@ impl ForeignToplevelListHandler for Sora {
     }
 }
 
+impl KeyboardShortcutsInhibitHandler for Sora {
+    fn keyboard_shortcuts_inhibit_state(&mut self) -> &mut KeyboardShortcutsInhibitState {
+        &mut self.shortcuts_inhibit
+    }
+
+    /// Only counts while the window has the focus, see `shortcuts_inhibited`.
+    fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
+        inhibitor.activate();
+    }
+}
+
+impl Sora {
+    /// The focused program wants all keys: a virtual machine, a remote desktop,
+    /// or settings that wait for a new key combination.
+    pub fn shortcuts_inhibited(&self) -> bool {
+        self.keyboard
+            .current_focus()
+            .and_then(|focus| focus.wl_surface().map(|surface| surface.into_owned()))
+            .and_then(|surface| self.seat.keyboard_shortcuts_inhibitor_for_surface(&surface))
+            .is_some_and(|inhibitor| inhibitor.is_active())
+    }
+}
+
 impl IdleInhibitHandler for Sora {
     /// Track inhibitor surfaces so power management (when it arrives) can
     /// ask whether anything is inhibiting idle. sora has no blanking of its
@@ -2901,6 +2947,30 @@ mod tests {
         let serial = server.state.next_serial();
         server.state.switch_workspace(0, serial);
         assert_eq!(server.state.focused, Some(ids[0]));
+    }
+
+    #[test]
+    fn a_window_of_one_size_floats_unless_a_rule_says_otherwise() {
+        let mut server = TestServer::new();
+        server.toplevel("tile", "app");
+        let fixed = || crate::test_support::Command::FixedToplevel {
+            width: 320,
+            height: 200,
+        };
+        server.call(fixed());
+        assert!(!server.state.windows[0].floating);
+        assert!(server.state.windows[1].floating);
+        assert_eq!(server.state.windows[1].rect.size, Size::from((320, 200)));
+        let mut tiles = Vec::new();
+        server.state.layouts[0].for_each_window(area(), |id, _| tiles.push(id));
+        assert_eq!(tiles, [server.state.windows[0].id]);
+
+        server.state.config.window_rules = vec![crate::config::WindowRule {
+            floating: Some(false),
+            ..Default::default()
+        }];
+        server.call(fixed());
+        assert!(!server.state.windows[2].floating);
     }
 
     #[test]
@@ -3662,6 +3732,7 @@ delegate_ext_data_control!(Sora);
 delegate_layer_shell!(Sora);
 delegate_foreign_toplevel_list!(Sora);
 delegate_idle_inhibit!(Sora);
+delegate_keyboard_shortcuts_inhibit!(Sora);
 delegate_compositor!(Sora);
 delegate_shm!(Sora);
 delegate_seat!(Sora);

@@ -13,6 +13,8 @@ Singleton {
     property bool pinned: false
     /// What the launcher starts with.
     property string query: ""
+    /// The settings window is open; it is a window and no panel.
+    property bool settings: false
     /// How far the open top panel reaches down, and its width.
     property size top: Qt.size(0, 0)
 

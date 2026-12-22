@@ -527,6 +527,9 @@ pub fn keyboard_input(
                     return true;
                 }
                 tracing::debug!(code, held_mods = state.held_mods, "key press");
+                if !state.locked && state.shortcuts_inhibited() {
+                    return false;
+                }
                 if handle_keybind(state, code) {
                     consumed_keys.insert(code);
                     return true;
@@ -673,20 +676,20 @@ fn libinput_mouse_button(code: u32) -> Option<MouseButton> {
     }
 }
 
-/// Applies configured touchpad/mouse settings to a newly added libinput
-/// device. Libinput defaults taps to disabled, so tap-to-click must be
+/// Applies configured touchpad/mouse settings to a libinput device: a new one,
+/// or all of them after a change. Libinput defaults taps to disabled, so tap-to-click must be
 /// enabled explicitly.
-fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::input::Device) {
+pub fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::input::Device) {
     use smithay::reexports::input::ScrollMethod;
 
     let touchpad = device.config_tap_finger_count() > 0;
-    tracing::info!(
+    tracing::debug!(
         name = %device.name(),
         touchpad,
         pointer = device.has_capability(DeviceCapability::Pointer),
         keyboard = device.has_capability(DeviceCapability::Keyboard),
         touch = device.has_capability(DeviceCapability::Touch),
-        "input device added"
+        "configuring input device"
     );
     if touchpad {
         let cfg = &state.config.input.touchpad;
@@ -709,13 +712,20 @@ fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::inpu
 pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBackend>) {
     match event {
         InputEvent::DeviceAdded { mut device } => {
+            tracing::info!(name = %device.name(), "input device added");
             configure_libinput_device(&app.state, &mut device);
             if device.has_capability(DeviceCapability::Touch) {
                 app.state.touch_screens_changed(true);
             }
+            if let crate::app::RenderBackend::Drm(drm) = &mut app.backend {
+                drm.devices.push(device);
+            }
         }
         InputEvent::DeviceRemoved { device } => {
             tracing::info!(name = %device.name(), "input device removed");
+            if let crate::app::RenderBackend::Drm(drm) = &mut app.backend {
+                drm.devices.retain(|other| *other != device);
+            }
             if device.has_capability(DeviceCapability::Touch) {
                 app.state.touch_screens_changed(false);
             }
@@ -834,6 +844,31 @@ mod tests {
             repeat,
             locked,
         }
+    }
+
+    #[test]
+    fn a_focused_window_can_ask_for_all_keys() {
+        use crate::test_support::Command;
+        let mut server = TestServer::new();
+        server.toplevel("a", "app");
+        server.toplevel("vm", "app");
+        server.call(Command::InhibitShortcuts);
+        let quit = config::Bind {
+            mods: vec![config::Modifier::Alt],
+            ..bind(Action::Exit, false, false)
+        };
+        server.state.config.binds = vec![quit];
+        let mut consumed = HashSet::new();
+        let mut press = |server: &mut TestServer| {
+            for (code, pressed) in [(ALT, true), (KEY_Q, true), (KEY_Q, false), (ALT, false)] {
+                key(server, &mut consumed, code, pressed);
+            }
+            std::mem::take(&mut server.state.should_exit)
+        };
+        assert!(!press(&mut server));
+        let serial = server.state.next_serial();
+        server.state.focus_window(0, serial);
+        assert!(press(&mut server), "only for the window that asked");
     }
 
     #[test]

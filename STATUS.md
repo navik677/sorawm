@@ -8,7 +8,7 @@ fully closed as of **2026-12-22**. Current version: **0.2.0** (alpha).
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 179 passed, 1 ignored (the `frame_time` benchmark) (layout, config, anim, state, ipc, xwayland,
+- `cargo test` — 190 passed, 1 ignored (the `frame_time` benchmark) (layout, config, anim, state, ipc, xwayland,
   session lock, and render pixel tests on a surfaceless EGL context; the
   latter skip themselves where EGL is unavailable)
 - `cargo build --release` — pass

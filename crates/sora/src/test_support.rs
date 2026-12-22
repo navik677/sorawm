@@ -19,6 +19,10 @@ use wayland_client::{
         wl_shm_pool, wl_surface, wl_touch,
     },
 };
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
+    zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+    zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+};
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
@@ -90,6 +94,7 @@ struct ClientData {
     pointer: Option<wl_pointer::WlPointer>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     layer_shell: Option<ZwlrLayerShellV1>,
+    inhibit: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
     surfaces: Vec<wl_surface::WlSurface>,
     xdg_surfaces: Vec<xdg_surface::XdgSurface>,
     toplevels: Vec<xdg_toplevel::XdgToplevel>,
@@ -189,6 +194,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for ClientData {
                         qh,
                         (),
                     ));
+                }
+                "zwp_keyboard_shortcuts_inhibit_manager_v1" => {
+                    state.inhibit = Some(registry.bind(name, 1, qh, ()));
                 }
                 "zwlr_layer_shell_v1" => {
                     state.layer_shell =
@@ -409,6 +417,30 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for ClientData {
     }
 }
 
+impl Dispatch<ZwpKeyboardShortcutsInhibitManagerV1, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwpKeyboardShortcutsInhibitManagerV1,
+        _event: <ZwpKeyboardShortcutsInhibitManagerV1 as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZwpKeyboardShortcutsInhibitorV1, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwpKeyboardShortcutsInhibitorV1,
+        _event: <ZwpKeyboardShortcutsInhibitorV1 as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 impl Dispatch<ZwlrLayerShellV1, ()> for ClientData {
     fn event(
         _state: &mut Self,
@@ -444,6 +476,13 @@ pub(crate) enum Command {
         /// As a menu, which takes all input.
         grab: bool,
     },
+    /// A toplevel that has only one size.
+    FixedToplevel {
+        width: i32,
+        height: i32,
+    },
+    /// All keys for the last toplevel.
+    InhibitShortcuts,
     DestroyLastPopup,
     DestroyLastToplevel,
     DestroyLastLayer,
@@ -566,6 +605,10 @@ impl TestServer {
             viewporter_state,
             screencopy: crate::screencopy::ScreencopyState::new(&dh),
             idle_notify: crate::idle_notify::IdleNotifyState::new(&dh),
+            shortcuts_inhibit:
+                smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<
+                    Sora,
+                >(&dh),
             cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Sora>(
                 &dh,
             ),
@@ -658,6 +701,30 @@ impl TestServer {
                             data.surfaces.push(surface);
                             data.xdg_surfaces.push(xdg_surface);
                             data.toplevels.push(toplevel);
+                        }
+                    }
+                    Command::FixedToplevel { width, height } => {
+                        if let (Some(compositor), Some(wm_base)) =
+                            (data.compositor.as_ref(), data.wm_base.as_ref())
+                        {
+                            let surface = compositor.create_surface(&qh, ());
+                            let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
+                            let toplevel = xdg_surface.get_toplevel(&qh, ());
+                            toplevel.set_min_size(width, height);
+                            toplevel.set_max_size(width, height);
+                            surface.commit();
+                            data.surfaces.push(surface);
+                            data.xdg_surfaces.push(xdg_surface);
+                            data.toplevels.push(toplevel);
+                        }
+                    }
+                    Command::InhibitShortcuts => {
+                        if let (Some(inhibit), Some(seat), Some(surface)) = (
+                            data.inhibit.as_ref(),
+                            data.seat.as_ref(),
+                            data.surfaces.last(),
+                        ) {
+                            inhibit.inhibit_shortcuts(surface, seat, &qh, ());
                         }
                     }
                     Command::ToplevelBuffered {

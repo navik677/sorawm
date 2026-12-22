@@ -429,6 +429,15 @@ sora-cli preset reset             # config.toml の見た目に戻す
 | `~/.config/sora/theme/btop.theme` | `btop.conf` の `color_theme` に絶対パスで指定、btop の起動時に読み込み |
 | `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
+### 設定ウィンドウ
+
+`sora-shell toggle settings`、右サイドバーの SETTINGS、またはランチャーの「Sora Settings」で
+開きます。プリセット、ライトとダーク、壁紙、角、間隔、不透明度、ぼかし、画面のリフレッシュ
+レートと倍率、タッチパッド、マウス、タッチスクリーン、パネル、天気、AI、そしてキー割り当ての
+変更ができます。変更はすぐに反映され `overrides.toml` に保存されます。↺ で `config.toml` の値に
+戻ります。AI カードの更新間隔は `[shell] ai_interval`（15）と `ai_limits_interval`（300）、
+単位は秒です。
+
 ### プログラムからの設定変更: overrides.toml
 
 `config.toml` を書き換えるプログラムはありません。`sora-config set キー 値` と `sora-shell` の
@@ -810,6 +819,7 @@ focus_follows_mouse = true # ポインタを重ねるとフォーカス（既定
 | `sora-cli close` | `ok` | フォーカス中ウィンドウを閉じる |
 | `sora-cli activewindow` | `title WxH` | フォーカス中ウィンドウ情報（なければ `none`） |
 | `sora-cli lock` | `ok` / `error: ...` | ロッカーを起動／再起動（解除はしない） |
+| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | 画面とリフレッシュレート |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | テーマのモードと現在の状態 |
 | `sora-cli reload` | `ok` / `error: …` | 設定を読み直し、誤りを報告 |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | ロック状態 |

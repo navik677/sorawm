@@ -1,5 +1,6 @@
 // The local model server, tokens spent today, and the OpenRouter balance.
-// `[shell]`: ai_url (answers 2xx while it runs), ai_name, openrouter_key_file.
+// `[shell]`: ai_url (answers 2xx while it runs), ai_name, openrouter_key_file, and
+// how often to look, in seconds: ai_interval, ai_limits_interval.
 pragma Singleton
 import Quickshell
 import Quickshell.Io
@@ -51,7 +52,7 @@ Singleton {
         }
         onExited: code => { if (ai.url) ai.answered(code === 0); }
     }
-    Timer { interval: 15000; repeat: true; triggeredOnStart: true; running: ai.url !== ""; onTriggered: ping.running = true }
+    Timer { interval: 1000 * Math.max(2, Theme.number("shell", "ai_interval", 15)); repeat: true; triggeredOnStart: true; running: ai.url !== ""; onTriggered: ping.running = true }
 
     function refresh() {
         usage.running = true;
@@ -93,7 +94,7 @@ Singleton {
             }
         }
     }
-    Timer { interval: 300000; repeat: true; triggeredOnStart: true; running: true; onTriggered: ai.refresh() }
+    Timer { interval: 1000 * Math.max(30, Theme.number("shell", "ai_limits_interval", 300)); repeat: true; triggeredOnStart: true; running: true; onTriggered: ai.refresh() }
 
     property date now: new Date()
     readonly property int reset: claude?.reset ?? 0

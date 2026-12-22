@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sora Settings
+Name[uk]=Налаштування sora
+Comment=Presets, look, display, input and keys
+Exec=@BINDIR@/sora-shell toggle settings
+Icon=preferences-system
+Categories=Settings;
+Keywords=theme;wallpaper;preset;keybinds;

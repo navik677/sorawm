@@ -131,6 +131,7 @@ Drawer {
                     onClicked: Config.set("appearance.theme_mode", modelData)
                 }
             }
+            Box { implicitHeight: 26; text: "SETTINGS"; onClicked: { Panels.close(); Panels.settings = true; } }
         }
 
         Fold {

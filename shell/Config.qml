@@ -1,5 +1,5 @@
-// Changes settings, through `sora-config` (override with SORA_CONFIG). It writes
-// overrides.toml; everybody who watches that file follows.
+// Reads and changes settings, through `sora-config` (override with SORA_CONFIG).
+// It writes overrides.toml; everybody who watches that file follows.
 pragma Singleton
 import Quickshell
 import Quickshell.Io
@@ -9,26 +9,121 @@ Singleton {
     id: config
 
     readonly property string program: Quickshell.env("SORA_CONFIG") || "sora-config"
+    /// Somebody looks at `values`, `binds` and so on.
+    property bool watched: false
+    onWatchedChanged: if (watched) { problem = ""; refresh(); }
+
+    /// All settings together, and those from overrides.toml alone.
+    property var values: ({})
+    property var overrides: ({})
+    /// { combination, does, action, changed }
+    property var binds: []
+    /// Key code -> name.
+    property var keys: ({})
+    property var presets: []
+    /// The display: { name, size, scale, refresh, rates }
+    property var output: ({ name: "", size: "", scale: 1, refresh: 60, rates: [] })
+    property string wallpaper: ""
+    /// What went wrong last.
+    property string problem: ""
+
+    function look(from, key) {
+        const parts = key.split(".");
+        if (parts[0] === "monitor") {
+            const monitors = [].concat(from.monitor ?? []), named = name => monitors.find(monitor => (monitor.name || "*") === name);
+            return (named(parts[1]) ?? named("*"))?.[parts[2]];
+        }
+        return parts.reduce((table, part) => table?.[part], from);
+    }
+    function value(key, fallback) { return look(values, key) ?? fallback; }
+    function changed(key) { return look(overrides, key) !== undefined; }
+
     /// Changes nobody has written yet: a slider is faster than a process.
     property var waiting: ({})
+    property var commands: []
 
     function set(key, value) {
         // JSON is written like TOML here.
         waiting[key] = JSON.stringify(value);
-        write();
+        next();
     }
-    function write() {
-        const keys = Object.keys(waiting);
-        if (writer.running || keys.length === 0) return;
-        writer.command = keys.reduce((all, key) => all.concat(key, waiting[key]), [program, "set"]);
-        waiting = {};
-        writer.running = true;
+    function toggle(key, fallback) { set(key, !value(key, fallback)); }
+    /// Back to config.toml.
+    function unset(...keys) {
+        for (const key of keys) delete waiting[key];
+        run("unset", ...keys);
     }
+    /// Any other command of sora-config.
+    function run(...args) { commands.push(args); next(); }
     function toggleTheme() { set("appearance.theme_mode", Sora.scheme === "dark" ? "light" : "dark"); }
 
+    function next() {
+        if (writer.running) return;
+        const names = Object.keys(waiting);
+        if (names.length) {
+            writer.command = names.reduce((all, name) => all.concat(name, waiting[name]), [program, "set"]);
+            waiting = {};
+        } else if (commands.length) writer.command = [program].concat(commands.shift());
+        else return;
+        writer.running = true;
+    }
     Process {
         id: writer
-        stderr: StdioCollector { onStreamFinished: if (text) console.warn("sora-config:", text.trim()) }
-        onExited: config.write()
+        stderr: StdioCollector { id: errors }
+        onExited: code => {
+            config.problem = code ? errors.text.trim() || "sora-config failed" : "";
+            if (code) console.warn("sora-config:", config.problem);
+            else if (config.watched) check.running = true;
+            config.next();
+            later.restart();
+        }
+    }
+    // sora has seen the file already; this tells whether it could use it.
+    Process {
+        id: check
+        command: [Sora.cli, "reload"]
+        stdout: StdioCollector { onStreamFinished: if (text.startsWith("error")) config.problem = text.trim() }
+    }
+
+    function refresh() { if (watched) for (const process of [dump, list, display, picture]) process.running = true; }
+    Timer { id: later; interval: 60; onTriggered: config.refresh() }
+    // Also after changes from elsewhere, config.toml included.
+    Connections { target: Theme; enabled: config.watched; function onSettingsChanged() { later.restart(); } }
+
+    function json(text, use) {
+        try { use(JSON.parse(text)); } catch (error) { config.problem = String(error); }
+    }
+    Process {
+        id: dump
+        command: [config.program, "dump"]
+        stdout: StdioCollector {
+            onStreamFinished: config.json(text, all => {
+                config.values = all.config;
+                config.overrides = all.overrides;
+                config.binds = all.binds;
+                config.keys = all.keys;
+                if (all.problem) config.problem = all.problem;
+            })
+        }
+    }
+    Process {
+        id: list
+        command: [config.program, "preset", "list", "--json"]
+        stdout: StdioCollector { onStreamFinished: config.json(text, all => config.presets = all) }
+    }
+    Process {
+        id: display
+        command: [Sora.cli, "output"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const found = text.match(/^output name=(.*) size=(\S+) scale=(\S+) refresh=(\S+) rates=(\S*)/);
+                if (found) config.output = { name: found[1], size: found[2], scale: Number(found[3]), refresh: Number(found[4]), rates: found[5].split(",").filter(rate => rate).map(Number) };
+            }
+        }
+    }
+    Process {
+        id: picture
+        command: ["sora-wallpaper", "current"]
+        stdout: StdioCollector { onStreamFinished: config.wallpaper = text.trim() }
     }
 }

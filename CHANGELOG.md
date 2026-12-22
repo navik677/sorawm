@@ -17,6 +17,11 @@
 - **Light and dark**: `[appearance] theme_mode = "light" | "dark" | "auto"` changes colours,
   wallpaper (`[wallpaper] light`, `dark`), GTK, Qt and browsers together, `auto` by the time
   of day. `[palette.light]` and `[palette.dark]` fix colours. `sora-shell toggle theme`.
+- **Settings window**: `sora-shell toggle settings` changes presets, look, display, input, shell
+  and key combinations; everything works at once and `config.toml` stays as it is.
+- The refresh rate and tap-to-click change without a new login; `sora-cli output` lists the rates.
+- Windows of one fixed size float; a `[[window_rule]]` with `floating = false` tiles them.
+- Programs can ask for all keys while focused (keyboard-shortcuts-inhibit), like virtual machines.
 - **Presets**: `sora-cli preset list | apply NAME | save NAME | reset` change colours, wallpaper,
   corners, blur, gaps and font together. `clyde`, `gruvbox` and `ascii-cyber` are included, each
   light and dark. New generated files for btop and fastfetch.

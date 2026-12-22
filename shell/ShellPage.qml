@@ -1,0 +1,28 @@
+// Settings: panels, weather, AI.
+import QtQuick
+import QtQuick.Layouts
+
+ColumnLayout {
+    spacing: 12
+    Card {
+        title: "SHELL"
+        Setting { name: "Hidden panels"; detail: "Open at the edges of the screen"; keys: ["shell.edges"]; Toggle { key: "shell.edges" } }
+        Setting { name: "Lyrics"; detail: "Asks lrclib.net for the song"; keys: ["shell.lyrics"]; Toggle { key: "shell.lyrics"; fallback: false } }
+        Setting { name: "City"; detail: "For the weather"; keys: ["shell.city"]; Field { value: Config.value("shell.city", ""); hint: "None: no weather"; onAccepted: text => Config.set("shell.city", text) } }
+    }
+    Card {
+        title: "AI"
+        Setting { name: "Local model"; detail: "Address that answers while it runs"; keys: ["shell.ai_url"]; Field { value: Config.value("shell.ai_url", ""); hint: "http://127.0.0.1:8080/health"; pattern: /^(https?:\/\/\S+)?$/; onAccepted: text => Config.set("shell.ai_url", text) } }
+        Setting { name: "Its name"; keys: ["shell.ai_name"]; Field { value: Config.value("shell.ai_name", ""); hint: "As the server says"; onAccepted: text => Config.set("shell.ai_name", text) } }
+        Setting {
+            name: "Ask the local model"
+            keys: ["shell.ai_interval"]
+            Choice { options: [5, 15, 60, 300].map(seconds => ({ text: seconds < 60 ? seconds + " S" : seconds / 60 + " MIN", value: seconds })); value: Config.value("shell.ai_interval", 15); onChosen: value => Config.set("shell.ai_interval", value) }
+        }
+        Setting {
+            name: "Count tokens and limits"
+            keys: ["shell.ai_limits_interval"]
+            Choice { options: [1, 5, 15, 60].map(minutes => ({ text: minutes + " MIN", value: minutes * 60 })); value: Config.value("shell.ai_limits_interval", 300); onChosen: value => Config.set("shell.ai_limits_interval", value) }
+        }
+    }
+}

@@ -445,6 +445,16 @@ se ignora. Puede traer `kitty.conf`, `btop.theme` y `fastfetch.jsonc` (o
 | `~/.config/sora/theme/btop.theme` | `color_theme` en `btop.conf`, con la ruta completa; se lee al iniciar btop |
 | `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
+### La ventana de ajustes
+
+`sora-shell toggle settings`, SETTINGS en la barra lateral derecha o «Sora Settings» en el
+lanzador: preajustes, claro y oscuro, fondo, esquinas, separaciones, opacidad y
+desenfoque; frecuencia y escala de la pantalla, panel táctil, ratón y pantalla táctil;
+paneles, tiempo e IA; y todos los atajos, que se pueden cambiar de teclas. Todo se aplica
+al momento y se guarda en `overrides.toml`; ↺ vuelve a lo que dice `config.toml`. La
+frecuencia de la tarjeta de IA es `[shell] ai_interval` (15) y `ai_limits_interval` (300),
+en segundos.
+
 ### Cambiar ajustes desde programas: overrides.toml
 
 `config.toml` es suyo: ningún programa lo escribe. `sora-config set CLAVE VALOR` y los
@@ -837,6 +847,7 @@ reenvía sus argumentos tal cual:
 | `sora-cli close` | `ok` | Cierra la ventana enfocada |
 | `sora-cli activewindow` | `title WxH` | Información de la ventana enfocada (`none` si no hay) |
 | `sora-cli lock` | `ok` / `error: ...` | Inicia o reinicia el bloqueador (nunca desbloquea) |
+| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | La pantalla y sus frecuencias |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Modo del tema y cuál es ahora |
 | `sora-cli reload` | `ok` / `error: …` | Lee la configuración ahora e informa de errores |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Estado del bloqueo |

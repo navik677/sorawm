@@ -1065,7 +1065,13 @@ Four steps asked for by the owner; `config.toml` must never be written.
 3. **Presets** (done): `sora-config/src/presets.rs`; applying one writes the keys of `LOOK` to
    `overrides.toml` and removes those of the last one. `clyde` has no picture on purpose:
    the owner's wallpaper is not ours to publish. sora-wallpaper adds the pieces for
-   kitty, btop and fastfetch. No `gsettings`, btop or fastfetch config is edited.
+   kitty, btop and fastfetch. No btop or fastfetch config of the user is edited.
+4. **Settings window** (done): `Settings.qml` with one `*Page.qml` per section; `Config.qml` is
+   the only place that starts `sora-config` (one after the other, sliders merged) and then
+   `sora-cli reload`. Recording keys uses keyboard-shortcuts-inhibit, so sora lets them through.
+   `DrmBackend::follow_mode` changes the KMS mode between frames, tested by the kernel first.
+   **Not checked on hardware**: mode change on DRM, tap-to-click on a real touchpad. The wlcs
+   gate was not run (no binary here); fixed-size windows floating is new behaviour for it.
 
 ## File map
 

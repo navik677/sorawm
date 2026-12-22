@@ -264,6 +264,8 @@ impl IpcConn {
                 Ok(()) => "ok".to_string(),
                 Err(err) => format!("error: {}", err.replace(char::is_control, " ")),
             }
+        } else if request == "output" {
+            app.output_line()
         } else {
             process(&mut app.state, &request)
         };

@@ -78,6 +78,11 @@ pub struct DrmBackend {
     pub mode_size: Size<i32, Physical>,
     pub scale: f64,
     pub libinput: Libinput,
+    /// Plugged in input devices, to configure them again.
+    pub devices: Vec<smithay::reexports::input::Device>,
+    connector: connector::Handle,
+    /// The settings may want another mode.
+    pub mode_dirty: bool,
     /// Kept for VT switching.
     pub session: LibSeatSession,
     pub sources: Option<DrmSources>,
@@ -122,6 +127,32 @@ fn connector_name(info: &connector::Info) -> String {
     format!("{}-{}", info.interface().as_str(), info.interface_id())
 }
 
+/// The mode the settings ask for. The connector must have one.
+fn configured_mode(info: &connector::Info, config: &Config) -> DrmMode {
+    let candidates: Vec<_> = info
+        .modes()
+        .iter()
+        .map(|mode| {
+            let wl_mode = OutputMode::from(*mode);
+            // Interlaced modes count fields, not frames: never choose one
+            // for its rate.
+            let interlaced = mode.flags().contains(ModeFlags::INTERLACE);
+            let refresh = if interlaced { 1 } else { wl_mode.refresh };
+            let preferred = mode.mode_type().contains(ModeTypeFlags::PREFERRED);
+            (wl_mode.size.w, wl_mode.size.h, refresh, preferred)
+        })
+        .collect();
+    // A "*" rule describes the nested window in the shipped configs, so
+    // only a rule that names the connector may change its mode.
+    let name = connector_name(info);
+    let monitor = config
+        .monitor_for(&name)
+        .filter(|monitor| monitor.name.eq_ignore_ascii_case(&name));
+    let wanted_size = monitor.and_then(|monitor| monitor.width.zip(monitor.height));
+    let wanted_hz = monitor.and_then(|monitor| monitor.refresh);
+    info.modes()[pick_mode(&candidates, wanted_size, wanted_hz).unwrap_or(0)]
+}
+
 fn find_connector(
     device: &DrmDevice,
     config: &Config,
@@ -136,29 +167,7 @@ fn find_connector(
         if info.state() != connector::State::Connected || info.modes().is_empty() {
             continue;
         }
-        let candidates: Vec<_> = info
-            .modes()
-            .iter()
-            .map(|mode| {
-                let wl_mode = OutputMode::from(*mode);
-                // Interlaced modes count fields, not frames: never choose one
-                // for its rate.
-                let interlaced = mode.flags().contains(ModeFlags::INTERLACE);
-                let refresh = if interlaced { 1 } else { wl_mode.refresh };
-                let preferred = mode.mode_type().contains(ModeTypeFlags::PREFERRED);
-                (wl_mode.size.w, wl_mode.size.h, refresh, preferred)
-            })
-            .collect();
-        // A "*" rule describes the nested window in the shipped configs, so
-        // only a rule that names the connector may change its mode.
-        let name = connector_name(&info);
-        let monitor = config
-            .monitor_for(&name)
-            .filter(|monitor| monitor.name.eq_ignore_ascii_case(&name));
-        let wanted_size = monitor.and_then(|monitor| monitor.width.zip(monitor.height));
-        let wanted_hz = monitor.and_then(|monitor| monitor.refresh);
-        let mode_index = pick_mode(&candidates, wanted_size, wanted_hz).unwrap_or(0);
-        let mode = info.modes()[mode_index];
+        let mode = configured_mode(&info, config);
         let crtc = info
             .encoders()
             .iter()
@@ -318,6 +327,9 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
             mode_size,
             scale,
             libinput: libinput_context,
+            devices: Vec::new(),
+            connector: connector_info.handle(),
+            mode_dirty: false,
             sources: Some(DrmSources {
                 device: device_notifier,
                 session: session_notifier,
@@ -361,6 +373,74 @@ impl DrmBackend {
         state.dmabuf_formats = Some(formats);
         tracing::info!("linux-dmabuf global created (GPU client buffers enabled)");
         Ok(())
+    }
+
+    /// Changes the mode when the settings ask for another one. Waits for a frame
+    /// that is on its way to the screen.
+    pub fn follow_mode(&mut self, state: &mut Sora) {
+        if !self.mode_dirty || self.frame_pending || !self.active {
+            return;
+        }
+        self.mode_dirty = false;
+        let device = self.output_manager.device();
+        let info = match device.get_connector(self.connector, false) {
+            Ok(info) if !info.modes().is_empty() => info,
+            _ => return,
+        };
+        let mode = configured_mode(&info, &state.config);
+        let wl_mode = OutputMode::from(mode);
+        if state.output.current_mode() == Some(wl_mode) {
+            return;
+        }
+        let mut renderer = match self.gpus.single_renderer(&self.render_node) {
+            Ok(renderer) => renderer,
+            Err(err) => {
+                tracing::warn!(?err, "mode not changed: no renderer");
+                return;
+            }
+        };
+        let gles: &mut GlesRenderer = renderer.as_mut();
+        let elements: DrmOutputRenderElements<_, SoraRenderElement> =
+            DrmOutputRenderElements::new();
+        // Tested by the kernel first; the old mode stays when it refuses.
+        if let Err(err) = self.output.use_mode(mode, gles, &elements) {
+            tracing::warn!(?err, ?wl_mode, "the display refused the mode");
+            return;
+        }
+        drop(renderer);
+        tracing::info!(?wl_mode, "display mode changed");
+        self.mode_size = wl_mode.size;
+        state
+            .output
+            .change_current_state(Some(wl_mode), None, None, None);
+        state.output_size = Size::from((
+            (wl_mode.size.w as f64 / self.scale).round() as i32,
+            (wl_mode.size.h as f64 / self.scale).round() as i32,
+        ));
+        if state.locked {
+            state.resize_lock_surfaces();
+        }
+        state.layout_dirty = true;
+        state.full_damage = true;
+    }
+
+    /// Refresh rates of the display at the size it has now, in mHz.
+    pub fn refresh_rates(&self) -> Vec<i32> {
+        let device = self.output_manager.device();
+        let Ok(info) = device.get_connector(self.connector, false) else {
+            return Vec::new();
+        };
+        let mut rates: Vec<i32> = info
+            .modes()
+            .iter()
+            .filter(|mode| !mode.flags().contains(ModeFlags::INTERLACE))
+            .map(|mode| OutputMode::from(*mode))
+            .filter(|mode| mode.size == self.mode_size)
+            .map(|mode| mode.refresh)
+            .collect();
+        rates.sort_unstable();
+        rates.dedup();
+        rates
     }
 
     /// Registers the DRM notifier, session notifier and libinput source in

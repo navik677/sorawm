@@ -432,6 +432,15 @@ sora сама робить файли з кольорів:
 | `~/.config/sora/theme/btop.theme` | `color_theme` у `btop.conf` з повним шляхом; читається під час запуску btop |
 | `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
+### Вікно налаштувань
+
+`sora-shell toggle settings`, SETTINGS у правому сайдбарі або «Налаштування sora» в
+лаунчері: пресети, світла й темна тема, шпалери, кути, відступи, прозорість і розмиття;
+частота й масштаб дисплея, тачпад, миша, сенсорний екран; панелі, погода й AI; усі
+комбінації клавіш, які можна перепризначити. Усе діє одразу й зберігається в
+`overrides.toml`; ↺ повертає те, що в `config.toml`. Як часто оновлюється картка AI:
+`[shell] ai_interval` (15) і `ai_limits_interval` (300), у секундах.
+
 ### Зміна налаштувань програмами: overrides.toml
 
 `config.toml` — ваш: жодна програма його не пише. `sora-config set КЛЮЧ ЗНАЧЕННЯ` і
@@ -817,6 +826,7 @@ focus_follows_mouse = true # наведення на вікно дає йому 
 | `sora-cli close` | `ok` | Закрити фокусне вікно |
 | `sora-cli activewindow` | `title WxH` | Інфо про фокусне вікно (`none`, якщо немає) |
 | `sora-cli lock` | `ok` / `error: ...` | Запустити або перезапустити локер (ніколи не розблоковує) |
+| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | Дисплей і його частоти |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Режим теми і яка вона зараз |
 | `sora-cli reload` | `ok` / `error: …` | Перечитати налаштування і показати помилку |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Стан блокування |

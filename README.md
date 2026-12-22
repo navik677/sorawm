@@ -442,6 +442,16 @@ colours:
 | `~/.config/sora/theme/btop.theme` | `color_theme` in `btop.conf`, with the full path; read when btop starts |
 | `~/.config/sora/theme/fastfetch.jsonc` | `fastfetch -c ~/.config/sora/theme/fastfetch.jsonc` |
 
+### The settings window
+
+`sora-shell toggle settings`, SETTINGS in the right sidebar, or "Sora Settings" in the
+launcher: presets, light and dark, wallpaper, corners, gaps, opacity and blur; refresh
+rate and scale of the display, touchpad, mouse and touch screen; panels, weather and AI;
+and all key combinations, which can be moved to other keys. Everything works at once
+and is kept in `overrides.toml`; ↺ goes back to what `config.toml` says.
+How often the AI card looks is `[shell] ai_interval` (15) and `ai_limits_interval` (300),
+in seconds.
+
 ### Changing settings from programs: overrides.toml
 
 `config.toml` is yours: no program writes it. `sora-config set KEY VALUE` and
@@ -823,6 +833,7 @@ verbatim:
 | `sora-cli close` | `ok` | Close focused window |
 | `sora-cli activewindow` | `title WxH` | Focused window info (`none` if none) |
 | `sora-cli lock` | `ok` / `error: ...` | Start or restart the locker (never unlocks) |
+| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | The display, its refresh rates |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Theme mode and what it is now |
 | `sora-cli reload` | `ok` / `error: …` | Read the configuration now and report mistakes |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |

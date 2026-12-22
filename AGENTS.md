@@ -157,6 +157,7 @@ in another compositor. Check with `pgrep -a sora` before touching processes.
 - **Workspace indices**: bind digits are human-facing (alt+1 = first
   workspace) but `arg` and IPC indices are 0-based.
 - **Scale** defaults to the parent window's when nested and to 1.0 on DRM.
+  Refresh rate, scale and touchpad settings change live (`DrmBackend::follow_mode`).
   Both backends drive a single output; no hotplug or multi-GPU.
 - Backlog: multi-monitor, a built-in screen-sharing portal, touchpad gestures,
   input injection for wlcs pointer tests.
