@@ -382,8 +382,30 @@ file map. The roadmap (milestones M0–M6) lives in
      sighting did not reproduce on a clean stand — parent-session
      compositing artifact during rapid screenshot cycling, not sora.
 
+- Code audit bug fixes (2026-12-22, full tracker in `STATUS.md`):
+  - `3569af3` layout tiny-area clamp panic guard + drop subtree clones +
+    unit test; `1536de8` demo bar sends 0-based workspace index;
+    `7f17fe0` stable focus cycle (layout order + floating by id, no z-order
+    mutation), skip minimized/utility on workspace restore, verbose
+    `focus_window` rebuild removed; `dbe76e6` maximized uses the tiling
+    zone rect (bar offset honored), fullscreen the full output rect,
+    floating centering honors `area.loc`; `5a7c2eb` `movetoworkspace`
+    preserves floating, advances/clears focus with deactivation and keeps
+    `workspace_focus` in sync; `ce90325` evicted utilities drop their ext
+    foreign handle; `2996385` unknown modifier typo drops the whole bind
+    (with test); `c85b218` keyboard modifiers derived from xkb
+    (`input_intercept`) + reset on focus loss + consumed releases swallowed,
+    non-blocking buffered IPC, hot-reload workspace count grow/shrink,
+    lock unlock restores focus / resets `lock_surfaces_seen` / resizes lock
+    surfaces, full-frame submit damage; `fe0e0a5` typed `WindowStates`
+    struct, deduped surface lookup, `serial::wrapping_add`,
+    `SORA_RENDER_DEBUG` hoisted, `zwlr_toplevel` unit tests (22 total).
+
 ## Next
 
+- Remaining audit debt (`STATUS.md`): migrate the idle loop from 2 ms
+  polling to `calloop`; add direct unit tests for `state.rs`/`ipc.rs`;
+  split `main.rs::run()` / `state.rs` as they grow.
 - M6 is functionally complete (idle-inhibit, wlcs conformance gate green,
   docs, packaging). Remaining plan items are deferred by design: blur,
   Xwayland, portal/screen sharing, true multi-monitor (winit backend is
@@ -397,32 +419,10 @@ file map. The roadmap (milestones M0–M6) lives in
   manual pointer verification of the drag/resize and click paths (no
   injection tool on this machine), then the deferred heavy items (blur,
   Xwayland, portal, multi-monitor, wlcs input injection).
-- **Code audit bugs (2026-12-20, full list in `STATUS.md`)**:
-  - High: `examples/quickshell-sora-demo/shell.qml:87` off-by-one
-    (`modelData + 1` sent to 0-based `sora-cli workspace`);
-    `state.rs:398-418` `FocusPrev` oscillates between 2 windows when 3+
-    are open (mutating z-order); `state.rs:864-866` maximized uses
-    `(0, 0)` instead of `area.loc` (overlaps bars); `state.rs:742-768`
-    `move_focused_to_workspace` tiles floating windows and leaves focus
-    on the moved window / stale `workspace_focus`; `layout.rs:288,295`
-    `clamp(1.0, aw - 1.0)` panics if `aw <= 1` or `ah <= 1`;
-    `state.rs:810-830` `evict_utility_windows` forgets to remove
-    `entry.foreign`; `main.rs:377-390` manual `held_mods` can desync or
-    stick.
-  - Medium: `config.rs:241` unknown modifiers silently dropped (risks
-    bare-key binds); `main.rs:464-474` hot-reload does not resize
-    `layouts`/`workspace_focus`; `state.rs:1244-1252` `unlock()` does
-    not restore focus or reset `lock_surfaces_seen`; `main.rs:785`
-    partial `damage` submitted on full-clear frames; `main.rs:545`
-    2 ms idle sleep polling instead of `calloop`; `ipc.rs:55-70`
-    blocking 200 ms read timeout; `main.rs:398-405` keybind releases
-    forwarded; `state.rs:463-482` `switch_workspace` can refocus a
-    minimized window.
-  - Low / cleanup: swapped `(max, fs, min)` vs `(max, min, fs)` args,
-    unnecessary subtree `.clone()` in `layout.rs:220,224`, verbose
-    `WindowEntry` rebuild in `focus_window`, duplicate surface lookup,
-    stale M1/M2 comments, missing unit tests on `state.rs`/`ipc.rs`/
-    `zwlr_toplevel.rs`.
+- **Code audit (2026-12-20 findings)**: all High/Medium bugs fixed on
+  2026-12-22 (see Done above and `STATUS.md`); remaining debt is the
+  `calloop` idle-loop migration, `state.rs`/`ipc.rs` unit tests, and
+  splitting the largest files.
 - **Quickshell shell adaptation guide (2026-12-20, added to `README.md` and
   `docs/README.{uk,ja,es}.md`)**:
   - Ready-made minimal Quickshell bars/shells work out of the box for
