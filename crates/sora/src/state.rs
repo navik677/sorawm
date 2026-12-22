@@ -1,11 +1,15 @@
 //! Global compositor state: window map, protocol handlers and focus management.
 
-use std::{borrow::Cow, os::unix::io::OwnedFd};
+use std::{borrow::Cow, collections::HashMap, os::unix::io::OwnedFd};
 
 use crate::layout::{Layout, Orientation, WindowId};
 use smithay::{
-    backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_data_device, delegate_foreign_toplevel_list,
+    backend::{
+        allocator::dmabuf::Dmabuf,
+        drm::DrmNode,
+        renderer::{element::solid::SolidColorBuffer, utils::on_commit_buffer_handler},
+    },
+    delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_foreign_toplevel_list,
     delegate_idle_inhibit, delegate_layer_shell, delegate_output, delegate_seat,
     delegate_session_lock, delegate_shm, delegate_xdg_shell,
     desktop::{
@@ -32,6 +36,7 @@ use smithay::{
             CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
             TraversalAction, with_states, with_surface_tree_downward,
         },
+        dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         foreign_toplevel_list::{
             ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState,
         },
@@ -155,6 +160,12 @@ pub struct Sora {
     /// True once a lock surface was mapped: gates auto-unlock on client death.
     pub lock_surfaces_seen: bool,
     pub shm_state: ShmState,
+    /// Linux dmabuf protocol state/global (GPU client buffers).
+    pub dmabuf_state: DmabufState,
+    pub dmabuf_global: Option<DmabufGlobal>,
+    pub dmabuf_node: Option<DrmNode>,
+    /// Persistent solid-color buffers so damage tracking sees stable ids.
+    pub solid_cache: HashMap<(WindowId, u8), SolidColorBuffer>,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
     /// Kept for dispatch commands and grabs (M2+).
@@ -257,6 +268,7 @@ impl Sora {
         }
         if self.windows.len() != before {
             let live: Vec<WindowId> = self.windows.iter().map(|entry| entry.id).collect();
+            self.solid_cache.retain(|(id, _), _| live.contains(id));
             for layout in &mut self.layouts {
                 for id in layout.order() {
                     if !live.contains(&id) {
@@ -1905,6 +1917,26 @@ impl ShmHandler for Sora {
         &self.shm_state
     }
 }
+
+impl DmabufHandler for Sora {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        &mut self.dmabuf_state
+    }
+
+    fn dmabuf_imported(
+        &mut self,
+        _global: &DmabufGlobal,
+        dmabuf: Dmabuf,
+        notifier: ImportNotifier,
+    ) {
+        if let Some(node) = self.dmabuf_node {
+            dmabuf.set_node(node);
+        }
+        let _ = notifier.successful::<Sora>();
+    }
+}
+
+delegate_dmabuf!(Sora);
 
 impl smithay::wayland::output::OutputHandler for Sora {
     // wl_output binding needs no extra handling in M1.

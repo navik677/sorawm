@@ -208,6 +208,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         lock_surfaces_seen: false,
         output: output.clone(),
         shm_state: ShmState::new::<Sora>(&dh, vec![]),
+        dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
+        dmabuf_global: None,
+        dmabuf_node: None,
+        solid_cache: std::collections::HashMap::new(),
         seat_state,
         data_device_state: DataDeviceState::new::<Sora>(&dh),
         seat,
@@ -262,6 +266,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut event_loop = EventLoop::<App>::try_new()?;
     let handle = event_loop.handle();
+
+    if let app::RenderBackend::Drm(drm) = &mut app.backend
+        && let Err(err) = drm.create_dmabuf_global(&mut app.state, &dh)
+    {
+        tracing::warn!(error = %err, "failed to create linux-dmabuf global");
+    }
 
     if let Some(winit) = winit_source {
         // Winit backend source (window events + input).

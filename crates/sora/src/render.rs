@@ -1,17 +1,18 @@
 //! Frame rendering: backend-agnostic scene building plus the winit frame path.
 
-use std::time::Instant;
+use std::{collections::HashMap, time::Instant};
 
 use smithay::{
     backend::{
         renderer::{
             Color32F, Frame, ImportAll, Renderer,
             element::{
-                AsRenderElements, Id, Kind, solid::SolidColorRenderElement,
+                AsRenderElements, Kind,
+                solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::WaylandSurfaceRenderElement,
             },
             gles::GlesRenderer,
-            utils::{CommitCounter, draw_render_elements},
+            utils::draw_render_elements,
         },
         winit::WinitGraphicsBackend,
     },
@@ -110,19 +111,32 @@ where
     }
     damage?;
 
-    fn solid<R: ImportAll>(
+    fn cached_solid<R: ImportAll>(
+        cache: &mut HashMap<(crate::layout::WindowId, u8), SolidColorBuffer>,
+        key: (crate::layout::WindowId, u8),
         rect: Rectangle<i32, Physical>,
         color: Color32F,
+        scale: Scale<f64>,
     ) -> SoraRenderElement<R> {
-        SoraRenderElement::Solid(SolidColorRenderElement::new(
-            Id::new(),
-            rect,
-            CommitCounter::default(),
-            color,
+        let logical = Size::from((
+            (rect.size.w as f64 / scale.x).round().max(1.0) as i32,
+            (rect.size.h as f64 / scale.x).round().max(1.0) as i32,
+        ));
+        let buffer = cache
+            .entry(key)
+            .or_insert_with(|| SolidColorBuffer::new(logical, color));
+        buffer.update(logical, color);
+        SoraRenderElement::Solid(SolidColorRenderElement::from_buffer(
+            buffer,
+            rect.loc,
+            scale,
+            1.0,
             Kind::Unspecified,
         ))
     }
 
+    let mut solid_cache = std::mem::take(&mut state.solid_cache);
+    let focused = state.focused;
     let mut elements: Vec<SoraRenderElement<R>> = Vec::new();
 
     // Layer surfaces below windows (Background/Bottom), bottom to top.
@@ -203,14 +217,20 @@ where
         let visible = outer.size.w > 0 && outer.size.h > 0;
 
         if visible && entry.floating {
-            for (off, alpha) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)] {
+            for (slot, (off, alpha)) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)]
+                .into_iter()
+                .enumerate()
+            {
                 let rect = Rectangle::new(
                     Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
                     win_size,
                 );
-                elements.push(solid(
+                elements.push(cached_solid(
+                    &mut solid_cache,
+                    (id, slot as u8),
                     rect,
                     Color32F::new(0.0, 0.0, 0.0, alpha * entry.opacity),
+                    scale,
                 ));
             }
         }
@@ -222,7 +242,7 @@ where
         if bw <= 0 {
             continue;
         }
-        let border_color = if state.focused_window() == Some(id) {
+        let border_color = if focused == Some(id) {
             border_active
         } else {
             border_inactive
@@ -239,8 +259,14 @@ where
                 Size::from((bw, outer.size.h)),
             ),
         ];
-        for bar in bars {
-            elements.push(solid(bar, border_color));
+        for (slot, bar) in bars.into_iter().enumerate() {
+            elements.push(cached_solid(
+                &mut solid_cache,
+                (id, 2 + slot as u8),
+                bar,
+                border_color,
+                scale,
+            ));
         }
     }
 
@@ -274,6 +300,7 @@ where
 
     // Both consumers expect front-to-back elements.
     elements.reverse();
+    state.solid_cache = solid_cache;
     Some(Scene {
         elements,
         clear_color,

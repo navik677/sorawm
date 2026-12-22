@@ -41,6 +41,7 @@ use smithay::{
         wayland_server::DisplayHandle,
     },
     utils::{DeviceFd, Logical, Physical, Size},
+    wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
 use crate::{
@@ -285,6 +286,34 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
 }
 
 impl DrmBackend {
+    /// Creates the linux-dmabuf global so GPU clients (kitty, Quickshell/Qt,
+    /// browsers) allocate and render their buffers on the GPU instead of
+    /// falling back to software wl_shm.
+    pub fn create_dmabuf_global(
+        &mut self,
+        state: &mut Sora,
+        dh: &DisplayHandle,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use smithay::backend::renderer::ImportDma;
+        let formats = {
+            let renderer = self
+                .gpus
+                .single_renderer(&self.render_node)
+                .map_err(|err| format!("dmabuf renderer init: {err:?}"))?;
+            renderer.dmabuf_formats()
+        };
+        let feedback = DmabufFeedbackBuilder::new(self.render_node.dev_id(), formats)
+            .build()
+            .map_err(|err| format!("dmabuf feedback: {err}"))?;
+        let global = state
+            .dmabuf_state
+            .create_global_with_default_feedback::<Sora>(dh, &feedback);
+        state.dmabuf_global = Some(global);
+        state.dmabuf_node = Some(self.render_node);
+        tracing::info!("linux-dmabuf global created (GPU client buffers enabled)");
+        Ok(())
+    }
+
     /// Registers the DRM notifier, session notifier and libinput source in
     /// the calloop loop.
     pub fn install_sources(
