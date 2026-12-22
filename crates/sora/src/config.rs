@@ -238,7 +238,22 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 .unwrap_or("")
                 .to_string();
 
-            let mods: Vec<Modifier> = keys.split_whitespace().filter_map(modifier).collect();
+            let mut mods: Vec<Modifier> = Vec::new();
+            let mut unknown_modifier = false;
+            for token in keys.split_whitespace() {
+                match modifier(token) {
+                    Some(m) => mods.push(m),
+                    None => {
+                        tracing::warn!(modifier = token, "config: unknown modifier");
+                        unknown_modifier = true;
+                    }
+                }
+            }
+            if unknown_modifier {
+                // Dropping the whole bind avoids turning a typo into an
+                // unintended bare-key binding.
+                continue;
+            }
             let Some(code) = key_code(key_name) else {
                 tracing::warn!(key = key_name, "config: unknown key name");
                 continue;
@@ -397,6 +412,27 @@ mod tests {
                 .iter()
                 .any(|b| b.action == Action::ToggleMaximized)
         );
+    }
+
+    #[test]
+    fn drops_binds_with_unknown_modifiers() {
+        let toml = r#"
+            [[bind]]
+            keys = "supper"
+            key = "q"
+            action = "close"
+
+            [[bind]]
+            keys = "alt"
+            key = "q"
+            action = "close"
+        "#;
+        let path = std::env::temp_dir().join("sora-config-modifier-test.toml");
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(config.binds.len(), 1);
+        assert_eq!(config.binds[0].mods, [Modifier::Alt]);
     }
 
     #[test]
