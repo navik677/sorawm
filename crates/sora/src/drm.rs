@@ -7,7 +7,6 @@
 use std::time::Instant;
 
 use calloop::LoopHandle;
-use smithay::backend::allocator::Modifier;
 use smithay::{
     backend::{
         allocator::{
@@ -249,6 +248,9 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
     );
     let framebuffer_exporter = GbmFramebufferExporter::new(gbm.clone(), Some(render_node));
 
+    // All modifiers: the GPU that renders also scans out. Restricting this to
+    // `Linear` makes compositing about five times slower on Intel, too slow
+    // for 120 Hz at 2880x1800.
     let render_formats: FormatSet = {
         let mut renderer = gpus
             .single_renderer(&render_node)
@@ -257,10 +259,7 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
             .as_mut()
             .egl_context()
             .dmabuf_render_formats()
-            .iter()
-            .filter(|format| render_node == node || format.modifier == Modifier::Linear)
-            .copied()
-            .collect()
+            .clone()
     };
     let color_formats = [
         Fourcc::Abgr2101010,
