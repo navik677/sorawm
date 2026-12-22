@@ -2,15 +2,21 @@
 //! wayland-client driver thread connected through a UnixStream pair.
 
 use std::{
-    os::unix::net::UnixStream,
-    sync::{Arc, mpsc},
+    os::{fd::AsFd, unix::net::UnixStream},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
 
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
-    protocol::{wl_compositor, wl_registry, wl_surface},
+    protocol::{
+        wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    },
 };
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols_wlr::layer_shell::v1::client::{
@@ -38,15 +44,43 @@ use smithay::{
     },
 };
 
+/// Pointer events observed by the test client.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PointerEvent {
+    Enter {
+        x: f64,
+        y: f64,
+    },
+    Motion {
+        x: f64,
+        y: f64,
+    },
+    Button {
+        button: u32,
+        state: wl_pointer::ButtonState,
+    },
+    Axis {
+        axis: wl_pointer::Axis,
+        value: f64,
+    },
+    Frame,
+}
+
 #[derive(Default)]
 struct ClientData {
     compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
+    seat: Option<wl_seat::WlSeat>,
+    pointer: Option<wl_pointer::WlPointer>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     layer_shell: Option<ZwlrLayerShellV1>,
     surfaces: Vec<wl_surface::WlSurface>,
     xdg_surfaces: Vec<xdg_surface::XdgSurface>,
     toplevels: Vec<xdg_toplevel::XdgToplevel>,
     layers: Vec<ZwlrLayerSurfaceV1>,
+    pools: Vec<wl_shm_pool::WlShmPool>,
+    buffers: Vec<wl_buffer::WlBuffer>,
+    pointer_events: Arc<Mutex<Vec<PointerEvent>>>,
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for ClientData {
@@ -72,6 +106,16 @@ impl Dispatch<wl_registry::WlRegistry, ()> for ClientData {
                         qh,
                         (),
                     ));
+                }
+                "wl_shm" => {
+                    state.shm =
+                        Some(registry.bind::<wl_shm::WlShm, _, _>(name, version.min(2), qh, ()));
+                }
+                "wl_seat" => {
+                    let seat = registry.bind::<wl_seat::WlSeat, _, _>(name, version.min(8), qh, ());
+                    let pointer = seat.get_pointer(qh, ());
+                    state.seat = Some(seat);
+                    state.pointer = Some(pointer);
                 }
                 "xdg_wm_base" => {
                     state.wm_base = Some(registry.bind::<xdg_wm_base::XdgWmBase, _, _>(
@@ -100,6 +144,99 @@ impl Dispatch<wl_compositor::WlCompositor, ()> for ClientData {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+    }
+}
+
+impl Dispatch<wl_shm::WlShm, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_shm::WlShm,
+        _event: <wl_shm::WlShm as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_shm_pool::WlShmPool, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_shm_pool::WlShmPool,
+        _event: <wl_shm_pool::WlShmPool as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_buffer::WlBuffer, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_buffer::WlBuffer,
+        _event: <wl_buffer::WlBuffer as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for ClientData {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_seat::WlSeat,
+        _event: <wl_seat::WlSeat as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for ClientData {
+    fn event(
+        state: &mut Self,
+        _proxy: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        let event = match event {
+            wl_pointer::Event::Enter {
+                surface_x,
+                surface_y,
+                ..
+            } => PointerEvent::Enter {
+                x: surface_x,
+                y: surface_y,
+            },
+            wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => PointerEvent::Motion {
+                x: surface_x,
+                y: surface_y,
+            },
+            wl_pointer::Event::Button { button, state, .. } => {
+                let Ok(state) = state.into_result() else {
+                    return;
+                };
+                PointerEvent::Button { button, state }
+            }
+            wl_pointer::Event::Axis { axis, value, .. } => {
+                let Ok(axis) = axis.into_result() else {
+                    return;
+                };
+                PointerEvent::Axis { axis, value }
+            }
+            wl_pointer::Event::Frame => PointerEvent::Frame,
+            _ => return,
+        };
+        state.pointer_events.lock().unwrap().push(event);
     }
 }
 
@@ -189,12 +326,20 @@ pub(crate) enum Command {
         title: String,
         app_id: String,
     },
+    ToplevelBuffered {
+        title: String,
+        app_id: String,
+        width: i32,
+        height: i32,
+    },
     DestroyLastToplevel,
     Layer {
         height: i32,
         exclusive: i32,
         bottom: bool,
     },
+    /// Roundtrip the client connection so it drains pending server events.
+    Pump,
     Quit,
 }
 
@@ -205,7 +350,10 @@ pub(crate) struct TestServer {
     commands: mpsc::Sender<Command>,
     replies: mpsc::Receiver<()>,
     client: Option<thread::JoinHandle<()>>,
+    pointer_events: Arc<Mutex<Vec<PointerEvent>>>,
 }
+
+static BUFFER_SEQ: AtomicU64 = AtomicU64::new(0);
 
 impl TestServer {
     pub(crate) fn new() -> Self {
@@ -214,6 +362,7 @@ impl TestServer {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "test");
         let keyboard = seat.add_keyboard(Default::default(), 200, 200).unwrap();
+        let _pointer = seat.add_pointer();
         let output = Output::new(
             "TEST-0".to_string(),
             PhysicalProperties {
@@ -291,12 +440,17 @@ impl TestServer {
             .unwrap();
         let (commands, command_rx) = mpsc::channel::<Command>();
         let (reply_tx, replies) = mpsc::channel::<()>();
+        let pointer_events = Arc::new(Mutex::new(Vec::new()));
+        let client_events = Arc::clone(&pointer_events);
         let client = thread::spawn(move || {
             let conn = Connection::from_socket(client_stream).unwrap();
             let mut event_queue = conn.new_event_queue::<ClientData>();
             let qh = event_queue.handle();
             let _registry = conn.display().get_registry(&qh, ());
-            let mut data = ClientData::default();
+            let mut data = ClientData {
+                pointer_events: client_events,
+                ..ClientData::default()
+            };
             event_queue.roundtrip(&mut data).unwrap();
             while let Ok(command) = command_rx.recv() {
                 match command {
@@ -313,6 +467,55 @@ impl TestServer {
                             data.surfaces.push(surface);
                             data.xdg_surfaces.push(xdg_surface);
                             data.toplevels.push(toplevel);
+                        }
+                    }
+                    Command::ToplevelBuffered {
+                        title,
+                        app_id,
+                        width,
+                        height,
+                    } => {
+                        if let (Some(compositor), Some(wm_base), Some(shm)) = (
+                            data.compositor.as_ref(),
+                            data.wm_base.as_ref(),
+                            data.shm.as_ref(),
+                        ) {
+                            let surface = compositor.create_surface(&qh, ());
+                            let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
+                            let toplevel = xdg_surface.get_toplevel(&qh, ());
+                            toplevel.set_title(title);
+                            toplevel.set_app_id(app_id);
+                            let stride = width * 4;
+                            let size = stride * height;
+                            let seq = BUFFER_SEQ.fetch_add(1, Ordering::Relaxed);
+                            let path = std::env::temp_dir()
+                                .join(format!("sora-test-{}-{seq}.buf", std::process::id()));
+                            let file = std::fs::OpenOptions::new()
+                                .read(true)
+                                .write(true)
+                                .create_new(true)
+                                .open(&path)
+                                .unwrap();
+                            file.set_len(size as u64).unwrap();
+                            let _ = std::fs::remove_file(&path);
+                            let pool = shm.create_pool(file.as_fd(), size, &qh, ());
+                            let buffer = pool.create_buffer(
+                                0,
+                                width,
+                                height,
+                                stride,
+                                wl_shm::Format::Argb8888,
+                                &qh,
+                                (),
+                            );
+                            surface.attach(Some(&buffer), 0, 0);
+                            surface.damage(0, 0, width, height);
+                            surface.commit();
+                            data.surfaces.push(surface);
+                            data.xdg_surfaces.push(xdg_surface);
+                            data.toplevels.push(toplevel);
+                            data.pools.push(pool);
+                            data.buffers.push(buffer);
                         }
                     }
                     Command::DestroyLastToplevel => {
@@ -351,6 +554,7 @@ impl TestServer {
                             data.layers.push(layer_surface);
                         }
                     }
+                    Command::Pump => {}
                     Command::Quit => break,
                 }
                 event_queue.roundtrip(&mut data).unwrap();
@@ -364,6 +568,7 @@ impl TestServer {
             commands,
             replies,
             client: Some(client),
+            pointer_events,
         };
         server.pump();
         server
@@ -392,6 +597,25 @@ impl TestServer {
             title: title.to_string(),
             app_id: app_id.to_string(),
         });
+    }
+
+    /// Creates a toplevel with a committed shm buffer so it has a real
+    /// surface size/input region for pointer hit-testing.
+    pub(crate) fn toplevel_buffered(&mut self, title: &str, app_id: &str, width: i32, height: i32) {
+        self.call(Command::ToplevelBuffered {
+            title: title.to_string(),
+            app_id: app_id.to_string(),
+            width,
+            height,
+        });
+    }
+
+    pub(crate) fn pump_events(&mut self) {
+        self.call(Command::Pump);
+    }
+
+    pub(crate) fn take_pointer_events(&self) -> Vec<PointerEvent> {
+        std::mem::take(&mut *self.pointer_events.lock().unwrap())
     }
 
     pub(crate) fn layer(&mut self, height: i32, exclusive: i32, bottom: bool) {

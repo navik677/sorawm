@@ -490,6 +490,25 @@ file map. The roadmap (milestones M0–M6) lives in
   the renderer's supported `FormatSet` and log/reject unsupported formats
   instead of blindly accepting them.
 
+- Pointer input fix (2026-12-22): `Sora::pointer_focus` returned
+  surface-local coordinates as the focus origin and `pointer_motion` passed
+  them both as `MotionEvent.location` and as the focus origin. Smithay's
+  `PointerHandle::motion` expects the pointer position in global compositor
+  space plus the surface origin in global space, and subtracts the origin for
+  surface-local events; both were surface-local, so clients always received
+  `(0, 0)` for enter/motion. Clicks/scroll hit the top-left corner of
+  Firefox instead of the cursor (and touchpad taps were disabled because
+  libinput device config was never applied). `pointer_focus` /
+  `layer_surface_at` now return the surface origin in compositor space,
+  `pointer_motion` passes the global position, and `pointer.frame` is sent
+  after motion and button events. Libinput `DeviceAdded` now applies
+  `[input.touchpad]` `tap_to_click` (tap + tap-and-drag), `natural_scroll`,
+  two-finger scroll method, and per-device `accel` (touchpad vs mouse) is
+  used for relative motion. Regression test
+  `pointer_focus_and_client_events_use_local_surface_coordinates` drives a
+  real wl_shm toplevel + wl_pointer client and checks local enter/motion,
+  button/axis delivery and frame events (38 tests).
+
 ## Next
 
 - Test native DRM session from a real TTY; remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor

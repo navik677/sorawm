@@ -128,17 +128,17 @@ pub fn pointer_motion(
         state.apply_drag(&grab, logical);
     } else {
         let focus = state.pointer_focus(logical);
-        let location = focus.as_ref().map(|(_, local)| *local).unwrap_or(logical);
         let serial = state.next_serial();
         pointer.motion(
             state,
             focus,
             &MotionEvent {
-                location,
+                location: logical,
                 serial,
                 time,
             },
         );
+        pointer.frame(state);
     }
 }
 
@@ -147,9 +147,9 @@ pub fn pointer_motion_relative(
     state: &mut Sora,
     pointer: &PointerHandle<Sora>,
     delta: Point<f64, smithay::utils::Logical>,
+    accel: f64,
     time: u32,
 ) {
-    let accel = state.config.input.mouse.accel;
     let next = Point::from((
         (state.pointer_pos.x + delta.x * accel).clamp(0.0, state.output_size.w.max(1) as f64),
         (state.pointer_pos.y + delta.y * accel).clamp(0.0, state.output_size.h.max(1) as f64),
@@ -203,6 +203,12 @@ pub fn pointer_button(
                 state.focus_window(index, serial);
             }
         }
+        tracing::debug!(
+            button = button_code,
+            ?button_state,
+            pos = ?state.pointer_pos,
+            "pointer button"
+        );
         let button_event = ButtonEvent {
             serial,
             time,
@@ -210,6 +216,7 @@ pub fn pointer_button(
             state: button_state,
         };
         pointer.button(state, &button_event);
+        pointer.frame(state);
     }
 }
 
@@ -260,6 +267,12 @@ pub fn pointer_axis(state: &mut Sora, pointer: &PointerHandle<Sora>, input: Axis
             frame.v120.map(|v| v.1 as f64).unwrap_or(0.0) / 120.0 * step,
         );
     }
+    tracing::debug!(
+        ?source,
+        axis = ?frame.axis,
+        v120 = ?frame.v120,
+        "pointer axis"
+    );
     pointer.axis(state, frame);
     pointer.frame(state);
 }
@@ -405,9 +418,48 @@ fn libinput_mouse_button(code: u32) -> Option<MouseButton> {
     }
 }
 
+/// Applies configured touchpad/mouse settings to a newly added libinput
+/// device. Libinput defaults taps to disabled, so tap-to-click must be
+/// enabled explicitly.
+fn configure_libinput_device(state: &Sora, device: &mut smithay::reexports::input::Device) {
+    use smithay::reexports::input::{DeviceCapability, ScrollMethod};
+
+    let touchpad = device.config_tap_finger_count() > 0;
+    tracing::info!(
+        name = %device.name(),
+        touchpad,
+        pointer = device.has_capability(DeviceCapability::Pointer),
+        keyboard = device.has_capability(DeviceCapability::Keyboard),
+        "input device added"
+    );
+    if touchpad {
+        let cfg = &state.config.input.touchpad;
+        if let Err(err) = device.config_tap_set_enabled(cfg.tap_to_click) {
+            tracing::warn!(?err, "tap-to-click config failed");
+        }
+        let _ = device.config_tap_set_drag_enabled(cfg.tap_to_click);
+        let _ = device.config_scroll_set_natural_scroll_enabled(cfg.natural_scroll);
+        if device
+            .config_scroll_methods()
+            .contains(&ScrollMethod::TwoFinger)
+        {
+            let _ = device.config_scroll_set_method(ScrollMethod::TwoFinger);
+        }
+    } else if device.has_capability(DeviceCapability::Pointer) {
+        let cfg = &state.config.input.mouse;
+        let _ = device.config_scroll_set_natural_scroll_enabled(cfg.natural_scroll);
+    }
+}
+
 /// Handles one libinput event from the native DRM backend.
 pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBackend>) {
     match event {
+        InputEvent::DeviceAdded { mut device } => {
+            configure_libinput_device(&app.state, &mut device);
+        }
+        InputEvent::DeviceRemoved { device } => {
+            tracing::info!(name = %device.name(), "input device removed");
+        }
         InputEvent::Keyboard { event } => {
             let keycode = event.key_code();
             let key_state = event.state();
@@ -423,8 +475,14 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
             let delta = event.delta();
             let delta = Point::from((delta.x, delta.y));
             let time = event.time() as u32;
+            let touchpad = event.device().config_tap_finger_count() > 0;
+            let accel = if touchpad {
+                app.state.config.input.touchpad.accel
+            } else {
+                app.state.config.input.mouse.accel
+            };
             let App { state, pointer, .. } = app;
-            pointer_motion_relative(state, pointer, delta, time);
+            pointer_motion_relative(state, pointer, delta, accel, time);
         }
         InputEvent::PointerMotionAbsolute { event } => {
             let width = app.state.output_size.w.max(1) as f64;

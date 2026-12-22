@@ -339,7 +339,12 @@ impl Sora {
         })
     }
 
-    /// Surface under a compositor-space point, with surface-local coordinates.
+    /// Surface under a compositor-space point, with the origin of that
+    /// surface in compositor-logical space.
+    ///
+    /// Smithay's `PointerHandle::motion` expects the pointer position in
+    /// global space and subtracts the returned focus origin to get
+    /// surface-local coordinates.
     ///
     /// Layer surfaces (bars, launchers) are checked first: they sit above
     /// normal windows. Background/Bottom layers are technically below
@@ -351,7 +356,7 @@ impl Sora {
         // While locked, all pointer input goes to the lock screen.
         if self.locked {
             let surface = self.lock_surfaces.first()?.wl_surface().clone();
-            return Some((surface, pos));
+            return Some((surface, Point::from((0.0, 0.0))));
         }
         if let Some(hit) = self.layer_surface_at(pos) {
             return Some(hit);
@@ -359,14 +364,15 @@ impl Sora {
         let entry = &self.windows[self.window_at(pos)?];
         let local = entry_local(entry, pos);
         let (surface, surface_loc) = entry.window.surface_under(local, WindowSurfaceType::ALL)?;
-        // `surface_under` returns the found surface's offset inside the
-        // window; pointer focus needs coordinates local to that surface.
-        let surface_local = local - Point::from((surface_loc.x as f64, surface_loc.y as f64));
-        Some((surface, surface_local))
+        let origin = Point::from((
+            entry.loc.x as f64 + surface_loc.x as f64,
+            entry.loc.y as f64 + surface_loc.y as f64,
+        ));
+        Some((surface, origin))
     }
 
-    /// Mapped layer surface under a compositor-space point, with
-    /// surface-local coordinates.
+    /// Mapped layer surface under a compositor-space point, with the origin
+    /// of that surface in compositor-logical space.
     pub fn layer_surface_at(
         &self,
         pos: Point<f64, Logical>,
@@ -396,10 +402,12 @@ impl Sora {
                 if let Some((surface, surface_loc)) =
                     layer.surface_under(local, WindowSurfaceType::ALL)
                 {
-                    let surface_local =
-                        local - Point::from((surface_loc.x as f64, surface_loc.y as f64));
+                    let origin = Point::from((
+                        geom.loc.x as f64 + surface_loc.x as f64,
+                        geom.loc.y as f64 + surface_loc.y as f64,
+                    ));
                     tracing::debug!(surface = ?surface.id(), "pointer over layer surface");
-                    return Some((surface, surface_local));
+                    return Some((surface, origin));
                 }
             }
         }
@@ -2292,6 +2300,113 @@ mod tests {
         );
         assert!(server.state.layouts[1].contains(ids[1]));
         assert_eq!(server.state.focused, Some(ids[1]));
+    }
+
+    #[test]
+    fn pointer_focus_and_client_events_use_local_surface_coordinates() {
+        use crate::input::{AxisInput, pointer_axis, pointer_button, pointer_motion};
+        use crate::test_support::PointerEvent;
+        use smithay::backend::input::{AxisSource, ButtonState, MouseButton};
+
+        let mut server = TestServer::new();
+        server.toplevel_buffered("term", "foot", 200, 150);
+        server.state.apply_layout(area());
+        let entry = &server.state.windows[0];
+        let loc = entry.loc;
+        let expected_surface = entry.window.wl_surface().unwrap().into_owned();
+        let pos = Point::from((loc.x as f64 + 40.0, loc.y as f64 + 25.0));
+        let (surface, origin) = server
+            .state
+            .pointer_focus(pos)
+            .expect("surface under pointer");
+        assert_eq!(surface.id(), expected_surface.id());
+        assert_eq!(origin, Point::from((loc.x as f64, loc.y as f64)));
+
+        let pointer = server.state.seat.get_pointer().expect("pointer");
+        server.take_pointer_events();
+        pointer_motion(&mut server.state, &pointer, pos, 1);
+        server.pump_events();
+        let events = server.take_pointer_events();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PointerEvent::Enter { x, y }
+                    if (*x - 40.0).abs() < 0.001 && (*y - 25.0).abs() < 0.001
+            )),
+            "expected enter at surface-local (40, 25), got {events:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, PointerEvent::Frame)),
+            "enter must end with a pointer frame: {events:?}"
+        );
+
+        server.take_pointer_events();
+        let next = Point::from((loc.x as f64 + 60.0, loc.y as f64 + 35.0));
+        pointer_motion(&mut server.state, &pointer, next, 2);
+        server.pump_events();
+        let events = server.take_pointer_events();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PointerEvent::Motion { x, y }
+                    if (*x - 60.0).abs() < 0.001 && (*y - 35.0).abs() < 0.001
+            )),
+            "expected motion at surface-local (60, 35), got {events:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, PointerEvent::Frame)),
+            "motion must end with a pointer frame: {events:?}"
+        );
+
+        server.take_pointer_events();
+        pointer_button(
+            &mut server.state,
+            &pointer,
+            Some(MouseButton::Left),
+            0x110,
+            ButtonState::Pressed,
+            2,
+        );
+        server.pump_events();
+        let events = server.take_pointer_events();
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, PointerEvent::Button { button: 0x110, .. })),
+            "button press was not delivered: {events:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, PointerEvent::Frame)),
+            "button press must end with a pointer frame: {events:?}"
+        );
+
+        server.take_pointer_events();
+        pointer_axis(
+            &mut server.state,
+            &pointer,
+            AxisInput {
+                source: AxisSource::Wheel,
+                amount_x: None,
+                amount_y: Some(15.0),
+                v120_x: None,
+                v120_y: Some(120.0),
+                time: 3,
+            },
+        );
+        server.pump_events();
+        let events = server.take_pointer_events();
+        assert!(
+            events.iter().any(
+                |event| matches!(event, PointerEvent::Axis { value, .. } if (*value - 15.0).abs() < 0.001)
+            ),
+            "axis event was not delivered: {events:?}"
+        );
     }
 
     #[test]
