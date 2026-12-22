@@ -494,7 +494,7 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
                 .and_then(|monitor| monitor.scale)
                 .unwrap_or_else(|| app.backend.scale_factor());
             app.state.set_xwayland_scale(scale);
-            let refresh = crate::render::output_refresh_mhz(&app.state);
+            let refresh = crate::render::output_refresh_mhz(&app.state, app.backend.refresh_mhz());
             app.state.full_damage = true;
             app.state.layout_dirty = true;
             let size = app.backend.window_size();

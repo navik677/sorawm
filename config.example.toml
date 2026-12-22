@@ -62,13 +62,17 @@ natural_scroll = false
 accel = 1.0
 
 # Per-output settings. The nested (winit) backend exposes one output named
-# NESTED-0; use name = "*" to match it without hard-coding the name.
+# NESTED-0, a native session the connector name (eDP-1, DP-1, ...); "*"
+# matches any output.
 [[monitor]]
-name = "*"
-# Resolution in physical pixels; the nested window requests this size.
+name = "NESTED-0"
+# Resolution in physical pixels; the nested window requests this size, a
+# native session picks the matching mode at startup.
 width = 1280
 height = 800
-refresh = 60
+# Refresh rate in Hz. Leave it out to get the fastest mode of the panel (or
+# the parent monitor's rate when nested).
+# refresh = 120
 # Fractional scale (output logical size = physical size / scale).
 scale = 1.0
 # Output position in the compositor's logical layout.

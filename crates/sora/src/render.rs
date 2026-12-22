@@ -1480,13 +1480,15 @@ pub fn output_scale(state: &Sora) -> f64 {
     state.output.current_scale().fractional_scale()
 }
 
-/// Refresh rate in millihertz from the monitor rule (default 60 Hz).
-pub fn output_refresh_mhz(state: &Sora) -> i32 {
+/// Refresh rate in millihertz of a nested output: the monitor rule, else what
+/// the parent compositor's monitor does, else 60 Hz.
+pub fn output_refresh_mhz(state: &Sora, parent: Option<i32>) -> i32 {
     state
         .config
         .monitor_for(&state.output.name())
         .and_then(|monitor| monitor.refresh)
         .map(|hz| (hz * 1000.0).round() as i32)
+        .or(parent)
         .unwrap_or(60_000)
 }
 

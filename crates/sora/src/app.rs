@@ -38,6 +38,15 @@ impl RenderBackend {
         }
     }
 
+    /// Refresh rate in millihertz of what the frames are shown on: the KMS
+    /// mode, or the parent compositor's monitor under a nested window.
+    pub fn refresh_mhz(&self) -> Option<i32> {
+        match self {
+            RenderBackend::Winit(backend) => parent_refresh_mhz(backend),
+            RenderBackend::Drm(_) => None,
+        }
+    }
+
     pub fn request_inner_size(&self, width: i32, height: i32) {
         if let RenderBackend::Winit(backend) = self {
             let _ = backend.window().request_inner_size(
@@ -48,6 +57,15 @@ impl RenderBackend {
             );
         }
     }
+}
+
+/// `None` until the parent has told which monitor the window is on.
+pub fn parent_refresh_mhz(backend: &WinitGraphicsBackend<GlesRenderer>) -> Option<i32> {
+    let refresh = backend
+        .window()
+        .current_monitor()?
+        .refresh_rate_millihertz()?;
+    i32::try_from(refresh).ok().filter(|refresh| *refresh > 0)
 }
 
 pub struct App {
@@ -131,6 +149,7 @@ impl App {
             }
         }
 
+        self.follow_parent_refresh();
         self.state.step_animations(dt);
 
         if self.state.evict_utility_windows() {
@@ -167,6 +186,23 @@ impl App {
             ipc.broadcast(&self.state);
         }
         Ok(())
+    }
+
+    /// A nested window learns its monitor only after it is shown, and may be
+    /// moved to a different one later.
+    fn follow_parent_refresh(&mut self) {
+        if !matches!(self.backend, RenderBackend::Winit(_)) {
+            return;
+        }
+        let refresh = crate::render::output_refresh_mhz(&self.state, self.backend.refresh_mhz());
+        let output = &self.state.output;
+        if let Some(mode) = output.current_mode()
+            && mode.refresh != refresh
+        {
+            tracing::info!(refresh, "output refresh rate changed");
+            let mode = smithay::output::Mode { refresh, ..mode };
+            output.change_current_state(Some(mode), None, None, None);
+        }
     }
 
     fn reload_config(&mut self) {
@@ -212,10 +248,8 @@ impl App {
         if let Some(monitor) = self.state.config.monitor_for(&output_name).cloned() {
             let output = self.state.output.clone();
             let scale = monitor.scale.unwrap_or_else(|| self.backend.scale_factor());
-            let mut refresh = monitor
-                .refresh
-                .map(|hz| (hz * 1000.0).round() as i32)
-                .unwrap_or(60_000);
+            let mut refresh =
+                crate::render::output_refresh_mhz(&self.state, self.backend.refresh_mhz());
             if let (Some(w), Some(h)) = (monitor.width, monitor.height) {
                 self.backend.request_inner_size(w, h);
             }

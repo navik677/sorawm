@@ -35,7 +35,7 @@ use smithay::{
     },
     output::{Mode as OutputMode, Output, PhysicalProperties, Scale as OutputScale, Subpixel},
     reexports::{
-        drm::control::{Device as _, Mode as DrmMode, ModeTypeFlags, connector, crtc},
+        drm::control::{Device as _, Mode as DrmMode, ModeFlags, ModeTypeFlags, connector, crtc},
         input::Libinput,
         rustix::fs::OFlags,
         wayland_server::DisplayHandle,
@@ -93,7 +93,40 @@ pub struct DrmInit {
     pub output_size: Size<i32, Logical>,
 }
 
-fn find_connector(device: &DrmDevice) -> Result<(connector::Info, crtc::Handle, DrmMode), String> {
+/// Picks a mode from `(width, height, millihertz, preferred)` candidates.
+///
+/// The configured resolution wins if the panel has it, else the preferred one.
+/// Panels often prefer their 60 Hz mode, so without a configured rate the
+/// fastest one is taken.
+fn pick_mode(
+    modes: &[(i32, i32, i32, bool)],
+    wanted_size: Option<(i32, i32)>,
+    wanted_hz: Option<f64>,
+) -> Option<usize> {
+    let has = |size: &(i32, i32)| modes.iter().any(|mode| (mode.0, mode.1) == *size);
+    let size = wanted_size.filter(has).or_else(|| {
+        let mode = modes.iter().find(|mode| mode.3).or(modes.first())?;
+        Some((mode.0, mode.1))
+    })?;
+    modes
+        .iter()
+        .enumerate()
+        .filter(|(_, mode)| (mode.0, mode.1) == size)
+        .min_by_key(|(_, mode)| match wanted_hz {
+            Some(hz) => ((hz * 1000.0).round() as i64 - mode.2 as i64).abs(),
+            None => -(mode.2 as i64),
+        })
+        .map(|(index, _)| index)
+}
+
+fn connector_name(info: &connector::Info) -> String {
+    format!("{}-{}", info.interface().as_str(), info.interface_id())
+}
+
+fn find_connector(
+    device: &DrmDevice,
+    config: &Config,
+) -> Result<(connector::Info, crtc::Handle, DrmMode), String> {
     let resources = device
         .resource_handles()
         .map_err(|err| format!("drm resource_handles: {err}"))?;
@@ -104,11 +137,23 @@ fn find_connector(device: &DrmDevice) -> Result<(connector::Info, crtc::Handle, 
         if info.state() != connector::State::Connected || info.modes().is_empty() {
             continue;
         }
-        let mode_index = info
+        let candidates: Vec<_> = info
             .modes()
             .iter()
-            .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
-            .unwrap_or(0);
+            .map(|mode| {
+                let wl_mode = OutputMode::from(*mode);
+                // Interlaced modes count fields, not frames: never choose one
+                // for its rate.
+                let interlaced = mode.flags().contains(ModeFlags::INTERLACE);
+                let refresh = if interlaced { 1 } else { wl_mode.refresh };
+                let preferred = mode.mode_type().contains(ModeTypeFlags::PREFERRED);
+                (wl_mode.size.w, wl_mode.size.h, refresh, preferred)
+            })
+            .collect();
+        let monitor = config.monitor_for(&connector_name(&info));
+        let wanted_size = monitor.and_then(|monitor| monitor.width.zip(monitor.height));
+        let wanted_hz = monitor.and_then(|monitor| monitor.refresh);
+        let mode_index = pick_mode(&candidates, wanted_size, wanted_hz).unwrap_or(0);
         let mode = info.modes()[mode_index];
         let crtc = info
             .encoders()
@@ -163,12 +208,8 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
         .add_node(render_node, gbm.clone())
         .map_err(|err| format!("failed to add gbm render node: {err}"))?;
 
-    let (connector_info, crtc, drm_mode) = find_connector(&drm_device)?;
-    let output_name = format!(
-        "{}-{}",
-        connector_info.interface().as_str(),
-        connector_info.interface_id()
-    );
+    let (connector_info, crtc, drm_mode) = find_connector(&drm_device, config)?;
+    let output_name = connector_name(&connector_info);
     let wl_mode = OutputMode::from(drm_mode);
     let output = Output::new(
         output_name.clone(),
@@ -257,7 +298,7 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
     tracing::info!(seat = %seat_name, "libinput assigned to seat");
     let libinput_backend = LibinputInputBackend::new(libinput_context.clone());
 
-    tracing::info!(output = %output_name, ?mode_size, scale, ?crtc, "DRM output ready");
+    tracing::info!(output = %output_name, ?mode_size, refresh = wl_mode.refresh, scale, ?crtc, "DRM output ready");
 
     let output_size = Size::from((
         (mode_size.w as f64 / scale).round() as i32,
@@ -430,4 +471,32 @@ pub fn render_frame(
     drop(renderer);
     render::finish_frame(state, start);
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_mode;
+
+    const MODES: &[(i32, i32, i32, bool)] = &[
+        (2880, 1800, 60_000, true),
+        (2880, 1800, 120_001, false),
+        (1920, 1080, 144_000, false),
+        (1920, 1080, 59_940, false),
+    ];
+
+    #[test]
+    fn fastest_mode_at_the_preferred_resolution_by_default() {
+        assert_eq!(pick_mode(MODES, None, None), Some(1));
+        // An unknown resolution falls back to the preferred one.
+        assert_eq!(pick_mode(MODES, Some((640, 480)), None), Some(1));
+        assert_eq!(pick_mode(&[], None, None), None);
+    }
+
+    #[test]
+    fn configured_resolution_and_refresh_are_honoured() {
+        assert_eq!(pick_mode(MODES, None, Some(60.0)), Some(0));
+        assert_eq!(pick_mode(MODES, None, Some(120.0)), Some(1));
+        assert_eq!(pick_mode(MODES, Some((1920, 1080)), None), Some(2));
+        assert_eq!(pick_mode(MODES, Some((1920, 1080)), Some(60.0)), Some(3));
+    }
 }

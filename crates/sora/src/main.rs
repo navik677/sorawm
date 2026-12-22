@@ -169,6 +169,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .as_ref()
             .and_then(|m| m.refresh)
             .map(|hz| (hz * 1000.0).round() as i32)
+            .or_else(|| app::parent_refresh_mhz(&winit_backend))
             .unwrap_or(60_000);
         let mode = OutputMode {
             size: configured_mode.unwrap_or_else(|| winit_backend.window_size()),
