@@ -4,8 +4,7 @@
 # to ~/.config/sora/config.toml. Everything except the autostart list is
 # hot-reloaded on save; a file with a syntax error is ignored until fixed.
 #
-# Pairs with examples/quickshell-sora-demo/shell.qml (the warm bottom bar),
-# installed as ~/.config/quickshell/sora-demo.
+# The desktop around it (bar, launcher, notifications, settings) is sora-shell.
 
 [general]
 # Number of tags/workspaces (0-based indices in binds and IPC).
@@ -122,10 +121,10 @@ exec-once = [
   # Native sessions only: hand the environment to D-Bus/systemd services
   # (portals, notification daemons). A nested sora must not touch it.
   "[ -z \"$SORA_SESSION\" ] || { dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; systemctl --user start sora-session.target; }",
-  "command -v quickshell >/dev/null || exit 0; exec quickshell -c sora-demo",
+  # Bar, launcher, panels, notifications, password dialog.
+  "command -v quickshell >/dev/null || exit 0; exec sora-shell",
   "command -v swaybg >/dev/null || exit 0; sora-wallpaper restore || exec swaybg -c 1d2021",
   "command -v cliphist >/dev/null || exit 0; exec wl-paste --watch cliphist store",
-  "command -v mako >/dev/null || exit 0; exec mako",
 ]
 
 # Warmer colours: "on", "off" or "auto" between `from` and `to`. Screenshots keep
@@ -145,6 +144,8 @@ screen_off_locked = 60    # instead, once it is locked
 suspend = 0
 suspend_on_ac = false     # also while plugged in
 
+# Keys. As soon as one [[bind]] is here, only those here count. `does` is what the
+# settings call it, `locked` works on the lock screen too, `repeat` while held.
 [[bind]]
 keys = "alt"
 key = "q"
@@ -181,83 +182,268 @@ key = "q"
 action = "exit"
 
 [[bind]]
+keys = "ctrl alt"
+key = "l"
+action = "lock"
+
+[[bind]]
+keys = "alt"
+key = "tab"
+action = "switchernext"
+
+[[bind]]
+keys = "alt shift"
+key = "tab"
+action = "switcherprev"
+
+[[bind]]
+keys = "alt"
+key = "h"
+action = "focusprev"
+
+[[bind]]
+keys = "alt"
+key = "j"
+action = "focusprev"
+
+[[bind]]
+keys = "alt"
+key = "k"
+action = "focusnext"
+
+[[bind]]
+keys = "alt"
+key = "l"
+action = "focusnext"
+
+[[bind]]
+keys = "alt shift"
+key = "h"
+action = "swapprev"
+
+[[bind]]
+keys = "alt shift"
+key = "j"
+action = "swapprev"
+
+[[bind]]
+keys = "alt shift"
+key = "k"
+action = "swapnext"
+
+[[bind]]
+keys = "alt shift"
+key = "l"
+action = "swapnext"
+
+[[bind]]
 keys = "alt"
 key = "enter"
 action = "spawn"
 command = "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done"
+does = "Terminal"
 
-# Wallpaper: choose one, or take a random one.
+[[bind]]
+keys = "alt"
+key = "d"
+action = "spawn"
+command = "sora-shell toggle launcher || { command -v fuzzel >/dev/null && exec fuzzel; command -v wofi >/dev/null && exec wofi --show drun; exec rofi -show drun; }"
+does = "Launcher"
+
+[[bind]]
+keys = "alt"
+key = "a"
+action = "spawn"
+command = "sora-shell toggle dashboard"
+does = "Left panel"
+
+[[bind]]
+keys = "alt"
+key = "s"
+action = "spawn"
+command = "sora-shell toggle sidebar"
+does = "Right panel"
+
+[[bind]]
+keys = "alt"
+key = "t"
+action = "spawn"
+command = "sora-shell toggle top"
+does = "Top panel"
+
+[[bind]]
+keys = "alt"
+key = "c"
+action = "spawn"
+command = "sora-shell toggle clipboard"
+does = "Clipboard"
+
+[[bind]]
+keys = "alt"
+key = "period"
+action = "spawn"
+command = "sora-shell toggle emoji"
+does = "Emoji"
+
+[[bind]]
+keys = "alt"
+key = "comma"
+action = "spawn"
+command = "sora-shell toggle settings"
+does = "Settings"
+
+[[bind]]
+keys = "alt"
+key = "escape"
+action = "spawn"
+command = "sora-shell toggle session"
+does = "Session menu"
+
 [[bind]]
 keys = "alt"
 key = "w"
 action = "spawn"
 command = "sora-wallpaper pick"
+does = "Choose a wallpaper"
 
 [[bind]]
 keys = "alt shift"
 key = "w"
 action = "spawn"
 command = "sora-wallpaper random"
+does = "Random wallpaper"
 
-# Application launcher.
-[[bind]]
-keys = "alt"
-key = "d"
-action = "spawn"
-command = "command -v fuzzel >/dev/null && exec fuzzel; command -v wofi >/dev/null && exec wofi --show drun; exec rofi -show drun"
-
-[[bind]]
-keys = "ctrl alt"
-key = "l"
-action = "lock"
-
-# Screenshot to ~/Pictures.
 [[bind]]
 keys = ""
 key = "print"
 action = "spawn"
-command = "mkdir -p ~/Pictures && exec grim ~/Pictures/sora-$(date +%Y%m%d-%H%M%S).png"
+command = "sora-shell snip || { mkdir -p ~/Pictures && grim ~/Pictures/sora-$(date +%Y%m%d-%H%M%S).png; }"
+does = "Screenshot of a part"
 
+[[bind]]
+keys = "alt"
+key = "print"
+action = "spawn"
+command = "sora-shell snip window"
+does = "Screenshot of the window"
+
+[[bind]]
+keys = "shift"
+key = "print"
+action = "spawn"
+command = "sora-shell snip screen"
+does = "Screenshot of the screen"
+
+[[bind]]
+keys = "alt shift"
+key = "c"
+action = "spawn"
+command = "sora-shell snip colour"
+does = "Pick a colour"
+
+# Media keys.
 [[bind]]
 keys = ""
 key = "volumeup"
 action = "spawn"
 command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
+does = "Louder"
+locked = true
+repeat = true
 
 [[bind]]
 keys = ""
 key = "volumedown"
 action = "spawn"
 command = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+does = "Quieter"
+locked = true
+repeat = true
 
 [[bind]]
 keys = ""
 key = "mute"
 action = "spawn"
 command = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+does = "Sound off or on"
+locked = true
 
 [[bind]]
 keys = ""
 key = "micmute"
 action = "spawn"
 command = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+does = "Microphone off or on"
+locked = true
 
 [[bind]]
 keys = ""
 key = "brightnessup"
 action = "spawn"
 command = "brightnessctl set 5%+"
+does = "Brighter"
+locked = true
+repeat = true
 
 [[bind]]
 keys = ""
 key = "brightnessdown"
 action = "spawn"
-command = "brightnessctl set 5%-"
+command = "brightnessctl -n set 5%-"
+does = "Darker"
+locked = true
+repeat = true
+
+[[bind]]
+keys = ""
+key = "playpause"
+action = "spawn"
+command = "playerctl play-pause"
+does = "Play or pause"
+locked = true
+
+[[bind]]
+keys = ""
+key = "play"
+action = "spawn"
+command = "playerctl play-pause"
+does = "Play or pause"
+locked = true
+
+[[bind]]
+keys = ""
+key = "pause"
+action = "spawn"
+command = "playerctl pause"
+does = "Pause"
+locked = true
+
+[[bind]]
+keys = ""
+key = "nexttrack"
+action = "spawn"
+command = "playerctl next"
+does = "Next track"
+locked = true
+
+[[bind]]
+keys = ""
+key = "prevtrack"
+action = "spawn"
+command = "playerctl previous"
+does = "Previous track"
+locked = true
 
 [[bind]]
 keys = "alt"
 key = "1"
 action = "workspace"
+arg = 0
+
+[[bind]]
+keys = "alt shift"
+key = "1"
+action = "movetoworkspace"
 arg = 0
 
 [[bind]]
@@ -267,15 +453,33 @@ action = "workspace"
 arg = 1
 
 [[bind]]
+keys = "alt shift"
+key = "2"
+action = "movetoworkspace"
+arg = 1
+
+[[bind]]
 keys = "alt"
 key = "3"
 action = "workspace"
 arg = 2
 
 [[bind]]
+keys = "alt shift"
+key = "3"
+action = "movetoworkspace"
+arg = 2
+
+[[bind]]
 keys = "alt"
 key = "4"
 action = "workspace"
+arg = 3
+
+[[bind]]
+keys = "alt shift"
+key = "4"
+action = "movetoworkspace"
 arg = 3
 
 [[bind]]
@@ -286,70 +490,6 @@ arg = 4
 
 [[bind]]
 keys = "alt shift"
-key = "1"
-action = "movetoworkspace"
-arg = 0
-
-[[bind]]
-keys = "alt shift"
-key = "2"
-action = "movetoworkspace"
-arg = 1
-
-[[bind]]
-keys = "alt shift"
-key = "3"
-action = "movetoworkspace"
-arg = 2
-
-[[bind]]
-keys = "alt shift"
-key = "4"
-action = "movetoworkspace"
-arg = 3
-
-[[bind]]
-keys = "alt shift"
 key = "5"
 action = "movetoworkspace"
 arg = 4
-
-[[bind]]
-keys = "alt"
-key = "h"
-action = "focusprev"
-
-[[bind]]
-keys = "alt"
-key = "j"
-action = "focusprev"
-
-[[bind]]
-keys = "alt"
-key = "k"
-action = "focusnext"
-
-[[bind]]
-keys = "alt"
-key = "l"
-action = "focusnext"
-
-[[bind]]
-keys = "alt shift"
-key = "h"
-action = "swapprev"
-
-[[bind]]
-keys = "alt shift"
-key = "j"
-action = "swapprev"
-
-[[bind]]
-keys = "alt shift"
-key = "k"
-action = "swapnext"
-
-[[bind]]
-keys = "alt shift"
-key = "l"
-action = "swapnext"

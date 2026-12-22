@@ -34,6 +34,8 @@ size). One commit per feature; no push, no merge.
   over questions of the running session.
 - Screenshots: the shell shows a picture made by `grim` and cuts it itself, so region, window, drawing
   and colour need no further program. Text recognition is untested here: `tesseract` is not installed.
+- The primary key of the shipped binds stays Alt, although people from the other three are used to
+  Super: the documentation in four languages and everybody's habits build on it. Settings > KEYBINDS changes it.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

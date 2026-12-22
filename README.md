@@ -220,14 +220,13 @@ else is optional; `packaging/install.sh` lists most of what is missing.
 | `cliphist`, `wl-clipboard`, `wf-recorder` | clipboard history and recording in `sora-shell` |
 | `swaylock` | another lock screen instead of `sora-lock` (or `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | terminal, `alt+enter` (or `alacritty`, `wezterm`, `xterm`) |
-| `fuzzel` | launcher, `alt+d` (or `wofi`, `rofi`) |
 | `swaybg` | wallpaper (`sora-wallpaper`) |
 | `ffmpeg` | videos as wallpaper |
 | `grim` | screenshots, `print` |
 | `wpctl` (WirePlumber) | volume keys and the bar |
 | `brightnessctl` | brightness keys |
 | `wl-clipboard`, `cliphist` | clipboard history |
-| `mako` | notifications |
+| `playerctl` | media keys |
 | `nmcli` (NetworkManager) | network name in the bar |
 | `xdg-desktop-portal-wlr` | screen sharing |
 
@@ -850,6 +849,13 @@ standalone session via `[[bind]]` entries.
 | `alt shift` + `h` / `j` | swap with previous neighbour |
 | `alt shift` + `k` / `l` | swap with next neighbour |
 | `ctrl alt` + `l` | lock the session / restart a crashed locker |
+| `alt` + `d`, `c`, `period` | launcher, clipboard, emoji |
+| `alt` + `a` / `t` / `s` | left, top, right panel |
+| `alt` + `comma`, `escape` | settings, session menu |
+| `alt` + `w` / `alt shift` + `w` | choose a wallpaper, take a random one |
+| `print`, `alt` + `print`, `shift` + `print` | screenshot of a part, the window, the screen |
+| `alt shift` + `c` | pick a colour from the screen |
+| media keys | volume, microphone, brightness, player; on the lock screen too |
 | `alt shift` + `q` | exit sora |
 
 Because a parent compositor usually keeps Super for itself, `nested_modifier`

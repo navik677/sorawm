@@ -15,24 +15,20 @@ self_dir=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 if [ -d "$self_dir/../share/sora" ]; then
     share=$(CDPATH= cd -- "$self_dir/../share/sora" && pwd)
     default_config=$share/config.toml
-    default_bar=$share/quickshell/sora-demo
 else
     repo_root=$(CDPATH= cd -- "$self_dir/.." && pwd)
     default_config=$repo_root/examples/config.gruvbox.toml
-    default_bar=$repo_root/examples/quickshell-sora-demo
 fi
 
 # First login: give the user a working configuration. Existing files are
 # never touched.
 setup_user() {
-    local config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+    local config_home=${XDG_CONFIG_HOME:-$HOME/.config} state=${XDG_STATE_HOME:-$HOME/.local/state}/sora
     if [ ! -e "$config_home/sora/config.toml" ] && [ -r "$default_config" ]; then
         install -Dm644 "$default_config" "$config_home/sora/config.toml" &&
-            echo "sora-session: created $config_home/sora/config.toml"
-    fi
-    if [ ! -e "$config_home/quickshell/sora-demo" ] && [ -r "$default_bar/shell.qml" ]; then
-        install -Dm644 -t "$config_home/quickshell/sora-demo" "$default_bar"/*.qml &&
-            echo "sora-session: created $config_home/quickshell/sora-demo"
+            echo "sora-session: created $config_home/sora/config.toml" &&
+            # sora-shell says welcome, once.
+            mkdir -p "$state" && : >"$state/first-run"
     fi
     return 0
 }

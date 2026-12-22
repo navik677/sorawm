@@ -56,7 +56,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Anime browser, periodic table, crosshair, FPS limiter | yes | no | no | no: not a part of a desktop | | |
 | Plugins | no | no | yes | no: IPC, `sora-cli subscribe` and the custom module are the interface | | |
 | Settings window | yes | yes | yes | done | | |
-| First run: welcome, choice of a look, keys | yes | no | yes | missing; a new user gets the demo bar and mako | M | 1 |
+| First run: welcome, choice of a look, keys | yes | no | yes | done: `WelcomePage.qml` | | |
 
 ## Screen
 
@@ -121,7 +121,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Several monitors, hotplug | yes | yes | yes | missing: one output | XL | 1 |
 | Touchpad: swipe between workspaces, pinch for programs | yes | yes | n/a | missing: no gestures at all | M | 1 |
 | Gamma control protocol (wlsunset, gammastep) | yes | yes | n/a | no: only wanted by programs for a night light, which is built in | | |
-| Global media keys without a config | yes | yes | n/a | missing: a new config must bind them | S | 1 |
+| Global media keys without a config | yes | yes | n/a | done | | |
 | Pin a floating window | yes | yes | n/a | missing | S | 2 |
 | Screen sharing (portal) | yes | yes | n/a | partial: through xdg-desktop-portal-wlr | S | 2 |
 | ext-image-copy-capture | yes | yes | n/a | missing: zwlr-screencopy only | M | 3 |

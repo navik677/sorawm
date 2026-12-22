@@ -84,6 +84,108 @@ pub fn key_code(name: &str) -> Option<u32> {
 const TERMINAL: &str =
     "for t in kitty foot alacritty wezterm xterm; do command -v $t >/dev/null && exec $t; done";
 
+/// Keys, key, action.
+const ACTIONS: &[(&str, &str, &str)] = &[
+    ("alt", "q", "close"),
+    ("alt", "v", "togglefloating"),
+    ("alt", "f", "togglefullscreen"),
+    ("alt", "m", "toggleminimized"),
+    ("alt shift", "m", "togglemaximized"),
+    ("alt", "r", "layoutnext"),
+    ("alt shift", "q", "exit"),
+    ("ctrl alt", "l", "lock"),
+    ("alt", "tab", "switchernext"),
+    ("alt shift", "tab", "switcherprev"),
+    ("alt", "h", "focusprev"),
+    ("alt", "j", "focusprev"),
+    ("alt", "k", "focusnext"),
+    ("alt", "l", "focusnext"),
+    ("alt shift", "h", "swapprev"),
+    ("alt shift", "j", "swapprev"),
+    ("alt shift", "k", "swapnext"),
+    ("alt shift", "l", "swapnext"),
+];
+
+/// Keys, key, what it does, command.
+const COMMANDS: &[(&str, &str, &str, &str)] = &[
+    ("alt", "enter", "Terminal", TERMINAL),
+    (
+        "alt",
+        "d",
+        "Launcher",
+        "sora-shell toggle launcher || { command -v fuzzel >/dev/null && exec fuzzel; command -v wofi >/dev/null && exec wofi --show drun; exec rofi -show drun; }",
+    ),
+    ("alt", "a", "Left panel", "sora-shell toggle dashboard"),
+    ("alt", "s", "Right panel", "sora-shell toggle sidebar"),
+    ("alt", "t", "Top panel", "sora-shell toggle top"),
+    ("alt", "c", "Clipboard", "sora-shell toggle clipboard"),
+    ("alt", "period", "Emoji", "sora-shell toggle emoji"),
+    ("alt", "comma", "Settings", "sora-shell toggle settings"),
+    ("alt", "escape", "Session menu", "sora-shell toggle session"),
+    ("alt", "w", "Choose a wallpaper", "sora-wallpaper pick"),
+    (
+        "alt shift",
+        "w",
+        "Random wallpaper",
+        "sora-wallpaper random",
+    ),
+    (
+        "",
+        "print",
+        "Screenshot of a part",
+        "sora-shell snip || { mkdir -p ~/Pictures && grim ~/Pictures/sora-$(date +%Y%m%d-%H%M%S).png; }",
+    ),
+    (
+        "alt",
+        "print",
+        "Screenshot of the window",
+        "sora-shell snip window",
+    ),
+    (
+        "shift",
+        "print",
+        "Screenshot of the screen",
+        "sora-shell snip screen",
+    ),
+    ("alt shift", "c", "Pick a colour", "sora-shell snip colour"),
+];
+
+/// Like `COMMANDS`; they also work on the lock screen. True: repeats while held.
+const MEDIA: &[(&str, &str, &str, bool)] = &[
+    (
+        "volumeup",
+        "Louder",
+        "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+",
+        true,
+    ),
+    (
+        "volumedown",
+        "Quieter",
+        "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-",
+        true,
+    ),
+    (
+        "mute",
+        "Sound off or on",
+        "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+        false,
+    ),
+    (
+        "micmute",
+        "Microphone off or on",
+        "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
+        false,
+    ),
+    ("brightnessup", "Brighter", "brightnessctl set 5%+", true),
+    // Never quite dark.
+    ("brightnessdown", "Darker", "brightnessctl -n set 5%-", true),
+    ("playpause", "Play or pause", "playerctl play-pause", false),
+    ("play", "Play or pause", "playerctl play-pause", false),
+    ("pause", "Pause", "playerctl pause", false),
+    ("nexttrack", "Next track", "playerctl next", false),
+    ("prevtrack", "Previous track", "playerctl previous", false),
+];
+
 /// The binds of a config without any `[[bind]]`.
 ///
 /// The primary modifier is Alt, not Super: while sora runs nested inside
@@ -91,49 +193,43 @@ const TERMINAL: &str =
 /// parent and never reaches sora. On a standalone session, remap via
 /// `[[bind]]` entries in the config.
 pub fn defaults() -> Vec<Table> {
-    let mut binds = Vec::new();
-    let mut push = |keys: &str, key: &str, action: &str| {
+    fn bind(keys: &str, key: &str, action: &str) -> Table {
         let mut table = Table::new();
         table.insert("keys", value(keys));
         table.insert("key", value(key));
         table.insert("action", value(action));
-        binds.push(table);
-    };
-    push("alt", "q", "close");
-    push("alt", "v", "togglefloating");
-    push("alt", "f", "togglefullscreen");
-    push("alt", "m", "toggleminimized");
-    push("alt", "r", "layoutnext");
-    push("alt shift", "m", "togglemaximized");
-    push("alt shift", "q", "exit");
-    push("ctrl alt", "l", "lock");
-    push("alt", "enter", "spawn");
-    push("alt", "tab", "switchernext");
-    push("alt shift", "tab", "switcherprev");
-    push("alt", "h", "focusprev");
-    push("alt", "j", "focusprev");
-    push("alt", "k", "focusnext");
-    push("alt", "l", "focusnext");
-    push("alt shift", "h", "swapprev");
-    push("alt shift", "j", "swapprev");
-    push("alt shift", "k", "swapnext");
-    push("alt shift", "l", "swapnext");
-    for index in 0..9 {
-        let digit = (index + 1).to_string();
-        push("alt", &digit, "workspace");
-        push("alt shift", &digit, "movetoworkspace");
+        table
     }
-    for table in &mut binds {
-        let key = text(table, "key").to_string();
-        match text(table, "action") {
-            "spawn" => {
-                table.insert("command", value(TERMINAL));
-            }
-            "workspace" | "movetoworkspace" => {
-                let index: i64 = key.parse().unwrap_or(1);
-                table.insert("arg", value(index - 1));
-            }
-            _ => {}
+    fn spawn(keys: &str, key: &str, does: &str, command: &str) -> Table {
+        let mut table = bind(keys, key, "spawn");
+        table.insert("command", value(command));
+        table.insert("does", value(does));
+        table
+    }
+    let mut binds = Vec::new();
+    binds.extend(
+        ACTIONS
+            .iter()
+            .map(|(keys, key, action)| bind(keys, key, action)),
+    );
+    binds.extend(
+        COMMANDS
+            .iter()
+            .map(|(keys, key, does, command)| spawn(keys, key, does, command)),
+    );
+    for (key, does, command, repeat) in MEDIA {
+        let mut table = spawn("", key, does, command);
+        table.insert("locked", value(true));
+        if *repeat {
+            table.insert("repeat", value(true));
+        }
+        binds.push(table);
+    }
+    for index in 0..9 {
+        for (keys, action) in [("alt", "workspace"), ("alt shift", "movetoworkspace")] {
+            let mut table = bind(keys, &(index + 1).to_string(), action);
+            table.insert("arg", value(index));
+            binds.push(table);
         }
     }
     binds
@@ -278,8 +374,12 @@ fn named(combo: &str) -> Table {
     table
 }
 
-/// What a bind does, in a few words.
+/// What a bind does, in a few words: its own (`does`), or made from the action.
 pub fn describe(bind: &Table) -> String {
+    let does = text(bind, "does");
+    if !does.is_empty() {
+        return does.to_string();
+    }
     match (text(bind, "action"), text(bind, "command")) {
         ("spawn", command) => command.to_string(),
         (action, _) => match bind.get("arg").and_then(Item::as_integer) {
@@ -334,6 +434,33 @@ mod tests {
         assert_eq!(tables(over.doc.get("bind")).len(), 2);
         let over = change_all(&base, &[("super+q", "super+w"), ("super+w", "super+q")]);
         assert!(over.doc.is_empty(), "{}", over.doc);
+    }
+
+    #[test]
+    fn the_shipped_config_has_the_default_binds() {
+        let shipped: DocumentMut = include_str!("../../../examples/config.gruvbox.toml")
+            .parse()
+            .unwrap();
+        let sorted = |binds: Vec<Table>| {
+            let mut all: Vec<_> = (binds.iter())
+                .map(|bind| {
+                    let mut fields: Vec<_> = (bind.iter())
+                        .map(|(key, item)| format!("{key}={}", item.to_string().trim()))
+                        .collect();
+                    fields.sort();
+                    (combination(bind), fields)
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        let defaults = sorted(defaults());
+        assert!(defaults.windows(2).all(|pair| pair[0].0 != pair[1].0));
+        // Five workspaces there.
+        let few: Vec<_> = (defaults.into_iter())
+            .filter(|(combo, _)| !combo.ends_with(['6', '7', '8', '9']))
+            .collect();
+        assert_eq!(sorted(of(&shipped)), few);
     }
 
     #[test]

@@ -4,6 +4,10 @@
 
 ### Added
 
+- **First login**: a new user gets `sora-shell` instead of the demo bar and mako, and a welcome page with the first keys, the
+  presets and what is not installed.
+- **Default keys** for the launcher, panels, clipboard, screenshots, wallpaper, session menu, and all media
+  keys, which also work on the lock screen. `does` names a bind in the settings.
 - **Screenshots** in the shell: `sora-shell snip` freezes the screen; drag a region, click a window or press Enter
   for everything. Copies and saves, draws on it first, reads text (`tesseract`) or a QR code (`zbarimg`),
   records a video of the part, or copies a colour through a loupe.

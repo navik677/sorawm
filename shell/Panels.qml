@@ -1,6 +1,7 @@
 // Which panel is open. One at a time.
 pragma Singleton
 import Quickshell
+import Quickshell.Io
 import QtQuick
 
 Singleton {
@@ -15,6 +16,21 @@ Singleton {
     property string query: ""
     /// The settings window is open; it is a window and no panel.
     property bool settings: false
+    /// The settings start with the page for new users.
+    property bool welcome: false
+    onSettingsChanged: if (!settings) welcome = false
+
+    // sora-session leaves this file when it made the first configuration.
+    readonly property string firstRun: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/sora/first-run"
+    FileView {
+        path: panels.firstRun
+        printErrors: false
+        onLoaded: {
+            Quickshell.execDetached(["rm", "-f", panels.firstRun]);
+            panels.welcome = true;
+            panels.settings = true;
+        }
+    }
     /// How far the open top panel reaches down, and its width.
     property size top: Qt.size(0, 0)
 

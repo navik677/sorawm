@@ -16,8 +16,8 @@ FloatingWindow {
     Component.onCompleted: Config.watched = true
     Component.onDestruction: Config.watched = false
 
-    readonly property var pages: ["PRESETS", "APPEARANCE", "BAR", "COLOURS & FONT", "ANIMATIONS", "DISPLAY & INPUT", "SLEEP & NIGHT", "SHELL & AI", "KEYBINDS"]
-    property int page: 0
+    readonly property var pages: ["WELCOME", "PRESETS", "APPEARANCE", "BAR", "COLOURS & FONT", "ANIMATIONS", "DISPLAY & INPUT", "SLEEP & NIGHT", "SHELL & AI", "KEYBINDS"]
+    property int page: Panels.welcome ? 0 : 1
     onPageChanged: view.contentY = 0
 
     RowLayout {
@@ -63,15 +63,16 @@ FloatingWindow {
                 id: stack
                 width: view.width - 10
                 height: view.contentHeight
-                PresetsPage { width: parent.width; visible: window.page === 0 }
-                AppearancePage { width: parent.width; visible: window.page === 1 }
-                BarPage { width: parent.width; visible: window.page === 2 }
-                ColoursPage { width: parent.width; visible: window.page === 3 }
-                AnimationsPage { width: parent.width; visible: window.page === 4 }
-                InputPage { width: parent.width; visible: window.page === 5 }
-                SleepPage { width: parent.width; visible: window.page === 6 }
-                ShellPage { width: parent.width; visible: window.page === 7 }
-                KeysPage { width: parent.width; visible: window.page === 8; window: window }
+                WelcomePage { width: parent.width; visible: window.page === 0; onGo: page => window.page = page }
+                PresetsPage { width: parent.width; visible: window.page === 1 }
+                AppearancePage { width: parent.width; visible: window.page === 2 }
+                BarPage { width: parent.width; visible: window.page === 3 }
+                ColoursPage { width: parent.width; visible: window.page === 4 }
+                AnimationsPage { width: parent.width; visible: window.page === 5 }
+                InputPage { width: parent.width; visible: window.page === 6 }
+                SleepPage { width: parent.width; visible: window.page === 7 }
+                ShellPage { width: parent.width; visible: window.page === 8 }
+                KeysPage { width: parent.width; visible: window.page === 9; window: window }
             }
             Rectangle {
                 parent: view
