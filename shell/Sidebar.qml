@@ -282,12 +282,22 @@ Drawer {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: ScriptModel { values: Notifications.all }
+            /// Programs whose messages are all shown.
+            property var unfolded: []
+            model: ScriptModel {
+                values: Notifications.groups.reduce((rows, group) => rows.concat(messages.unfolded.includes(group.app) ? group.entries : group.entries[0]), [])
+            }
             delegate: NotificationCard {
-                required property Notification modelData
+                id: message
+                required property var modelData
+                readonly property var group: Notifications.groups.find(group => group.entries[0] === modelData) ?? null
+                readonly property bool unfolded: messages.unfolded.includes(group?.app)
                 notification: modelData
-                width: ListView.view.width
-                onDismissed: modelData?.dismiss()
+                width: ListView.view?.width ?? 0
+                more: !group || group.entries.length < 2 ? 0 : unfolded ? -1 : group.entries.length - 1
+                onDismissed: Notifications.dismiss(modelData)
+                onUnfold: messages.unfolded = unfolded ? messages.unfolded.filter(app => app !== group.app) : messages.unfolded.concat(group.app)
+                onClearGroup: group.entries.slice().forEach(entry => Notifications.dismiss(entry))
             }
             Label { parent: messages; anchors.centerIn: parent; opacity: messages.count ? 0 : 1; text: "Nothing new"; color: Theme.muted; Behavior on opacity { NumberAnimation { duration: Motion.leave } } }
         }

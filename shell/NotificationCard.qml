@@ -6,7 +6,12 @@ import QtQuick.Layouts
 
 Rectangle {
     id: card
-    required property Notification notification
+    /// A `Notification`, or a plain object from an earlier run.
+    required property var notification
+    /// Others of the same program that are not shown; -1: they are shown below.
+    property int more: 0
+    signal unfold
+    signal clearGroup
     readonly property bool critical: notification?.urgency === NotificationUrgency.Critical
     signal dismissed
 
@@ -16,7 +21,7 @@ Rectangle {
     border { width: 1; color: critical ? Theme.alert : Theme.outline }
 
     // Keeps the text while the card of a closed notification slides out.
-    RetainableLock { object: card.notification; locked: true }
+    RetainableLock { object: card.notification?.past ? null : card.notification; locked: true }
 
     // A click does what the program offers for it and removes the card.
     MouseArea {
@@ -49,13 +54,18 @@ Rectangle {
                     asynchronous: true
                     sourceSize: Qt.size(80, 80)
                     fillMode: Image.PreserveAspectCrop
-                    source: n ? n.image || (n.appIcon ? Quickshell.iconPath(n.appIcon, true) : "") : ""
+                    source: n ? (n.image ?? "") || (n.appIcon ? Quickshell.iconPath(n.appIcon, true) : "") : ""
                 }
             }
             ColumnLayout {
                 spacing: 2
                 Layout.fillWidth: true
-                Label { Layout.fillWidth: true; text: card.notification?.appName ?? ""; visible: text !== ""; color: Theme.muted; font.pixelSize: 11 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { Layout.fillWidth: true; text: card.notification?.appName ?? ""; color: Theme.muted; font.pixelSize: 11 }
+                    Label { text: Notifications.ago(card.notification, clock.date.getTime()); color: Theme.muted; font { pixelSize: 11; bold: false } }
+                    SystemClock { id: clock; precision: SystemClock.Minutes; enabled: card.visible }
+                }
                 Label { Layout.fillWidth: true; text: card.notification?.summary ?? ""; color: card.critical ? Theme.alert : Theme.accent }
                 Label {
                     Layout.fillWidth: true
@@ -83,6 +93,13 @@ Rectangle {
                     onClicked: { modelData.invoke(); card.dismissed(); }
                 }
             }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: card.more !== 0
+            spacing: 6
+            Box { text: card.more > 0 ? "+ " + card.more + " MORE" : "- LESS"; tint: Theme.accentDim; onClicked: card.unfold() }
+            Box { text: "CLEAR"; tint: Theme.accentDim; onClicked: card.clearGroup() }
         }
     }
 }

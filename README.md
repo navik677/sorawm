@@ -568,6 +568,9 @@ model name), and today's tokens of Claude Code and opencode from their local log
 without cache reads. The Claude reset time is an estimate: the providers do not
 publish the limits of subscriptions. Needs `python3` and `curl`.
 
+Notifications not dismissed yet are kept for a week in `~/.local/state/sora/notifications.json`, readable
+only for you; `[shell] notification_history = false` keeps nothing.
+
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
 `calculator`, `commands`, `top`, `dashboard` (left), `sidebar` (right) or `session`; also
@@ -733,10 +736,9 @@ show_date = false          # every element has a switch
 
 [autostart]
 exec-once = [
-  "quickshell -c sora-demo",
+  "sora-shell",
   "sora-wallpaper restore",
   "wl-paste --watch cliphist store",
-  "mako",
 ]
 
 # Spawn a terminal with alt+enter (the default).

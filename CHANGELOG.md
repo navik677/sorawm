@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Notifications** are grouped by program, show when they came, and are kept over a restart for a week
+  (`[shell] notification_history = false` turns that off).
 - **First login**: a new user gets `sora-shell` instead of the demo bar and mako, and a welcome page with the first keys, the
   presets and what is not installed.
 - **Default keys** for the launcher, panels, clipboard, screenshots, wallpaper, session menu, and all media
