@@ -265,7 +265,7 @@ background = "#1a1a1f"
 [input.keyboard]
 layout = "us,ua"
 variant = ",winkeys"
-options = "grp:win_space_toggle"
+options = "grp:alt_space_toggle"
 repeat_rate = 25
 repeat_delay = 600
 
