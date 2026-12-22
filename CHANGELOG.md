@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Password dialog**: `sora-shell` is a polkit agent, so programs can ask for administrator rights
+  without another agent running.
 - **Night light**: `[night_light]`, `sora-cli nightlight`, in the right panel and in the bar; by hand or by
   the time of day. Screenshots keep the true colours.
 - **Idle**: `[idle]` locks, turns the screen off and suspends after a time without input; videos and

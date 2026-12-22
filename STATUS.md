@@ -30,6 +30,8 @@ size). One commit per feature; no push, no merge.
 - Everything else is a part of `sora-shell`.
 - The night light is a shader pass and no gamma table: it can be tested nested, needs
   no `unsafe`, and costs one full-screen copy only while it is on.
+- polkit: tested with a stand-in for the agent, never with the real one, which would have taken
+  over questions of the running session.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

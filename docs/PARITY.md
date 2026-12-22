@@ -96,9 +96,9 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Idle: lock, screen off, suspend | hypridle | yes | yes | done: `[idle]` | | |
 | Lock before sleep, whoever asks for it | hypridle | yes | yes | done: `sora-sleep-lock` | | |
 | Keep awake | yes | yes | yes | done | | |
-| Battery warnings, suspend when empty | yes | yes | yes | missing | S | 1 |
+| Battery warnings, suspend when empty | yes | yes | yes | partial: warnings at 20, 10 and 5 %; no suspend when empty | S | 1 |
 | Power profiles | yes | yes | yes | done | | |
-| polkit agent | yes | no | yes | missing: nothing asks for the password | M | 1 |
+| polkit agent | yes | no | yes | done: `AuthDialog.qml` | | |
 | Keyring | gnome-keyring | dots | yes | no: gnome-keyring over PAM does it | | |
 
 ## Network and sound

@@ -15,6 +15,7 @@ ShellRoot {
     Session {}
     Popups {}
     Osd {}
+    Polkit {}
     LazyLoader { active: Panels.settings; Settings {} }
 
     IpcHandler {
