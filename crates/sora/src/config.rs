@@ -117,7 +117,43 @@ impl Rgba {
     }
 }
 
-/// Visual decoration settings (borders and background clear color).
+/// Visual appearance settings (new `[appearance]` section). Legacy
+/// `[decoration]` keys are mapped into this struct unless overridden.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppearanceConfig {
+    pub border_width: i32,
+    pub border_radius: i32,
+    pub active_border_color: Rgba,
+    pub inactive_border_color: Rgba,
+    /// Global window opacity multiplier (0.0..=1.0), combined with
+    /// per-window rule opacity.
+    pub opacity: f32,
+    pub blur_enabled: bool,
+    pub blur_radius: i32,
+    pub blur_passes: i32,
+    pub gaps_in: i32,
+    pub gaps_out: i32,
+}
+
+impl Default for AppearanceConfig {
+    fn default() -> Self {
+        Self {
+            border_width: 2,
+            border_radius: 10,
+            active_border_color: Rgba::new(0.3, 0.55, 1.0, 1.0),
+            inactive_border_color: Rgba::new(0.25, 0.25, 0.3, 1.0),
+            opacity: 1.0,
+            blur_enabled: false,
+            blur_radius: 12,
+            blur_passes: 3,
+            gaps_in: 0,
+            gaps_out: 0,
+        }
+    }
+}
+
+/// Visual decoration settings (legacy `[decoration]`, kept for backwards
+/// compatibility with existing configs).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecorationConfig {
     pub border_width: i32,
@@ -254,6 +290,7 @@ pub struct Config {
     pub input: InputConfig,
     pub monitors: Vec<MonitorConfig>,
     pub decoration: DecorationConfig,
+    pub appearance: AppearanceConfig,
     pub window_rules: Vec<WindowRule>,
     /// Commands executed once at compositor startup.
     pub autostart: Vec<String>,
@@ -261,6 +298,14 @@ pub struct Config {
 }
 
 impl Config {
+    /// Effective inner/outer gaps (`((gaps_in, gaps_out))`).
+    pub fn gaps(&self) -> (i32, i32) {
+        (
+            self.appearance.gaps_in.max(0),
+            self.appearance.gaps_out.max(0),
+        )
+    }
+
     /// First monitor rule matching `name` (or a wildcard/unnamed rule).
     pub fn monitor_for(&self, name: &str) -> Option<&MonitorConfig> {
         self.monitors
@@ -398,6 +443,7 @@ pub fn default_config() -> Config {
         input: InputConfig::default(),
         monitors: Vec::new(),
         decoration: DecorationConfig::default(),
+        appearance: AppearanceConfig::default(),
         window_rules: Vec::new(),
         autostart: Vec::new(),
         binds: default_binds(),
@@ -422,12 +468,15 @@ pub fn load(path: &Path) -> Result<Config, String> {
         }
         if let Some(gap) = general.get("gap").and_then(|g| g.as_integer()) {
             config.gap = gap.max(0) as i32;
+            config.appearance.gaps_in = config.gap;
         }
     }
 
     if let Some(decoration) = doc.get("decoration").and_then(|d| d.as_table()) {
         if let Some(width) = decoration.get("border_width").and_then(|v| v.as_integer()) {
-            config.decoration.border_width = width.clamp(0, 32) as i32;
+            let width = width.clamp(0, 32) as i32;
+            config.decoration.border_width = width;
+            config.appearance.border_width = width;
         }
         for (key, field) in [
             ("border_active", &mut config.decoration.border_active),
@@ -436,9 +485,64 @@ pub fn load(path: &Path) -> Result<Config, String> {
         ] {
             if let Some(value) = decoration.get(key).and_then(|v| v.as_str()) {
                 match Rgba::parse(value) {
-                    Some(color) => *field = color,
+                    Some(color) => {
+                        *field = color;
+                        match key {
+                            "border_active" => config.appearance.active_border_color = color,
+                            "border_inactive" => config.appearance.inactive_border_color = color,
+                            _ => {}
+                        }
+                    }
                     None => tracing::warn!(key, value, "config: invalid color"),
                 }
+            }
+        }
+    }
+
+    if let Some(appearance) = doc.get("appearance").and_then(|a| a.as_table()) {
+        if let Some(width) = appearance.get("border_width").and_then(|v| v.as_integer()) {
+            config.appearance.border_width = width.clamp(0, 32) as i32;
+        }
+        if let Some(radius) = appearance.get("border_radius").and_then(|v| v.as_integer()) {
+            config.appearance.border_radius = radius.clamp(0, 128) as i32;
+        }
+        for (keys, field) in [
+            (
+                ["active_border_color", "border_active"],
+                &mut config.appearance.active_border_color,
+            ),
+            (
+                ["inactive_border_color", "border_inactive"],
+                &mut config.appearance.inactive_border_color,
+            ),
+        ] {
+            for key in keys {
+                if let Some(value) = appearance.get(key).and_then(|v| v.as_str()) {
+                    match Rgba::parse(value) {
+                        Some(color) => *field = color,
+                        None => tracing::warn!(key, value, "config: invalid color"),
+                    }
+                }
+            }
+        }
+        if let Some(opacity) = appearance.get("opacity").and_then(as_f64) {
+            config.appearance.opacity = opacity.clamp(0.0, 1.0) as f32;
+        }
+        if let Some(enabled) = appearance.get("blur_enabled").and_then(|v| v.as_bool()) {
+            config.appearance.blur_enabled = enabled;
+        }
+        if let Some(radius) = appearance.get("blur_radius").and_then(|v| v.as_integer()) {
+            config.appearance.blur_radius = radius.clamp(1, 64) as i32;
+        }
+        if let Some(passes) = appearance.get("blur_passes").and_then(|v| v.as_integer()) {
+            config.appearance.blur_passes = passes.clamp(1, 8) as i32;
+        }
+        for (key, field) in [
+            ("gaps_in", &mut config.appearance.gaps_in),
+            ("gaps_out", &mut config.appearance.gaps_out),
+        ] {
+            if let Some(value) = appearance.get(key).and_then(|v| v.as_integer()) {
+                *field = value.max(0) as i32;
             }
         }
     }
@@ -759,6 +863,37 @@ mod tests {
         assert_eq!(config.gap, 6);
         // Negative gaps clamp to 0; absent key keeps the default.
         assert_eq!(default_config().gap, 0);
+    }
+
+    #[test]
+    fn parses_appearance_section() {
+        let toml = r##"
+            [appearance]
+            border_width = 1
+            border_radius = 14
+            active_border_color = "#fabd2fcc"
+            inactive_border_color = "#3c3836"
+            opacity = 0.82
+            blur_enabled = true
+            blur_radius = 18
+            blur_passes = 4
+            gaps_in = 8
+            gaps_out = 14
+        "##;
+        let path = std::env::temp_dir().join("sora-config-appearance-test.toml");
+        std::fs::write(&path, toml).unwrap();
+        let config = load(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        let a = &config.appearance;
+        assert_eq!(a.border_width, 1);
+        assert_eq!(a.border_radius, 14);
+        assert!((a.active_border_color.r - 250.0 / 255.0).abs() < 0.01);
+        assert!((a.active_border_color.a - 204.0 / 255.0).abs() < 0.01);
+        assert!((a.opacity - 0.82).abs() < 0.001);
+        assert!(a.blur_enabled);
+        assert_eq!(a.blur_radius, 18);
+        assert_eq!(a.blur_passes, 4);
+        assert_eq!(config.gaps(), (8, 14));
     }
 
     #[test]

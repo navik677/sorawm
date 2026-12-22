@@ -266,7 +266,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         layouts: (0..workspaces)
             .map(|_| {
                 let mut layout = crate::layout::Layout::new();
-                layout.set_gap(config.gap);
+                let (gaps_in, gaps_out) = config.gaps();
+                layout.set_gaps(gaps_in, gaps_out);
                 layout
             })
             .collect(),

@@ -53,10 +53,11 @@ impl Split {
 pub struct Layout {
     root: Option<Node>,
     focus: Option<WindowId>,
-    /// Gap in logical pixels; every leaf rect is inset by `gap / 2` on each
-    /// side, so adjacent windows end up `gap` apart and the zone keeps a
-    /// `gap / 2` border. 0 disables gaps.
-    gap: i32,
+    /// Gap between adjacent leaves in logical pixels; every leaf rect is
+    /// inset by `gap_inner / 2` on each side.
+    gap_inner: i32,
+    /// Extra margin around the whole tiling area, in logical pixels.
+    gap_outer: i32,
 }
 
 impl Layout {
@@ -64,9 +65,19 @@ impl Layout {
         Self::default()
     }
 
-    /// Sets the inter-window gap (see [`Layout::gap`]).
+    /// Legacy single-gap setter: `gap` between windows plus a `gap / 2`
+    /// border around the zone (same as before the appearance split).
+    #[allow(dead_code)]
     pub fn set_gap(&mut self, gap: i32) {
-        self.gap = gap.max(0);
+        self.gap_inner = gap.max(0);
+        self.gap_outer = 0;
+    }
+
+    /// Sets independent inner (between windows) and outer (around the
+    /// tiling area) gaps.
+    pub fn set_gaps(&mut self, gaps_in: i32, gaps_out: i32) {
+        self.gap_inner = gaps_in.max(0);
+        self.gap_outer = gaps_out.max(0);
     }
 
     /// Whether the tree contains `window`.
@@ -179,7 +190,23 @@ impl Layout {
         mut f: impl FnMut(WindowId, Rectangle<i32, Logical>),
     ) {
         if let Some(root) = &self.root {
-            assign(root, area, self.gap, &mut f);
+            let area = if self.gap_outer > 0 {
+                let inset = self.gap_outer;
+                if area.size.w > inset * 2 && area.size.h > inset * 2 {
+                    Rectangle::new(
+                        area.loc + Point::from((inset, inset)),
+                        Size::from((area.size.w - inset * 2, area.size.h - inset * 2)),
+                    )
+                } else {
+                    Rectangle::new(
+                        area.loc + Point::from((inset, inset)),
+                        Size::from((area.size.w.max(0), area.size.h.max(0))),
+                    )
+                }
+            } else {
+                area
+            };
+            assign(root, area, self.gap_inner, &mut f);
         }
     }
 }
@@ -467,6 +494,21 @@ mod tests {
         let rs = rects(&l, 100, 50);
         let covered: i32 = rs.iter().map(|(_, r)| r.size.w * r.size.h).sum();
         assert_eq!(covered, 100 * 50);
+    }
+
+    #[test]
+    fn separate_inner_and_outer_gaps() {
+        let mut l = Layout::new();
+        l.set_gaps(6, 10);
+        l.insert(1, None, Orientation::Horizontal);
+        l.insert(2, Some(1), Orientation::Horizontal);
+        let rs = rects(&l, 100, 50);
+        // Outer gap 10 + half inner gap 3 on each side.
+        assert_eq!(rs[0].1.loc, Point::from((13, 13)));
+        // Two 40px columns divide the 80px inner width; each inset by 3.
+        assert_eq!(rs[0].1.size, Size::from((34, 24)));
+        assert_eq!(rs[1].1.loc.x, 53);
+        assert_eq!(rs[1].1.loc.x - (rs[0].1.loc.x + rs[0].1.size.w), 6);
     }
 
     #[test]

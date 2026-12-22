@@ -151,10 +151,11 @@ impl App {
         let new_config = config::load_or_default(&self.config_path);
         self.state.config = new_config;
         let gap = self.state.config.gap;
+        let (gaps_in, gaps_out) = self.state.config.gaps();
         let workspaces = self.state.config.workspaces;
         self.state.set_workspace_count(workspaces);
         for layout in &mut self.state.layouts {
-            layout.set_gap(gap);
+            layout.set_gaps(gaps_in, gaps_out);
         }
 
         // Update the XKB keymap in place.

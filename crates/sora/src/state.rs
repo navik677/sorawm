@@ -1041,10 +1041,10 @@ impl Sora {
                 }
             }
         } else {
-            let gap = self.config.gap;
+            let (gaps_in, gaps_out) = self.config.gaps();
             self.layouts.resize_with(count, || {
                 let mut layout = Layout::new();
-                layout.set_gap(gap);
+                layout.set_gaps(gaps_in, gaps_out);
                 layout
             });
             self.workspace_focus.resize(count, None);
