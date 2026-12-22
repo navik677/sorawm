@@ -306,8 +306,11 @@ impl Sora {
         }
         let entry = &self.windows[self.window_at(pos)?];
         let local = entry_local(entry, pos);
-        let (surface, _) = entry.window.surface_under(local, WindowSurfaceType::ALL)?;
-        Some((surface, local))
+        let (surface, surface_loc) = entry.window.surface_under(local, WindowSurfaceType::ALL)?;
+        // `surface_under` returns the found surface's offset inside the
+        // window; pointer focus needs coordinates local to that surface.
+        let surface_local = local - Point::from((surface_loc.x as f64, surface_loc.y as f64));
+        Some((surface, surface_local))
     }
 
     /// Mapped layer surface under a compositor-space point, with
@@ -317,22 +320,35 @@ impl Sora {
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let map = layer_map_for_output(&self.output);
-        // Topmost mapped surface wins.
-        for layer in map.layers().rev() {
-            let Some(geom) = map.layer_geometry(layer) else {
-                continue;
-            };
-            if pos.x < geom.loc.x as f64
-                || pos.y < geom.loc.y as f64
-                || pos.x >= (geom.loc.x + geom.size.w) as f64
-                || pos.y >= (geom.loc.y + geom.size.h) as f64
-            {
-                continue;
-            }
-            let local = Point::from((pos.x - geom.loc.x as f64, pos.y - geom.loc.y as f64));
-            if let Some((surface, _)) = layer.surface_under(local, WindowSurfaceType::ALL) {
-                tracing::debug!(surface = ?surface.id(), "pointer over layer surface");
-                return Some((surface, local));
+        // Topmost layer first (Overlay > Top > Bottom > Background), then
+        // reverse mapping order within the layer (last mapped is on top).
+        let order = [
+            WlrLayer::Overlay,
+            WlrLayer::Top,
+            WlrLayer::Bottom,
+            WlrLayer::Background,
+        ];
+        for wlr_layer in order {
+            for layer in map.layers_on(wlr_layer).rev() {
+                let Some(geom) = map.layer_geometry(layer) else {
+                    continue;
+                };
+                if pos.x < geom.loc.x as f64
+                    || pos.y < geom.loc.y as f64
+                    || pos.x >= (geom.loc.x + geom.size.w) as f64
+                    || pos.y >= (geom.loc.y + geom.size.h) as f64
+                {
+                    continue;
+                }
+                let local = Point::from((pos.x - geom.loc.x as f64, pos.y - geom.loc.y as f64));
+                if let Some((surface, surface_loc)) =
+                    layer.surface_under(local, WindowSurfaceType::ALL)
+                {
+                    let surface_local =
+                        local - Point::from((surface_loc.x as f64, surface_loc.y as f64));
+                    tracing::debug!(surface = ?surface.id(), "pointer over layer surface");
+                    return Some((surface, surface_local));
+                }
             }
         }
         None
