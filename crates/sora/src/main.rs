@@ -1,7 +1,7 @@
 //! sora — a tiling Wayland compositor.
 //!
-//! M1: nested (winit) backend with xdg-toplevel rendering, damage tracking,
-//! pointer/keyboard input routing and click-to-focus. Tiling arrives in M2.
+//! Nested (winit) backend with xdg-toplevel rendering, dwindle tiling,
+//! animations, layer-shell, session lock, IPC and pointer/keyboard input.
 
 mod anim;
 mod config;
@@ -10,7 +10,7 @@ mod layout;
 mod state;
 mod zwlr_toplevel;
 
-use std::{sync::Arc, time::Instant};
+use std::{collections::HashSet, sync::Arc, time::Instant};
 
 use crate::layout::Layout;
 use smithay::{
@@ -30,7 +30,7 @@ use smithay::{
     desktop::{PopupManager, layer_map_for_output},
     input::{
         SeatState,
-        keyboard::FilterResult,
+        keyboard::ModifiersState,
         pointer::{ButtonEvent, MotionEvent},
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
@@ -62,16 +62,23 @@ const BORDER_INACTIVE: Color32F = Color32F::new(0.25, 0.25, 0.3, 1.0);
 /// Offset of the floating-window drop shadow, in physical pixels.
 const SHADOW_OFFSET: i32 = 6;
 
-// Linux input keycodes (input-event-codes.h) for modifier tracking.
-// Binds themselves live in the config (see `config.rs`).
-const KEY_SUPER_L: u32 = 125;
-const KEY_SUPER_R: u32 = 126;
-const KEY_SHIFT_L: u32 = 42;
-const KEY_SHIFT_R: u32 = 54;
-const KEY_CTRL_L: u32 = 29;
-const KEY_CTRL_R: u32 = 97;
-const KEY_ALT_L: u32 = 56;
-const KEY_ALT_R: u32 = 100;
+/// Maps xkb's modifier state to the compositor's `config::MOD_*` bitmask.
+fn mods_mask(mods: &ModifiersState) -> u8 {
+    let mut mask = 0;
+    if mods.logo {
+        mask |= config::MOD_SUPER;
+    }
+    if mods.shift {
+        mask |= config::MOD_SHIFT;
+    }
+    if mods.ctrl {
+        mask |= config::MOD_CTRL;
+    }
+    if mods.alt {
+        mask |= config::MOD_ALT;
+    }
+    mask
+}
 
 /// Default config path (`$XDG_CONFIG_HOME/sora/config.toml`).
 fn config_path() -> std::path::PathBuf {
@@ -271,10 +278,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         (backend.window_size().w as f64 / backend.scale_factor()).round() as i32,
         (backend.window_size().h as f64 / backend.scale_factor()).round() as i32,
     ));
-    let ipc = ipc::IpcServer::bind();
+    let mut ipc = ipc::IpcServer::bind();
     let mut clients: Vec<Client> = Vec::new();
     let start = Instant::now();
     let mut prev = start;
+    // Key codes (evdev) whose press was consumed by a keybind: the matching
+    // release must not leak to the focused client either.
+    let mut consumed_keys: HashSet<u32> = HashSet::new();
 
     loop {
         state.prune_dead();
@@ -299,6 +309,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Some(smithay::output::Scale::Fractional(backend.scale_factor())),
                     None,
                 );
+                if state.locked {
+                    state.resize_lock_surfaces();
+                }
+            }
+            WinitEvent::Focus(false) => {
+                // Key releases may be lost while the parent window is
+                // unfocused; reset modifier state so binds cannot stick.
+                state.held_mods = 0;
+                keyboard.set_modifier_state(ModifiersState::default());
+                consumed_keys.clear();
             }
             WinitEvent::Input(InputEvent::PointerMotionAbsolute { event }) => {
                 let scale = Scale::from(backend.scale_factor());
@@ -371,44 +391,49 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             WinitEvent::Input(InputEvent::Keyboard { event }) => {
                 let keycode = event.key_code();
                 // smithay delivers xkb keycodes (evdev + 8); the config
-                // keymap and the modifier constants below are evdev-based.
+                // keymap is evdev-based.
                 let code: u32 = keycode.raw().saturating_sub(8);
                 let pressed = event.state() == KeyState::Pressed;
-                let mod_bit = match code {
-                    KEY_SUPER_L | KEY_SUPER_R => config::MOD_SUPER,
-                    KEY_SHIFT_L | KEY_SHIFT_R => config::MOD_SHIFT,
-                    KEY_CTRL_L | KEY_CTRL_R => config::MOD_CTRL,
-                    KEY_ALT_L | KEY_ALT_R => config::MOD_ALT,
-                    _ => 0,
-                };
-                if mod_bit != 0 {
-                    if pressed {
-                        state.held_mods |= mod_bit;
-                    } else {
-                        state.held_mods &= !mod_bit;
-                    }
-                } else if pressed {
-                    tracing::debug!(code, held_mods = state.held_mods, "key press");
-                    let factor = backend.scale_factor();
-                    let size = backend.window_size();
-                    let area = Rectangle::from_size(Size::from((
-                        (size.w as f64 / factor).round() as i32,
-                        (size.h as f64 / factor).round() as i32,
-                    )));
-                    if handle_keybind(&mut state, code, area) {
-                        // Consumed by the compositor: never reaches clients.
-                        return;
-                    }
+                // Let smithay/xkb update its keyboard state first, then decide
+                // synchronously whether the compositor consumes the event.
+                let (consumed, mods_changed) = keyboard.input_intercept::<bool, _>(
+                    &mut state,
+                    keycode,
+                    event.state(),
+                    |state, mods, _| {
+                        state.held_mods = mods_mask(mods);
+                        if pressed {
+                            let factor = backend.scale_factor();
+                            let size = backend.window_size();
+                            let area = Rectangle::from_size(Size::from((
+                                (size.w as f64 / factor).round() as i32,
+                                (size.h as f64 / factor).round() as i32,
+                            )));
+                            tracing::debug!(code, held_mods = state.held_mods, "key press");
+                            if handle_keybind(state, code, area) {
+                                consumed_keys.insert(code);
+                                return true;
+                            }
+                            false
+                        } else {
+                            // Swallow the release of a consumed press.
+                            consumed_keys.remove(&code)
+                        }
+                    },
+                );
+                if consumed {
+                    // Consumed by the compositor: never reaches clients.
+                    return;
                 }
                 let serial = state.next_serial();
                 let time = event.time() as u32;
-                keyboard.input::<(), _>(
+                keyboard.input_forward(
                     &mut state,
                     keycode,
                     event.state(),
                     serial,
                     time,
-                    |_, _, _| FilterResult::Forward,
+                    mods_changed,
                 );
             }
             _ => {}
@@ -447,7 +472,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             state.full_damage = true;
         }
 
-        if let Some(ipc) = &ipc {
+        if let Some(ipc) = &mut ipc {
             ipc.poll(&mut state);
         }
 
@@ -464,13 +489,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if mtime != config_mtime {
             config_mtime = mtime;
             state.config = config::load_or_default(&config_path);
-            // Propagate the new gap to every workspace layout and re-tile.
+            // Propagate the new gap to every workspace layout and re-tile;
+            // also reconcile the workspace count (grow or shrink safely).
             let gap = state.config.gap;
+            let workspaces = state.config.workspaces;
+            state.set_workspace_count(workspaces);
             for layout in &mut state.layouts {
                 layout.set_gap(gap);
             }
             state.layout_dirty = true;
-            tracing::info!(gap, "config reloaded");
+            tracing::info!(gap, workspaces, "config reloaded");
         }
 
         let scale = Scale::from(backend.scale_factor());
@@ -782,7 +810,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         accept_and_dispatch(&mut display, &mut state, &listener, &mut clients)?;
-        backend.submit(Some(&[damage]))?;
+        // The frame is cleared and redrawn in full above, so the submitted
+        // damage must cover the whole frame too (partial damage would leave
+        // stale pixels in the parent compositor).
+        backend.submit(Some(&[Rectangle::from_size(size)]))?;
     }
 }
 

@@ -4,13 +4,25 @@
 //! The socket lives in `$XDG_RUNTIME_DIR` (fallback `/tmp`).
 
 use std::{
-    io::{Read, Write},
-    os::unix::net::UnixListener,
+    io::{ErrorKind, Read, Write},
+    os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::state::Sora;
+
+/// How long a connection may take to deliver its request line before it is
+/// processed with whatever was received (or dropped if empty).
+const REQUEST_TIMEOUT: Duration = Duration::from_millis(200);
+const MAX_REQUEST_BYTES: usize = 1024;
+
+/// A connection being read incrementally without blocking the main loop.
+struct PendingConnection {
+    stream: UnixStream,
+    buf: Vec<u8>,
+    deadline: Instant,
+}
 
 /// Path of the control socket for this user.
 pub fn socket_path() -> PathBuf {
@@ -23,6 +35,7 @@ pub fn socket_path() -> PathBuf {
 /// Non-blocking server; `poll` is called from the main loop.
 pub struct IpcServer {
     listener: UnixListener,
+    pending: Vec<PendingConnection>,
 }
 
 impl IpcServer {
@@ -37,36 +50,79 @@ impl IpcServer {
         // stall on an empty queue.
         listener.set_nonblocking(true).ok()?;
         tracing::info!(path = %path.display(), "ipc listening");
-        Some(Self { listener })
+        Some(Self {
+            listener,
+            pending: Vec::new(),
+        })
     }
 
-    /// Accepts and answers any pending connection without blocking the loop
-    /// for longer than the read timeout.
-    pub fn poll(&self, state: &mut Sora) {
-        for incoming in self.listener.incoming() {
-            match incoming {
-                Ok(stream) => handle_connection(stream, state),
+    /// Accepts and answers any pending connection without ever blocking the
+    /// main loop: reads are non-blocking and incomplete requests stay queued
+    /// until their newline/EOF or the request timeout.
+    pub fn poll(&mut self, state: &mut Sora) {
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    if stream.set_nonblocking(true).is_err() {
+                        continue;
+                    }
+                    self.pending.push(PendingConnection {
+                        stream,
+                        buf: Vec::new(),
+                        deadline: Instant::now() + REQUEST_TIMEOUT,
+                    });
+                }
+                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
                 Err(_) => break,
             }
         }
-    }
-}
 
-fn handle_connection(mut stream: std::os::unix::net::UnixStream, state: &mut Sora) {
-    stream
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .ok();
-    let mut buf = [0u8; 1024];
-    let read = stream.read(&mut buf).unwrap_or(0);
-    let request = String::from_utf8_lossy(&buf[..read]);
-    let request = request.trim();
-    if request.is_empty() {
-        return;
+        let mut i = 0;
+        while i < self.pending.len() {
+            let mut ready = false;
+            let mut buf = [0u8; 256];
+            loop {
+                match self.pending[i].stream.read(&mut buf) {
+                    Ok(0) => {
+                        ready = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        self.pending[i].buf.extend_from_slice(&buf[..n]);
+                        if self.pending[i].buf.contains(&b'\n')
+                            || self.pending[i].buf.len() >= MAX_REQUEST_BYTES
+                        {
+                            ready = true;
+                            break;
+                        }
+                    }
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                    Err(_) => {
+                        ready = true;
+                        break;
+                    }
+                }
+            }
+            if !ready && Instant::now() >= self.pending[i].deadline {
+                ready = true;
+            }
+            if !ready {
+                i += 1;
+                continue;
+            }
+            let mut connection = self.pending.remove(i);
+            let request = String::from_utf8_lossy(&connection.buf);
+            let request = request.trim();
+            if request.is_empty() {
+                continue;
+            }
+            tracing::debug!(request, "ipc request");
+            let response = process(state, request);
+            let _ = connection.stream.write_all(response.as_bytes());
+            let _ = connection.stream.write_all(b"\n");
+            let _ = connection.stream.shutdown(std::net::Shutdown::Write);
+        }
     }
-    tracing::debug!(request, "ipc request");
-    let response = process(state, request);
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.write_all(b"\n");
 }
 
 /// Executes one control command and renders its response line.

@@ -464,6 +464,69 @@ impl Sora {
         }
     }
 
+    /// Resizes the workspace set after a config reload. Growing appends
+    /// empty workspaces; shrinking moves windows from removed workspaces onto
+    /// the last remaining one (keeping floating state) and clamps the active
+    /// workspace.
+    pub fn set_workspace_count(&mut self, count: usize) {
+        let count = count.max(1);
+        if count == self.layouts.len() {
+            return;
+        }
+        if count < self.layouts.len() {
+            let last = count - 1;
+            for pos in 0..self.windows.len() {
+                if self.windows[pos].workspace >= count {
+                    let id = self.windows[pos].id;
+                    let floating = self.windows[pos].floating;
+                    self.windows[pos].workspace = last;
+                    self.windows[pos].dirty = true;
+                    if !floating {
+                        let focus = self.layouts[last].focus();
+                        let orientation = self.insert_orientation(last);
+                        self.layouts[last].insert(id, focus, orientation);
+                    }
+                }
+            }
+            self.layouts.truncate(count);
+            self.workspace_focus.truncate(count);
+            if self.active_workspace >= count {
+                self.active_workspace = last;
+                let serial = self.next_serial();
+                if let Some(id) = self.focus_order(last).into_iter().next() {
+                    if let Some(pos) = self.windows.iter().position(|entry| entry.id == id) {
+                        self.focus_window(pos, serial);
+                    }
+                } else {
+                    self.clear_focus(serial);
+                }
+            }
+        } else {
+            let gap = self.config.gap;
+            self.layouts.resize_with(count, || {
+                let mut layout = Layout::new();
+                layout.set_gap(gap);
+                layout
+            });
+            self.workspace_focus.resize(count, None);
+        }
+        self.layout_dirty = true;
+        self.full_damage = true;
+    }
+
+    /// Re-sends the output size to active lock surfaces (called on output
+    /// resize while locked).
+    pub fn resize_lock_surfaces(&mut self) {
+        let size = self.output_size;
+        let size = Size::from((size.w.max(0) as u32, size.h.max(0) as u32));
+        for surface in &self.lock_surfaces {
+            surface.with_pending_state(|state| {
+                state.size = Some(size);
+            });
+            surface.send_configure();
+        }
+    }
+
     /// Switches the displayed workspace and refocuses its windows.
     pub fn switch_workspace(&mut self, index: usize, serial: Serial) {
         if index >= self.layouts.len() || index == self.active_workspace {
@@ -1310,6 +1373,20 @@ impl SessionLockHandler for Sora {
         }
         self.locked = false;
         self.lock_surfaces.clear();
+        self.lock_surfaces_seen = false;
+        // Restore keyboard focus to the active workspace's window (the lock
+        // surface held it while locked).
+        let serial = self.next_serial();
+        let target = self
+            .focused_window()
+            .or_else(|| self.focus_order(self.active_workspace).into_iter().next());
+        if let Some(id) = target
+            && let Some(index) = self.windows.iter().position(|entry| entry.id == id)
+        {
+            self.focus_window(index, serial);
+        } else {
+            self.clear_focus(serial);
+        }
         tracing::info!("session unlocked");
         self.full_damage = true;
     }
