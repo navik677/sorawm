@@ -1,19 +1,22 @@
-//! Frame rendering: windows (with borders/shadows), layer surfaces,
-//! session lock and frame callbacks.
+//! Frame rendering: backend-agnostic scene building plus the winit frame path.
 
 use std::time::Instant;
 
 use smithay::{
     backend::{
         renderer::{
-            Color32F, Frame, Renderer,
-            element::{AsRenderElements, Kind, surface::WaylandSurfaceRenderElement},
+            Color32F, Frame, ImportAll, Renderer,
+            element::{
+                AsRenderElements, Id, Kind, solid::SolidColorRenderElement,
+                surface::WaylandSurfaceRenderElement,
+            },
             gles::GlesRenderer,
-            utils::draw_render_elements,
+            utils::{CommitCounter, draw_render_elements},
         },
         winit::WinitGraphicsBackend,
     },
     desktop::layer_map_for_output,
+    render_elements,
     utils::{Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{compositor::with_states, seat::WaylandFocus, shell::wlr_layer::Layer as WlrLayer},
 };
@@ -26,28 +29,45 @@ use crate::{
 /// Offset of the floating-window drop shadow, in physical pixels.
 const SHADOW_OFFSET: i32 = 6;
 
+render_elements! {
+    /// All render elements produced by sora: wayland surfaces and solid
+    /// color bars (shadows/borders).
+    pub SoraRenderElement<R> where R: ImportAll;
+    Surface = WaylandSurfaceRenderElement<R>,
+    Solid = SolidColorRenderElement,
+}
+
 fn color(rgba: Rgba) -> Color32F {
     Color32F::new(rgba.r, rgba.g, rgba.b, rgba.a)
 }
 
-/// Renders and submits a frame when damage is present. Returns whether a
-/// frame was drawn.
-pub fn render_frame(
+/// A fully built frame: elements are in front-to-back order as expected by
+/// both `draw_render_elements` and `DrmOutput::render_frame`.
+pub struct Scene<R: Renderer> {
+    pub elements: Vec<SoraRenderElement<R>>,
+    pub clear_color: Color32F,
+}
+
+/// Builds the screen contents for the current active workspace (plus the
+/// outgoing workspace while the switch animation runs). Returns `None` when
+/// nothing is damaged and no frame is needed.
+pub fn build_scene<R>(
     state: &mut Sora,
-    backend: &mut WinitGraphicsBackend<GlesRenderer>,
-    start: Instant,
+    renderer: &mut R,
+    size: Size<i32, Physical>,
+    scale: Scale<f64>,
     render_debug: bool,
-) -> Result<bool, Box<dyn std::error::Error>> {
-    let scale = Scale::from(output_scale(state, backend));
-    let size = backend.window_size();
+) -> Option<Scene<R>>
+where
+    R: Renderer + ImportAll,
+    R::TextureId: Clone + 'static,
+{
     let output = state.output.clone();
     let clear_color = color(state.config.decoration.background);
     let border_active = color(state.config.decoration.border_active);
     let border_inactive = color(state.config.decoration.border_inactive);
     let border_width = state.config.decoration.border_width;
 
-    // Only the active workspace (plus the outgoing carousel workspace while
-    // animating) renders.
     let active = state.active_workspace;
     let (anim_prev, anim_dir, anim_p) = match &state.ws_anim {
         Some(a) => (Some(a.prev), a.dir, a.spring.value),
@@ -77,207 +97,237 @@ pub fn render_frame(
         }
         let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
             .to_physical_precise_round(scale);
-        let size = entry
+        let window_size = entry
             .window
             .geometry()
             .size
             .to_physical_precise_round(scale);
-        let rect = Rectangle::new(loc, size);
+        let rect = Rectangle::new(loc, window_size);
         damage = Some(match damage {
             Some(acc) => acc.merge(rect),
             None => rect,
         });
     }
-    let Some(damage) = damage else {
-        return Ok(false);
-    };
+    damage?;
 
-    {
-        let (renderer, mut framebuffer) = backend.bind()?;
-
-        let mut prepared: Vec<(
-            crate::layout::WindowId,
-            Vec<WaylandSurfaceRenderElement<GlesRenderer>>,
-        )> = Vec::new();
-        for entry in state
-            .windows
-            .iter()
-            .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
-        {
-            if render_debug && let Some(surface) = entry.window.wl_surface() {
-                use smithay::backend::renderer::utils::with_renderer_surface_state;
-                use smithay::reexports::wayland_server::Resource as _;
-                let info = with_renderer_surface_state(surface.as_ref(), |state| {
-                    (
-                        state.buffer().map(|buffer| format!("{:?}", buffer.id())),
-                        state.buffer_size(),
-                        state.view().map(|view| format!("{:?}", view)),
-                    )
-                });
-                tracing::debug!(geometry = ?entry.window.geometry(), ?info, "render window state");
-            }
-            let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
-                .to_physical_precise_round(scale);
-            let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-                AsRenderElements::render_elements(
-                    &entry.window,
-                    renderer,
-                    loc,
-                    scale,
-                    (entry.alpha.value * entry.opacity as f64) as f32,
-                );
-            prepared.push((entry.id, elements));
-        }
-
-        let mut layer_below: Vec<(u8, Vec<WaylandSurfaceRenderElement<GlesRenderer>>)> = Vec::new();
-        let mut layer_above: Vec<(u8, Vec<WaylandSurfaceRenderElement<GlesRenderer>>)> = Vec::new();
-        {
-            let map = layer_map_for_output(&output);
-            for layer in map.layers() {
-                let Some(geom) = map.layer_geometry(layer) else {
-                    continue;
-                };
-                if geom.size.w <= 0 || geom.size.h <= 0 {
-                    continue;
-                }
-                let loc = geom.loc.to_physical_precise_round(scale);
-                let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-                    AsRenderElements::render_elements(layer, renderer, loc, scale, 1.0);
-                let order = match layer.layer() {
-                    WlrLayer::Background => 0,
-                    WlrLayer::Bottom => 1,
-                    WlrLayer::Top => 2,
-                    WlrLayer::Overlay => 3,
-                };
-                let bucket = if order <= 1 {
-                    &mut layer_below
-                } else {
-                    &mut layer_above
-                };
-                bucket.push((order, elements));
-            }
-        }
-
-        let mut lock_elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
-        if state.locked {
-            for lock_surface in state.lock_surfaces.iter() {
-                let surface = lock_surface.wl_surface().clone();
-                let element = with_states(&surface, |states| {
-                    WaylandSurfaceRenderElement::from_surface(
-                        renderer,
-                        &surface,
-                        states,
-                        Point::<f64, Physical>::from((0.0, 0.0)),
-                        1.0,
-                        Kind::Unspecified,
-                    )
-                });
-                match element {
-                    Ok(Some(el)) => lock_elements.push(el),
-                    Ok(None) => {}
-                    Err(err) => tracing::warn!(error = ?err, "lock surface render failed"),
-                }
-            }
-        }
-
-        let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
-        frame.clear(clear_color, &[Rectangle::from_size(size)])?;
-        let full = Rectangle::from_size(size);
-        let bw = (scale.x * border_width as f64).round().max(0.0) as i32;
-
-        layer_below.sort_by_key(|(order, _)| *order);
-        for (_, elements) in layer_below {
-            draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
-        }
-
-        for (id, elements) in prepared {
-            let Some(entry) = state.windows.iter().find(|entry| entry.id == id) else {
-                continue;
-            };
-            let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
-                .to_physical_precise_round(scale);
-            let win_size = entry
-                .window
-                .geometry()
-                .size
-                .to_physical_precise_round(scale);
-            let outer = Rectangle::new(loc, win_size);
-            let visible = outer.size.w > 0 && outer.size.h > 0;
-
-            if visible && entry.floating {
-                for (off, alpha) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)] {
-                    let rect = Rectangle::new(
-                        Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
-                        win_size,
-                    );
-                    frame.draw_solid(
-                        rect,
-                        &[full],
-                        Color32F::new(0.0, 0.0, 0.0, alpha * entry.opacity),
-                    )?;
-                }
-            }
-
-            draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
-
-            if !visible || bw <= 0 {
-                continue;
-            }
-            let color = if state.focused_window() == Some(id) {
-                border_active
-            } else {
-                border_inactive
-            };
-            let bars = [
-                Rectangle::new(outer.loc, Size::from((outer.size.w, bw))),
-                Rectangle::new(
-                    Point::<i32, Physical>::from((outer.loc.x, outer.loc.y + outer.size.h - bw)),
-                    Size::from((outer.size.w, bw)),
-                ),
-                Rectangle::new(outer.loc, Size::from((bw, outer.size.h))),
-                Rectangle::new(
-                    Point::<i32, Physical>::from((outer.loc.x + outer.size.w - bw, outer.loc.y)),
-                    Size::from((bw, outer.size.h)),
-                ),
-            ];
-            for bar in bars {
-                frame.draw_solid(bar, &[full], color)?;
-            }
-        }
-
-        layer_above.sort_by_key(|(order, _)| *order);
-        for (_, elements) in layer_above {
-            draw_render_elements(&mut frame, scale.to_f64(), &elements, &[full])?;
-        }
-
-        if state.locked && !lock_elements.is_empty() {
-            draw_render_elements(&mut frame, scale.to_f64(), &lock_elements, &[full])?;
-        }
-        tracing::debug!(?damage, "rendering frame");
-
-        let _ = frame.finish()?;
-
-        let time = start.elapsed().as_millis() as u32;
-        for entry in state
-            .windows
-            .iter_mut()
-            .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
-        {
-            if let Some(surface) = entry.window.wl_surface() {
-                send_frames(&surface, time);
-            }
-            entry.dirty = false;
-        }
-        for layer in layer_map_for_output(&output).layers() {
-            send_frames(layer.layer_surface().wl_surface(), time);
-        }
-        for lock in &state.lock_surfaces {
-            send_frames(lock.wl_surface(), time);
-        }
-        state.full_damage = false;
+    fn solid<R: ImportAll>(
+        rect: Rectangle<i32, Physical>,
+        color: Color32F,
+    ) -> SoraRenderElement<R> {
+        SoraRenderElement::Solid(SolidColorRenderElement::new(
+            Id::new(),
+            rect,
+            CommitCounter::default(),
+            color,
+            Kind::Unspecified,
+        ))
     }
 
-    // The frame is cleared and redrawn in full, so submit full damage.
+    let mut elements: Vec<SoraRenderElement<R>> = Vec::new();
+
+    // Layer surfaces below windows (Background/Bottom), bottom to top.
+    let mut layer_below: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
+    let mut layer_above: Vec<(u8, usize, Vec<SoraRenderElement<R>>)> = Vec::new();
+    {
+        let map = layer_map_for_output(&output);
+        for (index, layer) in map.layers().enumerate() {
+            let Some(geom) = map.layer_geometry(layer) else {
+                continue;
+            };
+            if geom.size.w <= 0 || geom.size.h <= 0 {
+                continue;
+            }
+            let loc = geom.loc.to_physical_precise_round(scale);
+            let layer_elements: Vec<SoraRenderElement<R>> =
+                AsRenderElements::render_elements(layer, renderer, loc, scale, 1.0);
+            let order = match layer.layer() {
+                WlrLayer::Background => 0,
+                WlrLayer::Bottom => 1,
+                WlrLayer::Top => 2,
+                WlrLayer::Overlay => 3,
+            };
+            if order <= 1 {
+                layer_below.push((order, index, layer_elements));
+            } else {
+                layer_above.push((order, index, layer_elements));
+            }
+        }
+    }
+    layer_below.sort_by_key(|(order, index, _)| (*order, *index));
+    for (_, _, layer_elements) in layer_below {
+        elements.extend(layer_elements);
+    }
+
+    // Windows in z-order (back to front), each shadow -> content -> border.
+    let mut prepared: Vec<(crate::layout::WindowId, Vec<SoraRenderElement<R>>)> = Vec::new();
+    for entry in state
+        .windows
+        .iter()
+        .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
+    {
+        if render_debug && let Some(surface) = entry.window.wl_surface() {
+            use smithay::backend::renderer::utils::with_renderer_surface_state;
+            use smithay::reexports::wayland_server::Resource as _;
+            let info = with_renderer_surface_state(surface.as_ref(), |state| {
+                (
+                    state.buffer().map(|buffer| format!("{:?}", buffer.id())),
+                    state.buffer_size(),
+                    state.view().map(|view| format!("{:?}", view)),
+                )
+            });
+            tracing::debug!(geometry = ?entry.window.geometry(), ?info, "render window state");
+        }
+        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
+            .to_physical_precise_round(scale);
+        let surface_elements: Vec<SoraRenderElement<R>> = AsRenderElements::render_elements(
+            &entry.window,
+            renderer,
+            loc,
+            scale,
+            (entry.alpha.value * entry.opacity as f64) as f32,
+        );
+        prepared.push((entry.id, surface_elements));
+    }
+    for (id, surface_elements) in prepared {
+        let Some(entry) = state.windows.iter().find(|entry| entry.id == id) else {
+            continue;
+        };
+        let loc = Point::from((entry.loc.x + slide_x(entry.workspace), entry.loc.y))
+            .to_physical_precise_round(scale);
+        let win_size = entry
+            .window
+            .geometry()
+            .size
+            .to_physical_precise_round(scale);
+        let outer = Rectangle::new(loc, win_size);
+        let visible = outer.size.w > 0 && outer.size.h > 0;
+
+        if visible && entry.floating {
+            for (off, alpha) in [(SHADOW_OFFSET * 2, 0.15), (SHADOW_OFFSET, 0.3)] {
+                let rect = Rectangle::new(
+                    Point::<i32, Physical>::from((loc.x + off, loc.y + off)),
+                    win_size,
+                );
+                elements.push(solid(
+                    rect,
+                    Color32F::new(0.0, 0.0, 0.0, alpha * entry.opacity),
+                ));
+            }
+        }
+        elements.extend(surface_elements);
+        if !visible || border_width <= 0 {
+            continue;
+        }
+        let bw = (scale.x * border_width as f64).round().max(0.0) as i32;
+        if bw <= 0 {
+            continue;
+        }
+        let border_color = if state.focused_window() == Some(id) {
+            border_active
+        } else {
+            border_inactive
+        };
+        let bars = [
+            Rectangle::new(outer.loc, Size::from((outer.size.w, bw))),
+            Rectangle::new(
+                Point::<i32, Physical>::from((outer.loc.x, outer.loc.y + outer.size.h - bw)),
+                Size::from((outer.size.w, bw)),
+            ),
+            Rectangle::new(outer.loc, Size::from((bw, outer.size.h))),
+            Rectangle::new(
+                Point::<i32, Physical>::from((outer.loc.x + outer.size.w - bw, outer.loc.y)),
+                Size::from((bw, outer.size.h)),
+            ),
+        ];
+        for bar in bars {
+            elements.push(solid(bar, border_color));
+        }
+    }
+
+    // Top/Overlay layer surfaces (bars, launchers) above windows.
+    layer_above.sort_by_key(|(order, index, _)| (*order, *index));
+    for (_, _, layer_elements) in layer_above {
+        elements.extend(layer_elements);
+    }
+
+    // Session lock covers everything, including overlay layers.
+    if state.locked {
+        for lock_surface in state.lock_surfaces.iter() {
+            let surface = lock_surface.wl_surface().clone();
+            let element = with_states(&surface, |states| {
+                WaylandSurfaceRenderElement::from_surface(
+                    renderer,
+                    &surface,
+                    states,
+                    Point::<f64, Physical>::from((0.0, 0.0)),
+                    1.0,
+                    Kind::Unspecified,
+                )
+            });
+            match element {
+                Ok(Some(el)) => elements.push(SoraRenderElement::Surface(el)),
+                Ok(None) => {}
+                Err(err) => tracing::warn!(error = ?err, "lock surface render failed"),
+            }
+        }
+    }
+
+    // Both consumers expect front-to-back elements.
+    elements.reverse();
+    Some(Scene {
+        elements,
+        clear_color,
+    })
+}
+
+/// Sends frame callbacks and clears per-window dirty flags after a frame was
+/// presented.
+pub fn finish_frame(state: &mut Sora, start: Instant) {
+    let active = state.active_workspace;
+    let anim_prev = state.ws_anim.as_ref().map(|a| a.prev);
+    let in_scene = |ws: usize| ws == active || anim_prev == Some(ws);
+    let time = start.elapsed().as_millis() as u32;
+    for entry in state
+        .windows
+        .iter_mut()
+        .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
+    {
+        if let Some(surface) = entry.window.wl_surface() {
+            send_frames(&surface, time);
+        }
+        entry.dirty = false;
+    }
+    let output = state.output.clone();
+    for layer in layer_map_for_output(&output).layers() {
+        send_frames(layer.layer_surface().wl_surface(), time);
+    }
+    for lock in &state.lock_surfaces {
+        send_frames(lock.wl_surface(), time);
+    }
+    state.full_damage = false;
+}
+
+/// Winit frame path: clear, draw the scene and submit.
+pub fn render_frame(
+    state: &mut Sora,
+    backend: &mut WinitGraphicsBackend<GlesRenderer>,
+    start: Instant,
+    render_debug: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let scale = Scale::from(output_scale(state, backend));
+    let size = backend.window_size();
+    {
+        let (renderer, mut framebuffer) = backend.bind()?;
+        let Some(scene) = build_scene(state, renderer, size, scale, render_debug) else {
+            return Ok(false);
+        };
+        let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
+        let full = Rectangle::from_size(size);
+        frame.clear(scene.clear_color, &[full])?;
+        draw_render_elements(&mut frame, scale.to_f64(), &scene.elements, &[full])?;
+        let _ = frame.finish()?;
+    }
+    finish_frame(state, start);
     backend.submit(Some(&[Rectangle::from_size(size)]))?;
     Ok(true)
 }

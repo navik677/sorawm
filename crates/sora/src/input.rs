@@ -1,6 +1,9 @@
-//! Keyboard, pointer and keybind input handling.
+//! Keyboard, pointer and keybind input handling (shared by winit and DRM).
 
-use std::process::{Command, Stdio};
+use std::{
+    collections::HashSet,
+    process::{Command, Stdio},
+};
 
 use smithay::{
     backend::{
@@ -11,8 +14,8 @@ use smithay::{
         winit::WinitEvent,
     },
     input::{
-        keyboard::ModifiersState,
-        pointer::{AxisFrame, ButtonEvent, MotionEvent},
+        keyboard::{Keycode, ModifiersState},
+        pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
     },
     output::Mode,
     utils::{Physical, Point, Scale, Size},
@@ -109,6 +112,192 @@ pub fn spawn_command(cmd: &str, wayland_display: &str) {
     }
 }
 
+/// Absolute pointer motion at a compositor-logical position.
+pub fn pointer_motion(
+    state: &mut Sora,
+    pointer: &PointerHandle<Sora>,
+    logical: Point<f64, smithay::utils::Logical>,
+    time: u32,
+) {
+    tracing::debug!(?logical, "pointer motion");
+    state.pointer_pos = logical;
+    if let Some(grab) = state.drag.clone() {
+        state.apply_drag(&grab, logical);
+    } else {
+        let focus = state.pointer_focus(logical);
+        let location = focus.as_ref().map(|(_, local)| *local).unwrap_or(logical);
+        let serial = state.next_serial();
+        pointer.motion(
+            state,
+            focus,
+            &MotionEvent {
+                location,
+                serial,
+                time,
+            },
+        );
+    }
+}
+
+/// Relative pointer motion (libinput mice/touchpads).
+#[allow(dead_code)]
+pub fn pointer_motion_relative(
+    state: &mut Sora,
+    pointer: &PointerHandle<Sora>,
+    delta: Point<f64, smithay::utils::Logical>,
+    time: u32,
+) {
+    let accel = state.config.input.mouse.accel;
+    let next = Point::from((
+        (state.pointer_pos.x + delta.x * accel).clamp(0.0, state.output_size.w.max(1) as f64),
+        (state.pointer_pos.y + delta.y * accel).clamp(0.0, state.output_size.h.max(1) as f64),
+    ));
+    pointer_motion(state, pointer, next, time);
+}
+
+/// Pointer button press/release.
+pub fn pointer_button(
+    state: &mut Sora,
+    pointer: &PointerHandle<Sora>,
+    button: Option<MouseButton>,
+    button_code: u32,
+    button_state: ButtonState,
+    time: u32,
+) {
+    let serial = state.next_serial();
+    let mut swallow = false;
+    let grab_active = !state.locked && state.popup_grab.as_ref().is_some_and(|g| !g.has_ended());
+    let on_layer = if button_state == ButtonState::Pressed {
+        state.layer_surface_at(state.pointer_pos).is_some()
+    } else {
+        false
+    };
+    if button_state == ButtonState::Pressed {
+        if !swallow
+            && !grab_active
+            && !state.locked
+            && state.held_mods & config::MOD_ALT != 0
+            && !on_layer
+            && let Some(index) = state.window_at(state.pointer_pos)
+        {
+            let id = state.windows[index].id;
+            state.focus_window(index, serial);
+            state.start_drag(id, button == Some(MouseButton::Right), state.pointer_pos);
+            swallow = state.drag.is_some();
+        }
+    } else if state.drag.is_some() {
+        state.drag = None;
+        swallow = true;
+    }
+    if !swallow {
+        if !grab_active
+            && !state.locked
+            && button_state == ButtonState::Pressed
+            && button == Some(MouseButton::Left)
+        {
+            if on_layer {
+                state.focus_layer_at(state.pointer_pos, serial);
+            } else if let Some(index) = state.window_at(state.pointer_pos) {
+                state.focus_window(index, serial);
+            }
+        }
+        let button_event = ButtonEvent {
+            serial,
+            time,
+            button: button_code,
+            state: button_state,
+        };
+        pointer.button(state, &button_event);
+    }
+}
+
+/// Decoded scroll axis payload (shared by winit and libinput).
+#[derive(Debug, Clone, Copy)]
+pub struct AxisInput {
+    pub source: AxisSource,
+    pub amount_x: Option<f64>,
+    pub amount_y: Option<f64>,
+    pub v120_x: Option<f64>,
+    pub v120_y: Option<f64>,
+    pub time: u32,
+}
+
+/// Pointer scroll input; natural-scroll is applied per device kind.
+pub fn pointer_axis(state: &mut Sora, pointer: &PointerHandle<Sora>, input: AxisInput) {
+    let AxisInput {
+        source,
+        amount_x,
+        amount_y,
+        v120_x,
+        v120_y,
+        time,
+    } = input;
+    let natural = match source {
+        AxisSource::Finger => state.config.input.touchpad.natural_scroll,
+        _ => state.config.input.mouse.natural_scroll,
+    };
+    let invert = |value: f64| if natural { -value } else { value };
+    let mut frame = AxisFrame::new(time).source(source);
+    if let Some(x) = amount_x {
+        frame.axis.0 = invert(x);
+    }
+    if let Some(y) = amount_y {
+        frame.axis.1 = invert(y);
+    }
+    if v120_x.is_some() || v120_y.is_some() {
+        let sign = if natural { -1.0 } else { 1.0 };
+        frame.v120 = Some((
+            (v120_x.unwrap_or(0.0) * sign).round() as i32,
+            (v120_y.unwrap_or(0.0) * sign).round() as i32,
+        ));
+    }
+    if source == AxisSource::Wheel && frame.axis == (0.0, 0.0) {
+        let step = 15.0;
+        frame.axis = (
+            frame.v120.map(|v| v.0 as f64).unwrap_or(0.0) / 120.0 * step,
+            frame.v120.map(|v| v.1 as f64).unwrap_or(0.0) / 120.0 * step,
+        );
+    }
+    pointer.axis(state, frame);
+    pointer.frame(state);
+}
+
+/// Keyboard key press/release (keycode is xkb/evdev+8 as smithay delivers).
+pub fn keyboard_input(
+    state: &mut Sora,
+    consumed_keys: &mut HashSet<u32>,
+    keycode: Keycode,
+    key_state: KeyState,
+    time: u32,
+) {
+    let code: u32 = keycode.raw().saturating_sub(8);
+    let pressed = key_state == KeyState::Pressed;
+    let keyboard = state.keyboard.clone();
+    let (consumed, mods_changed) =
+        keyboard.input_intercept::<bool, _>(state, keycode, key_state, |state, mods, _| {
+            state.held_mods = mods_mask(mods);
+            if pressed {
+                if code == KEY_ESC && !state.locked && state.dismiss_popup_grab() {
+                    consumed_keys.insert(code);
+                    return true;
+                }
+                tracing::debug!(code, held_mods = state.held_mods, "key press");
+                if handle_keybind(state, code) {
+                    consumed_keys.insert(code);
+                    return true;
+                }
+                false
+            } else {
+                consumed_keys.remove(&code)
+            }
+        });
+    if consumed {
+        return;
+    }
+    let serial = state.next_serial();
+    keyboard.input_forward(state, keycode, key_state, serial, time, mods_changed);
+}
+
 /// Handles one winit backend event.
 pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
     match event {
@@ -151,156 +340,48 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
             let scale = Scale::from(crate::render::output_scale(&app.state, &app.backend));
             let pos = Point::<f64, Physical>::from((event.x(), event.y()));
             let logical = pos.to_logical(scale);
-            tracing::debug!(?logical, "pointer motion");
+            let time = event.time() as u32;
             let App { state, pointer, .. } = app;
-            state.pointer_pos = logical;
-            if let Some(grab) = state.drag.clone() {
-                state.apply_drag(&grab, logical);
-            } else {
-                let focus = state.pointer_focus(logical);
-                let location = focus.as_ref().map(|(_, local)| *local).unwrap_or(logical);
-                let serial = state.next_serial();
-                let time = event.time() as u32;
-                pointer.motion(
-                    state,
-                    focus,
-                    &MotionEvent {
-                        location,
-                        serial,
-                        time,
-                    },
-                );
-            }
+            pointer_motion(state, pointer, logical, time);
         }
         WinitEvent::Input(InputEvent::PointerAxis { event }) => {
             let App { state, pointer, .. } = app;
             let time = event.time() as u32;
-            let source = event.source();
-            let natural = match source {
-                AxisSource::Finger => state.config.input.touchpad.natural_scroll,
-                _ => state.config.input.mouse.natural_scroll,
-            };
-            let invert = |value: f64| if natural { -value } else { value };
-            let mut frame = AxisFrame::new(time).source(source);
-            if let Some(x) = event.amount(Axis::Horizontal) {
-                frame.axis.0 = invert(x);
-            }
-            if let Some(y) = event.amount(Axis::Vertical) {
-                frame.axis.1 = invert(y);
-            }
-            let v120_x = event.amount_v120(Axis::Horizontal);
-            let v120_y = event.amount_v120(Axis::Vertical);
-            if v120_x.is_some() || v120_y.is_some() {
-                let sign = if natural { -1.0 } else { 1.0 };
-                frame.v120 = Some((
-                    (v120_x.unwrap_or(0.0) * sign).round() as i32,
-                    (v120_y.unwrap_or(0.0) * sign).round() as i32,
-                ));
-            }
-            // Pixel scroll continues from line deltas; represent wheel deltas
-            // as pixels so clients that only read `axis` still scroll.
-            if source == AxisSource::Wheel && frame.axis == (0.0, 0.0) {
-                let step = 15.0;
-                frame.axis = (
-                    frame.v120.map(|v| v.0 as f64).unwrap_or(0.0) / 120.0 * step,
-                    frame.v120.map(|v| v.1 as f64).unwrap_or(0.0) / 120.0 * step,
-                );
-            }
-            pointer.axis(state, frame);
-            pointer.frame(state);
+            pointer_axis(
+                state,
+                pointer,
+                AxisInput {
+                    source: event.source(),
+                    amount_x: event.amount(Axis::Horizontal),
+                    amount_y: event.amount(Axis::Vertical),
+                    v120_x: event.amount_v120(Axis::Horizontal),
+                    v120_y: event.amount_v120(Axis::Vertical),
+                    time,
+                },
+            );
         }
         WinitEvent::Input(InputEvent::PointerButton { event }) => {
-            let App { state, pointer, .. } = app;
-            let serial = state.next_serial();
             let time = event.time() as u32;
-            let mut swallow = false;
-            let grab_active =
-                !state.locked && state.popup_grab.as_ref().is_some_and(|g| !g.has_ended());
-            let on_layer = if event.state() == ButtonState::Pressed {
-                state.layer_surface_at(state.pointer_pos).is_some()
-            } else {
-                false
-            };
-            if event.state() == ButtonState::Pressed {
-                if !swallow
-                    && !grab_active
-                    && !state.locked
-                    && state.held_mods & config::MOD_ALT != 0
-                    && !on_layer
-                    && let Some(index) = state.window_at(state.pointer_pos)
-                {
-                    let id = state.windows[index].id;
-                    state.focus_window(index, serial);
-                    state.start_drag(
-                        id,
-                        event.button() == Some(MouseButton::Right),
-                        state.pointer_pos,
-                    );
-                    swallow = state.drag.is_some();
-                }
-            } else if state.drag.is_some() {
-                state.drag = None;
-                swallow = true;
-            }
-            if !swallow {
-                if !grab_active
-                    && !state.locked
-                    && event.state() == ButtonState::Pressed
-                    && event.button() == Some(MouseButton::Left)
-                {
-                    if on_layer {
-                        state.focus_layer_at(state.pointer_pos, serial);
-                    } else if let Some(index) = state.window_at(state.pointer_pos) {
-                        state.focus_window(index, serial);
-                    }
-                }
-                let button_event = ButtonEvent {
-                    serial,
-                    time,
-                    button: event.button_code(),
-                    state: event.state(),
-                };
-                pointer.button(state, &button_event);
-            }
+            let App { state, pointer, .. } = app;
+            pointer_button(
+                state,
+                pointer,
+                event.button(),
+                event.button_code(),
+                event.state(),
+                time,
+            );
         }
         WinitEvent::Input(InputEvent::Keyboard { event }) => {
             let keycode = event.key_code();
-            let code: u32 = keycode.raw().saturating_sub(8);
-            let pressed = event.state() == KeyState::Pressed;
+            let key_state = event.state();
+            let time = event.time() as u32;
             let App {
                 state,
                 consumed_keys,
                 ..
             } = app;
-            let keyboard = state.keyboard.clone();
-            let (consumed, mods_changed) = keyboard.input_intercept::<bool, _>(
-                state,
-                keycode,
-                event.state(),
-                |state, mods, _| {
-                    state.held_mods = mods_mask(mods);
-                    if pressed {
-                        if code == KEY_ESC && !state.locked && state.dismiss_popup_grab() {
-                            consumed_keys.insert(code);
-                            return true;
-                        }
-                        tracing::debug!(code, held_mods = state.held_mods, "key press");
-                        if handle_keybind(state, code) {
-                            consumed_keys.insert(code);
-                            return true;
-                        }
-                        false
-                    } else {
-                        consumed_keys.remove(&code)
-                    }
-                },
-            );
-            if consumed {
-                return;
-            }
-            let serial = state.next_serial();
-            let time = event.time() as u32;
-            keyboard.input_forward(state, keycode, event.state(), serial, time, mods_changed);
+            keyboard_input(state, consumed_keys, keycode, key_state, time);
         }
         _ => {}
     }
