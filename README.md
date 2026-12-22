@@ -391,6 +391,15 @@ ai_url = ""       # address that answers while your model server runs, e.g. .../
 # openrouter_key_file = "~/.config/openrouter.key"   # shows the balance
 ```
 
+With `[animations.layer_open]` or `layer_close` in your config add this rule, or sora
+moves the panels a second time:
+
+```toml
+[[layer_rule]]
+namespace = "sora-shell-*"
+animate = false
+```
+
 The AI card on the left shows whether the model server at `ai_url` runs (checked
 every 15 seconds, with a notification when that changes; `ai_name` overrides the
 model name), and today's tokens of Claude Code and opencode from their local logs,
@@ -540,6 +549,10 @@ opacity = 0.95
 [[window_rule]]
 app_id = "mpv"
 workspace = 3
+
+[[layer_rule]]              # bars, launchers, notifications
+namespace = "sora-shell-*"  # exact, or the beginning and `*`
+animate = false             # for programs that move by themselves
 
 # Lock screen for ctrl+alt+l / `sora-cli lock`.
 [lock]

@@ -395,6 +395,15 @@ ai_url = ""       # dirección que responde mientras funciona el servidor de mod
 # openrouter_key_file = "~/.config/openrouter.key"   # muestra el saldo
 ```
 
+Si tu configuración tiene `[animations.layer_open]` o `layer_close`, añade esta regla;
+sin ella sora mueve los paneles por segunda vez:
+
+```toml
+[[layer_rule]]
+namespace = "sora-shell-*"
+animate = false
+```
+
 La tarjeta AI de la izquierda muestra si funciona el servidor de modelos de `ai_url`
 (cada 15 segundos, con aviso cuando cambia; `ai_name` sustituye el nombre) y los tokens
 de hoy de Claude Code y opencode según sus registros locales, sin lecturas de caché. La
@@ -553,6 +562,10 @@ opacity = 0.95
 [[window_rule]]
 app_id = "mpv"
 workspace = 3
+
+[[layer_rule]]              # barras, lanzadores, avisos
+namespace = "sora-shell-*"  # exacto, o el principio y `*`
+animate = false             # para programas que se mueven solos
 
 # Pantalla de bloqueo para ctrl+alt+l / `sora-cli lock`.
 [lock]

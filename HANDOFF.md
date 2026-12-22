@@ -1002,6 +1002,12 @@ Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
   VPN would count twice) for `Graph.qml`. `Processes.qml` reads /proc only while the
   panel is open; percent is of the whole machine, memory is `RssAnon`, and children
   with the same executable count as their first ancestor (browser helpers).
+- `[[layer_rule]]` (`config.rs` `LayerRule`, `anim.rs` `track_layers`): with
+  `layer_open = slide` sora slid the full-screen panel surfaces from the top while
+  the shell slid the panel from the side. The rule is generic; the core knows no
+  shell. The stand did not show it, because `layer_open` is off by default: test
+  the shell with these animations on as well. Restarting or reloading is not needed
+  for the rule, it is read when a surface appears.
 - Edges open after 500 ms. The `HoverHandler` that keeps a peeked panel open must be
   an ancestor of the buttons: as a sibling below them it lost the hover on every
   button, and the panel closed under the pointer.

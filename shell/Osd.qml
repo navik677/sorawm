@@ -135,7 +135,7 @@ Scope {
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "sora-osd"
+        WlrLayershell.namespace: "sora-shell-osd"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         // Clicks go through to the window below.
         mask: Region {}

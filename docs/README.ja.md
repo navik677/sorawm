@@ -380,6 +380,15 @@ ai_url = ""       # モデルサーバーの稼働中に応答するアドレス
 # openrouter_key_file = "~/.config/openrouter.key"   # 残高を表示
 ```
 
+設定に `[animations.layer_open]` や `layer_close` がある場合は、次のルールを追加してください。
+ないと sora がパネルを二重に動かします:
+
+```toml
+[[layer_rule]]
+namespace = "sora-shell-*"
+animate = false
+```
+
 左の AI カードは、`ai_url` のモデルサーバーが動いているか（15 秒ごとに確認し、変化を通知。
 `ai_name` でモデル名を上書き）と、Claude Code と opencode の今日のトークン数をローカルの
 ログから表示します（キャッシュ読み取りは除く）。Claude のリセット時刻は推定です。
@@ -535,6 +544,10 @@ opacity = 0.95
 [[window_rule]]
 app_id = "mpv"
 workspace = 3
+
+[[layer_rule]]              # バー、ランチャー、通知
+namespace = "sora-shell-*"  # 完全一致、または先頭と `*`
+animate = false             # 自分で動くプログラム向け
 
 # ctrl+alt+l / `sora-cli lock` 用のロック画面。
 [lock]

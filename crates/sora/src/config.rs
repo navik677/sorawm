@@ -338,6 +338,24 @@ impl WindowRule {
     }
 }
 
+/// A rule for layer surfaces: bars, launchers, notifications.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LayerRule {
+    /// Exact namespace, or its beginning followed by `*`.
+    pub namespace: String,
+    /// False for programs that move by themselves.
+    pub animate: Option<bool>,
+}
+
+impl LayerRule {
+    pub fn matches(&self, namespace: &str) -> bool {
+        match self.namespace.strip_suffix('*') {
+            Some(start) => namespace.starts_with(start),
+            None => namespace == self.namespace,
+        }
+    }
+}
+
 /// Parsed configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -353,6 +371,7 @@ pub struct Config {
     /// Default tiling algorithm for newly created workspaces.
     pub layout: LayoutMode,
     pub window_rules: Vec<WindowRule>,
+    pub layer_rules: Vec<LayerRule>,
     /// Commands executed once at compositor startup.
     pub autostart: Vec<String>,
     /// Stands in for `super` in every bind while sora runs nested, where the
@@ -377,6 +396,16 @@ impl Config {
         self.monitors
             .iter()
             .find(|m| m.name.is_empty() || m.name == "*" || m.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Whether sora animates layer surfaces with this namespace.
+    pub fn animates_layer(&self, namespace: &str) -> bool {
+        self.layer_rules
+            .iter()
+            .filter(|rule| rule.matches(namespace))
+            .filter_map(|rule| rule.animate)
+            .next_back()
+            .unwrap_or(true)
     }
 
     /// All window rules matching the given app_id/title, in config order.
@@ -548,6 +577,7 @@ pub fn default_config() -> Config {
         animations: AnimationsConfig::default(),
         layout: LayoutMode::Spiral,
         window_rules: Vec::new(),
+        layer_rules: Vec::new(),
         autostart: Vec::new(),
         nested_modifier: None,
         lock_command: default_locker(
@@ -804,6 +834,14 @@ pub fn load(path: &Path) -> Result<Config, String> {
         config.window_rules.push(rule);
     }
 
+    if let Some(rules) = doc.get("layer_rule").and_then(|r| r.as_array_of_tables()) {
+        config
+            .layer_rules
+            .extend(rules.iter().filter_map(parse_layer_rule));
+    } else if let Some(table) = doc.get("layer_rule").and_then(|r| r.as_table()) {
+        config.layer_rules.extend(parse_layer_rule(table));
+    }
+
     if let Some(autostart) = doc.get("autostart").and_then(|a| a.as_table())
         && let Some(commands) = autostart.get("exec-once").and_then(|v| v.as_array())
     {
@@ -1002,6 +1040,18 @@ fn parse_window_rule(table: &toml_edit::Table) -> Option<WindowRule> {
         return None;
     }
     Some(rule)
+}
+
+fn parse_layer_rule(table: &toml_edit::Table) -> Option<LayerRule> {
+    let namespace = table.get("namespace").and_then(|v| v.as_str());
+    let Some(namespace) = namespace.filter(|s| !s.is_empty()) else {
+        tracing::warn!("config: layer_rule without a namespace ignored");
+        return None;
+    };
+    Some(LayerRule {
+        namespace: namespace.to_string(),
+        animate: table.get("animate").and_then(|v| v.as_bool()),
+    })
 }
 
 /// Loads the config from `path`, falling back to defaults when missing.
@@ -1358,6 +1408,17 @@ mod tests {
             title = "scratch"
             workspace = 2
 
+            [[layer_rule]]
+            namespace = "shell-*"
+            animate = false
+
+            [[layer_rule]]
+            namespace = "shell-bar"
+            animate = true
+
+            [[layer_rule]]
+            animate = false
+
             [autostart]
             exec-once = ["quickshell -c sora", "swaybg -i wall.png"]
         "##;
@@ -1400,6 +1461,12 @@ mod tests {
         assert!(foot.matches("foot", "my scratch terminal"));
         assert!(!foot.matches("foot", "other"));
         assert_eq!(foot.workspace, Some(2));
+        // Later rules win; one without a namespace is ignored.
+        assert_eq!(config.layer_rules.len(), 2);
+        assert!(!config.animates_layer("shell-menu"));
+        assert!(config.animates_layer("shell-bar"));
+        assert!(config.animates_layer("shell"));
+        assert!(config.animates_layer("fuzzel"));
         assert_eq!(
             config.autostart,
             vec!["quickshell -c sora", "swaybg -i wall.png"]

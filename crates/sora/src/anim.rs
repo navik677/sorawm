@@ -315,6 +315,8 @@ pub struct LayerFx {
     pub surface: WlSurface,
     pub progress: Spring,
     pub animation: Animation,
+    /// False when a `[[layer_rule]]` leaves the movement to the program.
+    pub animated: bool,
     pub snapshot: Option<LayerSnapshot>,
 }
 
@@ -406,22 +408,28 @@ impl Sora {
     /// layers stay out of it: they are baked into the cached backdrop.
     fn track_layers(&mut self) {
         let animations = self.config.animations;
-        let mapped: Vec<WlSurface> = layer_map_for_output(&self.output)
+        let mapped: Vec<(WlSurface, bool)> = layer_map_for_output(&self.output)
             .layers()
             .filter(|layer| matches!(layer.layer(), WlrLayer::Top | WlrLayer::Overlay))
-            .map(|layer| layer.wl_surface().clone())
-            .filter(|surface| {
+            .map(|layer| {
+                let animated = self.config.animates_layer(layer.namespace());
+                (layer.wl_surface().clone(), animated)
+            })
+            .filter(|(surface, _)| {
                 with_renderer_surface_state(surface, |state| state.buffer().is_some())
                     .unwrap_or(false)
             })
             .collect();
         let gone: Vec<LayerFx> = self
             .layer_fx
-            .extract_if(.., |fx| !mapped.contains(&fx.surface))
+            .extract_if(.., |fx| {
+                !mapped.iter().any(|(surface, _)| *surface == fx.surface)
+            })
             .collect();
         for fx in gone {
             if let Some(snapshot) = fx.snapshot
                 && animations.layer_close.enabled
+                && fx.animated
                 && !self.locked
             {
                 self.closing_layers.push(ClosingLayer {
@@ -431,12 +439,15 @@ impl Sora {
                 });
             }
         }
-        for surface in mapped {
+        for (surface, animated) in mapped {
             if !self.layer_fx.iter().any(|fx| fx.surface == surface) {
+                let mut animation = animations.layer_open;
+                animation.enabled &= animated;
                 self.layer_fx.push(LayerFx {
                     surface,
-                    progress: Spring::appear(&animations.layer_open),
-                    animation: animations.layer_open,
+                    progress: Spring::appear(&animation),
+                    animation,
+                    animated,
                     snapshot: None,
                 });
             }
@@ -633,6 +644,24 @@ mod tests {
         server.destroy_last_layer();
         settle(&mut server);
         assert!(server.state.layer_fx.is_empty());
+    }
+
+    #[test]
+    fn a_layer_rule_leaves_the_movement_to_the_program() {
+        let mut server = TestServer::new();
+        all_on(&mut server);
+        server.state.config.layer_rules = vec![crate::config::LayerRule {
+            namespace: "*".into(),
+            animate: Some(false),
+        }];
+        server.layer_buffered(30, false);
+        server.state.step_animations(FRAME);
+        assert_eq!(server.state.layer_fx.len(), 1);
+        assert!(server.state.layer_fx[0].progress.settled());
+        assert!(!server.state.layer_fx[0].animated);
+        server.destroy_last_layer();
+        server.state.step_animations(FRAME);
+        assert!(server.state.closing_layers.is_empty());
     }
 
     #[test]

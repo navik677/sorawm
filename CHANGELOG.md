@@ -11,6 +11,8 @@
   past notifications on the right. Everything moves softly and turns around in the
   middle of a movement without a jerk. An AI card shows a local model server, today's tokens of Claude Code and
   opencode, and the OpenRouter balance. Look and colours follow your windows and wallpaper. Needs Quickshell.
+- **`[[layer_rule]]`**: `animate = false` keeps sora's layer animations away from
+  programs that move by themselves, chosen by `namespace`.
 - **Dragging tiles**: `drag_modifier` + left button lifts a tile and tiles it
   again where it is dropped; with the right button its nearest borders move
   (`spiral`). Clicks with the modifier held no longer reach a tiled window.

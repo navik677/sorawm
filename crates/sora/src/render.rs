@@ -832,7 +832,7 @@ pub fn build_scene(
                 let rect = Rectangle::new(loc, geom.size.to_physical_precise_round(scale));
                 let pose = fx.animation.pose(fx.progress.value, rect, size);
                 fx.snapshot = None;
-                if animations.layer_close.enabled || pose != Pose::IDENTITY {
+                if animations.layer_close.enabled && fx.animated || pose != Pose::IDENTITY {
                     let snapshot = LayerSnapshot {
                         order,
                         rect,

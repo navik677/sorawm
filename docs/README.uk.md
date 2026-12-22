@@ -382,6 +382,15 @@ ai_url = ""       # адреса, що відповідає, поки працю
 # openrouter_key_file = "~/.config/openrouter.key"   # показує баланс
 ```
 
+Якщо у вашому конфігу є `[animations.layer_open]` чи `layer_close`, додайте це правило,
+інакше sora рухатиме панелі вдруге:
+
+```toml
+[[layer_rule]]
+namespace = "sora-shell-*"
+animate = false
+```
+
 Картка AI ліворуч показує, чи працює сервер моделі за адресою `ai_url` (перевірка
 кожні 15 секунд і сповіщення про зміну; `ai_name` замінює назву моделі), та токени
 Claude Code й opencode за сьогодні з їхніх локальних логів, без читання кешу. Час
@@ -536,6 +545,10 @@ opacity = 0.95
 [[window_rule]]
 app_id = "mpv"
 workspace = 3
+
+[[layer_rule]]              # бари, запускачі, сповіщення
+namespace = "sora-shell-*"  # точно або початок і `*`
+animate = false             # для програм, що рухаються самі
 
 # Екран блокування для ctrl+alt+l / `sora-cli lock`.
 [lock]

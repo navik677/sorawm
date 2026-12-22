@@ -183,6 +183,13 @@ floating = true
 app_id = "mpv"
 workspace = 3
 
+# Layer surfaces are bars, launchers, notifications. `namespace` is exact or ends
+# in `*`; later rules win. sora-shell moves its panels itself: without this rule
+# [animations.layer_open] would move them a second time.
+[[layer_rule]]
+namespace = "sora-shell-*"
+animate = false
+
 # Commands run once when the compositor starts, with WAYLAND_DISPLAY
 # pointing at sora. They are not restarted on config reload.
 [autostart]
