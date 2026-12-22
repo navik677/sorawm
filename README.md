@@ -293,6 +293,10 @@ session installed.
 installed of `swaylock`, `hyprlock`, `gtklock` and `waylock`. Any
 `ext-session-lock-v1` client works.
 
+The lock screen always starts in the **first** layout of `[input.keyboard]
+layout`, so put the one your password is typed in first. Switching layouts works
+there as usual; unlocking brings the previous layout back.
+
 If the locker crashes, the session **stays locked** on a dark red screen, as
 the protocol requires. Press `ctrl+alt+l` to start the locker again (this
 shortcut always works there, even if it is not in your binds), or run

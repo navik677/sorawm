@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The lock screen starts in the first configured keyboard layout. Locking while
+  e.g. a Cyrillic layout was active made the locker reject the right password.
+  The previous layout returns on unlock.
+
 ## 0.2.0 (alpha), 2026-12-22
 
 The first tagged release. sora can now be the session you log in to, not only a

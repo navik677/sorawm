@@ -298,6 +298,11 @@ otra sesión instalada.
 instalado de `swaylock`, `hyprlock`, `gtklock` y `waylock`. Sirve cualquier
 cliente `ext-session-lock-v1`.
 
+La pantalla de bloqueo empieza siempre con la **primera** distribución de
+`[input.keyboard] layout`, así que pon primero la que usas para tu contraseña.
+Allí se puede cambiar de distribución como siempre; al desbloquear vuelve la
+anterior.
+
 Si el bloqueador falla, la sesión **sigue bloqueada** en una pantalla rojo
 oscuro, como exige el protocolo. Pulsa `ctrl+alt+l` para iniciarlo de nuevo (ahí
 este atajo funciona siempre, aunque no esté en tus atajos), o ejecuta

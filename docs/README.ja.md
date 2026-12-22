@@ -284,6 +284,10 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 `swaylock`・`hyprlock`・`gtklock`・`waylock` のうち最初に見つかったものです。
 `ext-session-lock-v1` クライアントなら何でも使えます。
 
+ロック画面は常に `[input.keyboard] layout` の**最初の**配列で始まります。
+パスワードの入力に使う配列を先頭に置いてください。配列の切替は通常どおり使え、
+ロックを解除すると元の配列に戻ります。
+
 ロッカーがクラッシュした場合、プロトコルの要求どおりセッションは暗い赤の画面
 で**ロックされたまま**になります。`ctrl+alt+l` でロッカーを再起動できます
 （この状態ではバインドに無くても常に有効）。別の TTY や SSH から

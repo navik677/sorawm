@@ -795,6 +795,10 @@ Owner decision: a crashed locker keeps the session locked, per spec.
 - `start_locker` runs `[lock] command` and is shared by the `lock` action, IPC
   `lock` and the built-in `ctrl+alt+l`. It refuses while a locker is alive and
   is debounced for 1 s. All other binds stay inert while locked.
+- Locking switches to the first xkb layout (`LockControl::layout` remembers the
+  old one, also across a locker crash) and unlocking restores it. Before that,
+  swaylock inherited e.g. `ua` and PAM rejected the password. The test checks
+  the `wl_keyboard.modifiers` group the locker receives.
 - `BackdropCache` (`render.rs`) keeps the background and Kawase textures. The
   key is id/commit/geometry/src/alpha of the background elements plus the clear
   colour; blur additionally depends on radius and passes.

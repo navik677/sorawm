@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    input::pointer::MotionEvent,
+    input::{keyboard::Layout, pointer::MotionEvent},
     reexports::{
         wayland_protocols::ext::session_lock::v1::server::{
             ext_session_lock_manager_v1::ExtSessionLockManagerV1,
@@ -40,6 +40,8 @@ pub struct LockControl {
     /// Whether the request being dispatched comes from `holder`.
     from_holder: bool,
     last_start: Option<Instant>,
+    /// Keyboard layout from before the lock, restored on unlock.
+    layout: Option<Layout>,
 }
 
 impl Sora {
@@ -113,6 +115,10 @@ impl SessionLockHandler for Sora {
         self.locked = true;
         self.lock_surfaces.clear();
         self.release_input();
+        // Passwords are typed in the first layout; a locker that comes up in
+        // e.g. Cyrillic rejects the right password. Switching still works.
+        let previous = self.set_keyboard_layout(Layout(0));
+        self.lock_control.layout.get_or_insert(previous);
         self.full_damage = true;
         confirmation.lock();
     }
@@ -124,7 +130,9 @@ impl SessionLockHandler for Sora {
             return;
         }
         self.locked = false;
-        self.lock_control = LockControl::default();
+        if let Some(layout) = std::mem::take(&mut self.lock_control).layout {
+            self.set_keyboard_layout(layout);
+        }
         self.lock_surfaces.clear();
         // Restore keyboard focus to the active workspace's window (the lock
         // surface held it while locked).
@@ -215,7 +223,7 @@ mod tests {
     use std::{os::unix::net::UnixStream, sync::Arc};
     use wayland_client::{
         Connection, EventQueue, QueueHandle, delegate_noop,
-        protocol::{wl_compositor, wl_output, wl_registry, wl_surface},
+        protocol::{wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_surface},
     };
     use wayland_protocols::ext::session_lock::v1::client::{
         ext_session_lock_manager_v1::ExtSessionLockManagerV1 as Manager,
@@ -228,6 +236,8 @@ mod tests {
         manager: Option<Manager>,
         compositor: Option<wl_compositor::WlCompositor>,
         output: Option<wl_output::WlOutput>,
+        /// Layout index from the last `wl_keyboard.modifiers`.
+        layout: Option<u32>,
         locked: bool,
         finished: bool,
     }
@@ -251,6 +261,10 @@ mod tests {
                     }
                     "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
                     "wl_output" => state.output = Some(registry.bind(name, 1, qh, ())),
+                    "wl_seat" => {
+                        let seat: wl_seat::WlSeat = registry.bind(name, 5, qh, ());
+                        seat.get_keyboard(qh, ());
+                    }
                     _ => {}
                 }
             }
@@ -286,7 +300,22 @@ mod tests {
             }
         }
     }
+    impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, ()> for Data {
+        fn event(
+            state: &mut Self,
+            _: &wl_keyboard::WlKeyboard,
+            event: wl_keyboard::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let wl_keyboard::Event::Modifiers { group, .. } = event {
+                state.layout = Some(group);
+            }
+        }
+    }
     delegate_noop!(Data: ignore Manager);
+    delegate_noop!(Data: ignore wl_seat::WlSeat);
     delegate_noop!(Data: ignore wl_compositor::WlCompositor);
     delegate_noop!(Data: ignore wl_output::WlOutput);
     delegate_noop!(Data: ignore wl_surface::WlSurface);
@@ -409,6 +438,44 @@ mod tests {
 
         owner.unlock(&mut server);
         assert!(!server.state.locked);
+    }
+
+    #[test]
+    fn password_is_typed_in_the_first_layout_and_the_old_one_comes_back() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        let state = &mut server.state;
+        state.config.input.keyboard.layout = "us,ua,ru".to_string();
+        let keyboard = state.keyboard.clone();
+        let config = smithay::input::keyboard::XkbConfig {
+            layout: "us,ua,ru",
+            ..Default::default()
+        };
+        keyboard.set_xkb_config(state, config).unwrap();
+        state.next_keyboard_layout();
+        assert!(state.keyboard_line.contains("layout=ua"));
+
+        let mut first = Locker::connect(&mut server);
+        first.lock(&mut server, true);
+        assert_eq!(first.data.layout, Some(0), "locker started in ua");
+        assert!(server.state.keyboard_line.contains("layout=us"));
+
+        // Switching still works on the lock screen.
+        server.state.next_keyboard_layout();
+        first.sync(&mut server);
+        assert_eq!(first.data.layout, Some(1));
+        server.state.next_keyboard_layout();
+
+        // A replacement locker starts in the first layout as well and does not
+        // forget the layout from before the lock.
+        drop(first);
+        server.pump();
+        let mut second = Locker::connect(&mut server);
+        second.lock(&mut server, true);
+        assert_eq!(second.data.layout, Some(0));
+        second.unlock(&mut server);
+        assert!(!server.state.locked);
+        assert!(server.state.keyboard_line.contains("layout=ua"));
     }
 
     #[test]

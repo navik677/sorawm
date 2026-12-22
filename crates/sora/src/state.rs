@@ -30,7 +30,9 @@ use smithay::{
     },
     input::{
         Seat, SeatHandler, SeatState,
-        keyboard::{KeyboardHandle, KeyboardTarget, KeysymHandle, ModifiersState},
+        keyboard::{
+            KeyboardHandle, KeyboardTarget, KeysymHandle, Layout as KeyboardLayout, ModifiersState,
+        },
         pointer::{
             AxisFrame, ButtonEvent, CursorImageStatus, Focus as PointerFocus,
             GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
@@ -661,6 +663,23 @@ impl Sora {
         let keyboard = self.keyboard.clone();
         keyboard.with_xkb_state(self, |mut context| context.cycle_next_layout());
         self.update_keyboard_line();
+    }
+
+    /// Activates `layout` if the keymap has it and returns the previous one.
+    pub fn set_keyboard_layout(&mut self, layout: KeyboardLayout) -> KeyboardLayout {
+        let keyboard = self.keyboard.clone();
+        let previous = keyboard.with_xkb_state(self, |mut context| {
+            let (previous, known) = {
+                let xkb = context.xkb().lock().unwrap();
+                (xkb.active_layout(), xkb.layouts().any(|l| l == layout))
+            };
+            if known && previous != layout {
+                context.set_layout(layout);
+            }
+            previous
+        });
+        self.update_keyboard_line();
+        previous
     }
 
     /// Drops windows whose toplevel died. Returns true if the map changed.
