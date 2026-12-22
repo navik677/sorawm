@@ -146,6 +146,7 @@ crates/
   sora-wlcs/            wlcs 互換性ゲートのハーネス
   test-client/          プロトコルプローブ: --lock, --toplevels, --inhibit
 packaging/              インストーラー、ログインセッション、ポータル設定
+shell/                  sora-shell: バー、ランチャー、サイドバー、通知
 examples/
   quickshell-sora-demo/ Gruvbox/amber のボトムバーと OSD（Quickshell）
   quickshell-sora-wallpaper/ 壁紙の選択画面（`sora-wallpaper pick`）
@@ -201,7 +202,8 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | プログラム | 用途 |
 | --- | --- |
 | `Xwayland` | X11 アプリケーション |
-| `quickshell` | バーと OSD |
+| `quickshell` | `sora-shell`、デモバー、壁紙の選択画面 |
+| `cliphist`、`wl-clipboard`、`wf-recorder` | `sora-shell` のクリップボード履歴と録画 |
 | `swaylock` | `sora-lock` の代わりのロック画面（または `hyprlock`、`gtklock`、`waylock`） |
 | `kitty` / `foot` | ターミナル、`alt+enter`（または `alacritty`、`wezterm`、`xterm`） |
 | `fuzzel` | ランチャー、`alt+d`（または `wofi`、`rofi`） |
@@ -228,7 +230,7 @@ packaging/install.sh
 ```
 
 これ一つで、release バイナリをビルドし、`sora`・`sora-cli`・`sora-lock`・
-`sora-wallpaper`・`sora-session` を `/usr/local/bin` にインストール（`sudo` を使用）、PAM サービス
+`sora-wallpaper`・`sora-shell`・`sora-session` を `/usr/local/bin` にインストール（`sudo` を使用）、PAM サービス
 `/etc/pam.d/sora-lock` を追加し、ログインマネージャー（SDDM、
 GDM、greetd フロントエンド）に **sora** セッションを登録し、既定の
 Gruvbox/amber 設定とバーを `~/.config` に作成します。既存のファイルは決して
@@ -355,6 +357,32 @@ on_change = "dunstctl reload"          # 任意。$WALLPAPER は画像
 | `~/.config/sora/theme/fuzzel.ini` | `fuzzel.ini` の先頭に `include=~/.config/sora/theme/fuzzel.ini`（独自の `[colors]` は不可） |
 | `~/.config/sora/theme/dunstrc` | `on_change` で `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` |
 | `~/.config/sora/theme/colors.json` | バーやスクリプト用 |
+
+### シェル: sora-shell
+
+[Quickshell](https://quickshell.outfoxxed.me/) で作られた sora 用のデスクトップ一式です:
+バー、ランチャー、通知、OSD、セッションメニュー、隠れた 2 つのサイドバー。
+枠は `[appearance]`、色は壁紙に従います。
+
+**ポインターを画面の端に移動**するとサイドバーが開き、離れると閉じます。左:
+カレンダー、メディア、システム負荷、天気。右: Wi-Fi、Bluetooth、おやすみモード、録画、
+音量、マイク、明るさ、通知。バーのクリックやキーで開いたパネルは、Esc か外側の
+クリックまで開いたままです。
+
+```toml
+[autostart]
+exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
+
+[shell]
+edges = true      # 画面の端でサイドバーを開く
+city = ""         # 天気。都市を設定したときだけ open-meteo.com に問い合わせる
+```
+
+`sora-shell` は通知デーモンでもあるため、dunst や mako と同時に起動しないでください。
+キー割り当て用: `sora-shell toggle パネル`（`launcher`、`clipboard`、`emoji`、
+`calculator`、`commands`、`dashboard`（左）、`sidebar`（右）、`session`）。ほかに
+`sora-shell quiet`、`clear`、`record`、`close`。
+ランチャーでは `=` が計算、`;` がクリップボード、`:` が絵文字、`>` がコマンドです。
 
 ### シェル付き（Quickshell デモバー）
 

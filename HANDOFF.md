@@ -981,7 +981,31 @@ Design: `docs/superpowers/specs/2026-12-22-tile-drag-design.md`.
   This is the way to test pointer input on a machine without ydotool/wlrctl.
 - Not run: the wlcs gate, a native DRM session.
 
+## sora-shell (2026-12-22)
+
+Design: `docs/superpowers/specs/2026-12-22-shell-design.md`.
+
+- `shell/` is a separate Quickshell program with its own code (Caelestia is GPL).
+  Singletons hold state (`Theme`, `Sora`, `System`, `Notifications`, `Panels`,
+  `Recorder`, `Weather`); `Drawer.qml` is the frame of every panel, `Edge.qml` the
+  strip that opens a sidebar. `Panels.pinned` tells a panel opened on purpose
+  (keyboard, click outside closes) from one opened at the edge (closes on leave).
+- `Theme.qml` reads `[appearance]` and `[shell]` from `config.toml` by lines.
+- Edge strips are on the Top layer, so fullscreen windows keep their edges.
+- It owns `org.freedesktop.Notifications`: dunst must not run beside it.
+- `emoji.txt` is generated from Python's `unicodedata`.
+- Test it with `dbus-run-session` in the headless cage and **without the system
+  bus** (`DBUS_SYSTEM_BUS_ADDRESS` to nowhere, stubs for `systemctl` and
+  `brightnessctl`): a click in the sidebar would change the owner's real Wi-Fi.
+  Under cage sora's window is a few pixels smaller than the output; aim inside it.
+- Checked that way: hover open/close on both sides, pinning, click outside, popups,
+  history, clear, program search, calculator, emoji, commands, media. Not verified:
+  joining Wi-Fi, pairing Bluetooth, volume sliders, tray, recording, weather
+  answers, the session actions, DRM.
+
 ## File map
+
+- `shell/` — `sora-shell`: `shell.qml` (entry, IPC), one file per part
 
 - `crates/sora-wallpaper/src/` — `main` (commands, swaybg), `library` (folder,
   thumbnails), `palette` (colours), `theme` (generated files)

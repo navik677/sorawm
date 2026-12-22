@@ -76,6 +76,8 @@ crates/
   sora-wlcs/            conformance gate harness (out-of-process cdylib)
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
+shell/                  sora-shell: bar, launcher, sidebars, notifications, OSD
+                        (Quickshell; separate program, needs only sora-cli)
 examples/
   quickshell-sora-demo/ demo bar shell (Quickshell) — lives outside the
                         compositor by design; shells are never compiled in

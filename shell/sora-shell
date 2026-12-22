@@ -1,0 +1,18 @@
+#!/bin/sh
+# sora-shell                 start the shell
+# sora-shell toggle PANEL    launcher, clipboard, emoji, calculator, commands,
+#                            dashboard, sidebar, session
+# sora-shell close | quiet | clear | record
+here=$(dirname "$(readlink -f "$0")")
+for dir in "$here/../share/sora/quickshell/sora-shell" "$here"; do
+    [ -f "$dir/shell.qml" ] && break
+done
+[ -f "$dir/shell.qml" ] || { echo "sora-shell: not installed; run packaging/install.sh" >&2; exit 1; }
+dir=$(readlink -f "$dir")
+case ${1-} in
+"") exec quickshell --no-duplicate -p "$dir" ;;
+toggle) [ $# = 2 ] && exec quickshell ipc -p "$dir" call shell toggle "$2" ;;
+close | quiet | clear | record) [ $# = 1 ] && exec quickshell ipc -p "$dir" call shell "$1" ;;
+esac
+sed -n '2,5s/^# //p' "$0" >&2
+exit 2

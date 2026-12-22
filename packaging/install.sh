@@ -50,13 +50,14 @@ portals=$destdir/usr/share/xdg-desktop-portal
 units=$destdir$prefix/lib/systemd/user
 
 if [ "$uninstall" = 1 ]; then
-    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-session" \
+    "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-shell" "$bin/sora-session" \
         "$destdir/etc/pam.d/sora-lock" \
         "$share/applications/sora.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
         "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
         "$share/sora/quickshell/sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Theme.qml" \
-        "$share/sora/quickshell/sora-wallpaper/shell.qml" "$share/sora/quickshell/sora-wallpaper/Theme.qml"
+        "$share/sora/quickshell/sora-wallpaper/shell.qml" "$share/sora/quickshell/sora-wallpaper/Theme.qml" \
+        "$share/sora/quickshell/sora-shell/"*.qml "$share/sora/quickshell/sora-shell/emoji.txt"
     echo "sora removed. Your configuration in ~/.config/sora was kept."
     exit 0
 fi
@@ -95,6 +96,10 @@ put 644 "$repo/examples/quickshell-sora-demo/Theme.qml" "$share/sora/quickshell/
 for name in shell Theme; do
     put 644 "$repo/examples/quickshell-sora-wallpaper/$name.qml" "$share/sora/quickshell/sora-wallpaper/$name.qml"
 done
+put 755 "$repo/shell/sora-shell" "$bin/sora-shell"
+for file in "$repo"/shell/*.qml "$repo/shell/emoji.txt"; do
+    put 644 "$file" "$share/sora/quickshell/sora-shell/${file##*/}"
+done
 
 [ -n "$destdir" ] && exit 0
 
@@ -106,12 +111,14 @@ echo
 echo "sora is installed. Log out and pick \"sora\" in your login manager,"
 echo "or run sora-session from a TTY."
 echo "Optional programs that are not installed:"
-have quickshell || missing "quickshell: the bar and the wallpaper picker"
+have quickshell || missing "quickshell: sora-shell, the demo bar and the wallpaper picker"
 have kitty foot alacritty wezterm xterm || missing "a terminal (kitty or foot): alt+enter"
 have fuzzel wofi rofi || missing "a launcher (fuzzel): alt+d"
 have Xwayland || missing "Xwayland: X11 applications"
 have swaybg || missing "swaybg: wallpaper (sora-wallpaper needs it)"
 have grim || missing "grim: screenshots"
+have cliphist || missing "cliphist, wl-clipboard: clipboard history in sora-shell"
+have wf-recorder || missing "wf-recorder: screen recording in sora-shell"
 have wpctl || missing "wpctl (wireplumber): volume keys"
 have brightnessctl || missing "brightnessctl: brightness keys"
 echo "  (end of list)"

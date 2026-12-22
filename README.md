@@ -157,6 +157,7 @@ crates/
   sora-wlcs/            wlcs conformance gate harness
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
+shell/                  sora-shell: bar, launcher, sidebars, notifications
 examples/
   quickshell-sora-demo/ warm Gruvbox/amber bottom bar and OSD (Quickshell)
   quickshell-sora-wallpaper/ the wallpaper picker (`sora-wallpaper pick`)
@@ -211,7 +212,8 @@ else is optional; `packaging/install.sh` lists most of what is missing.
 | Program | Used for |
 | --- | --- |
 | `Xwayland` | X11 applications |
-| `quickshell` | the bar and on-screen display |
+| `quickshell` | `sora-shell`, the demo bar, the wallpaper picker |
+| `cliphist`, `wl-clipboard`, `wf-recorder` | clipboard history and recording in `sora-shell` |
 | `swaylock` | another lock screen instead of `sora-lock` (or `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | terminal, `alt+enter` (or `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | launcher, `alt+d` (or `wofi`, `rofi`) |
@@ -238,7 +240,7 @@ packaging/install.sh
 ```
 
 One step: builds the release binaries and installs `sora`, `sora-cli`,
-`sora-lock`, `sora-wallpaper` and `sora-session` into `/usr/local/bin` (it asks for `sudo`), adds
+`sora-lock`, `sora-wallpaper`, `sora-shell` and `sora-session` into `/usr/local/bin` (it asks for `sudo`), adds
 the PAM service `/etc/pam.d/sora-lock`, registers the
 **sora** session for login managers (SDDM, GDM, greetd frontends) and creates
 the default Gruvbox/amber configuration and bar in `~/.config` — existing
@@ -365,6 +367,32 @@ Generated files, rewritten on every change:
 | `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` at the top of `fuzzel.ini`, without a `[colors]` section of its own |
 | `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` in `on_change` |
 | `~/.config/sora/theme/colors.json` | for bars and scripts |
+
+### The shell: sora-shell
+
+A complete desktop for sora, made with [Quickshell](https://quickshell.outfoxxed.me/):
+bar, launcher, notifications, on-screen display, session menu and two hidden
+sidebars. Frames follow `[appearance]`, colours follow the wallpaper.
+
+**Move the pointer to the edge of the screen** to open a sidebar; it closes when
+the pointer leaves it. Left: calendar, media, system load, weather. Right: Wi-Fi,
+Bluetooth, do not disturb, recording, volume, microphone, brightness, notifications.
+Opened by a click on the bar or a key, a panel stays until Esc or a click elsewhere.
+
+```toml
+[autostart]
+exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
+
+[shell]
+edges = true      # open the sidebars at the screen edges
+city = ""         # weather; asks open-meteo.com only when a city is set
+```
+
+`sora-shell` is also the notification daemon, so do not start dunst or mako with it.
+For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
+`calculator`, `commands`, `dashboard` (left), `sidebar` (right) or `session`; also
+`sora-shell quiet`, `clear`, `record`, `close`.
+In the launcher `=` calculates, `;` searches the clipboard, `:` emoji, `>` commands.
 
 ### With a shell (Quickshell demo bar)
 

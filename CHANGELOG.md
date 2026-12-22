@@ -4,6 +4,11 @@
 
 ### Added
 
+- **A complete shell**, `sora-shell`: bar, launcher (programs, calculator,
+  clipboard, emoji, commands), notifications, on-screen display, session menu and
+  two hidden sidebars that open at the screen edges: calendar, media, load and
+  weather on the left; Wi-Fi, Bluetooth, sliders and past notifications on the
+  right. Look and colours follow your windows and wallpaper. Needs Quickshell.
 - **Dragging tiles**: `drag_modifier` + left button lifts a tile and tiles it
   again where it is dropped; with the right button its nearest borders move
   (`spiral`). Clicks with the modifier held no longer reach a tiled window.
@@ -22,6 +27,8 @@
 
 ### Fixed
 
+- A pointer pushed to the right or bottom edge of the screen stays on the bar or
+  panel there.
 - A second mouse button pressed during a drag no longer ends it, and clients no
   longer get button releases without a press. Only left and right buttons drag.
 - Reloading the config no longer resets the tiling mode or keyboard layout chosen

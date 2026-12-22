@@ -153,6 +153,7 @@ crates/
   sora-wlcs/            обв'язка гейта конформансу wlcs
   test-client/          протокольні зонди: --lock, --toplevels, --inhibit
 packaging/              інсталятор, сесія для менеджера входу, портали
+shell/                  sora-shell: бар, запускач, бокові панелі, сповіщення
 examples/
   quickshell-sora-demo/ тепла нижня панель Gruvbox/amber та OSD (Quickshell)
   quickshell-sora-wallpaper/ вибір шпалер (`sora-wallpaper pick`)
@@ -207,7 +208,8 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | Програма | Для чого |
 | --- | --- |
 | `Xwayland` | застосунки X11 |
-| `quickshell` | бар і спливні індикатори |
+| `quickshell` | `sora-shell`, демо-бар, вибір шпалер |
+| `cliphist`, `wl-clipboard`, `wf-recorder` | історія буфера й запис екрана в `sora-shell` |
 | `swaylock` | інший екран блокування замість `sora-lock` (або `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | термінал, `alt+enter` (або `alacritty`, `wezterm`, `xterm`) |
 | `fuzzel` | лаунчер, `alt+d` (або `wofi`, `rofi`) |
@@ -234,7 +236,7 @@ packaging/install.sh
 ```
 
 Один крок: збирає release-бінарники, встановлює `sora`, `sora-cli`,
-`sora-lock`, `sora-wallpaper` і `sora-session` до `/usr/local/bin` (попросить `sudo`), додає
+`sora-lock`, `sora-wallpaper`, `sora-shell` і `sora-session` до `/usr/local/bin` (попросить `sudo`), додає
 PAM-сервіс `/etc/pam.d/sora-lock`, реєструє сесію **sora**
 для менеджерів входу (SDDM, GDM, фронтенди greetd) і створює стандартний
 конфіг та бар Gruvbox/amber у `~/.config` — наявні файли там ніколи не
@@ -357,6 +359,32 @@ on_change = "dunstctl reload"          # необов'язково; $WALLPAPER �
 | `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` на початку `fuzzel.ini`, без власної секції `[colors]` |
 | `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` в `on_change` |
 | `~/.config/sora/theme/colors.json` | для барів і скриптів |
+
+### Оболонка sora-shell
+
+Повноцінна оболонка для sora на [Quickshell](https://quickshell.outfoxxed.me/):
+бар, запускач, сповіщення, індикатори, меню сесії та дві приховані бокові панелі.
+Рамки беруться з `[appearance]`, кольори — зі шпалер.
+
+**Підведіть мишку до краю екрана**, щоб відкрити бокову панель; вона закриється,
+коли мишка її покине. Ліворуч: календар, музика, навантаження, погода. Праворуч:
+Wi-Fi, Bluetooth, «не турбувати», запис, гучність, мікрофон, яскравість, сповіщення.
+Відкрита кліком на барі чи клавішею панель лишається до Esc або кліку поза нею.
+
+```toml
+[autostart]
+exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
+
+[shell]
+edges = true      # відкривати бокові панелі від країв екрана
+city = ""         # погода; запит до open-meteo.com лише коли місто задано
+```
+
+`sora-shell` сама показує сповіщення, тож не запускайте поруч dunst чи mako.
+Для клавіш: `sora-shell toggle ПАНЕЛЬ`, де панель — `launcher`, `clipboard`, `emoji`,
+`calculator`, `commands`, `dashboard` (ліва), `sidebar` (права) або `session`; також
+`sora-shell quiet`, `clear`, `record`, `close`.
+У запускачі `=` рахує, `;` шукає в буфері, `:` — емодзі, `>` — команди.
 
 ### Із оболонкою (демо-бар Quickshell)
 
