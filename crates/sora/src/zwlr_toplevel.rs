@@ -21,7 +21,7 @@ use smithay::reexports::{
     },
 };
 
-use crate::layout::WindowId;
+use crate::{layout::WindowId, state::WindowStates};
 
 const MANAGER_VERSION: u32 = 3;
 
@@ -96,11 +96,15 @@ impl ZwlrHandle {
             .push(toplevel.downgrade());
     }
 
-    /// Current (maximized, minimized, fullscreen) flags, for forwarding
-    /// partial state changes from taskbar clients.
-    pub fn states(&self) -> (bool, bool, bool) {
+    /// Current window states, for forwarding partial state changes from
+    /// taskbar clients.
+    pub fn states(&self) -> WindowStates {
         let inner = self.inner.lock().unwrap();
-        (inner.maximized, inner.minimized, inner.fullscreen)
+        WindowStates {
+            maximized: inner.maximized,
+            fullscreen: inner.fullscreen,
+            minimized: inner.minimized,
+        }
     }
 
     pub fn send_title(&self, title: &str) {
@@ -272,13 +276,7 @@ pub trait ZwlrToplevelHandler:
 
     /// A taskbar client asked to change the window state (one of
     /// maximized/minimized/fullscreen); the other flags stay as they are.
-    fn zwlr_set_window_states(
-        &mut self,
-        window_id: WindowId,
-        maximized: bool,
-        minimized: bool,
-        fullscreen: bool,
-    );
+    fn zwlr_set_window_states(&mut self, window_id: WindowId, states: WindowStates);
 }
 
 impl<D: ZwlrToplevelHandler> GlobalDispatch<ZwlrForeignToplevelManagerV1, (), D>
@@ -353,28 +351,47 @@ impl<D: ZwlrToplevelHandler> Dispatch<ZwlrForeignToplevelHandleV1, ZwlrHandle, D
             // size setters stay ignored (the tiling layout is compositor-driven).
             // Maximizing or fullscreening a minimized window restores it.
             zwlr_foreign_toplevel_handle_v1::Request::SetMaximized => {
-                let (_, _, fs) = data.states();
-                state.zwlr_set_window_states(data.window_id(), true, false, fs);
+                let states = WindowStates {
+                    maximized: true,
+                    ..data.states()
+                };
+                state.zwlr_set_window_states(data.window_id(), states);
             }
             zwlr_foreign_toplevel_handle_v1::Request::UnsetMaximized => {
-                let (_, min, fs) = data.states();
-                state.zwlr_set_window_states(data.window_id(), false, min, fs);
+                let states = WindowStates {
+                    maximized: false,
+                    ..data.states()
+                };
+                state.zwlr_set_window_states(data.window_id(), states);
             }
             zwlr_foreign_toplevel_handle_v1::Request::SetMinimized => {
-                let (max, _, fs) = data.states();
-                state.zwlr_set_window_states(data.window_id(), max, true, fs);
+                let states = WindowStates {
+                    minimized: true,
+                    ..data.states()
+                };
+                state.zwlr_set_window_states(data.window_id(), states);
             }
             zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized => {
-                let (max, _, fs) = data.states();
-                state.zwlr_set_window_states(data.window_id(), max, false, fs);
+                let states = WindowStates {
+                    minimized: false,
+                    ..data.states()
+                };
+                state.zwlr_set_window_states(data.window_id(), states);
             }
             zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { .. } => {
-                let (max, _, _) = data.states();
-                state.zwlr_set_window_states(data.window_id(), max, false, true);
+                let states = WindowStates {
+                    fullscreen: true,
+                    minimized: false,
+                    ..data.states()
+                };
+                state.zwlr_set_window_states(data.window_id(), states);
             }
             zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
-                let (max, min, _) = data.states();
-                state.zwlr_set_window_states(data.window_id(), max, min, false);
+                let states = WindowStates {
+                    fullscreen: false,
+                    ..data.states()
+                };
+                state.zwlr_set_window_states(data.window_id(), states);
             }
             _ => {}
         }
@@ -387,5 +404,70 @@ impl<D: ZwlrToplevelHandler> Dispatch<ZwlrForeignToplevelHandleV1, ZwlrHandle, D
         data: &ZwlrHandle,
     ) {
         data.remove_instance(resource);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zwlr_foreign_toplevel_handle_v1::State;
+
+    fn handle() -> ZwlrHandle {
+        ZwlrHandle {
+            inner: Arc::new(Mutex::new(HandleInner {
+                window_id: 7,
+                title: "term".into(),
+                app_id: "foot".into(),
+                activated: false,
+                maximized: false,
+                minimized: false,
+                fullscreen: false,
+                instances: Vec::new(),
+                closed: false,
+            })),
+        }
+    }
+
+    #[test]
+    fn state_bytes_are_little_endian_u32_values() {
+        let bytes = state_bytes(&[State::Maximized, State::Activated]);
+        assert_eq!(bytes.len(), 8);
+        assert_eq!(&bytes[..4], &(State::Maximized as u32).to_le_bytes());
+        assert_eq!(&bytes[4..], &(State::Activated as u32).to_le_bytes());
+    }
+
+    #[test]
+    fn states_mirror_and_close_freezes_updates() {
+        let handle = handle();
+        assert_eq!(handle.window_id(), 7);
+        assert_eq!(handle.states(), WindowStates::default());
+        handle.send_states(true, false, true);
+        assert_eq!(
+            handle.states(),
+            WindowStates {
+                maximized: true,
+                fullscreen: true,
+                minimized: false,
+            }
+        );
+        handle.send_states(false, true, false);
+        assert_eq!(
+            handle.states(),
+            WindowStates {
+                maximized: false,
+                fullscreen: false,
+                minimized: true,
+            }
+        );
+        handle.send_closed();
+        handle.send_states(true, true, true);
+        assert_eq!(
+            handle.states(),
+            WindowStates {
+                maximized: false,
+                fullscreen: false,
+                minimized: true,
+            }
+        );
     }
 }

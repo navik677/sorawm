@@ -282,6 +282,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut clients: Vec<Client> = Vec::new();
     let start = Instant::now();
     let mut prev = start;
+    let render_debug = std::env::var_os("SORA_RENDER_DEBUG").is_some();
     // Key codes (evdev) whose press was consumed by a keybind: the matching
     // release must not leak to the focused client either.
     let mut consumed_keys: HashSet<u32> = HashSet::new();
@@ -589,9 +590,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .filter(|e| in_scene(e.workspace) && !e.minimized && !e.utility)
             {
-                if std::env::var_os("SORA_RENDER_DEBUG").is_some()
-                    && let Some(surface) = entry.window.wl_surface()
-                {
+                if render_debug && let Some(surface) = entry.window.wl_surface() {
                     use smithay::backend::renderer::utils::with_renderer_surface_state;
                     use smithay::reexports::wayland_server::Resource as _;
                     let info = with_renderer_surface_state(surface.as_ref(), |state| {

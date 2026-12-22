@@ -90,6 +90,14 @@ pub struct WindowEntry {
     pub dirty: bool,
 }
 
+/// Client/compositor-requested xdg toplevel states.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowStates {
+    pub maximized: bool,
+    pub fullscreen: bool,
+    pub minimized: bool,
+}
+
 /// Which edges a resize grab affects: top, bottom, left, right.
 pub type DragEdges = [bool; 4];
 
@@ -628,46 +636,55 @@ impl Sora {
         })
     }
 
-    /// `(id, maximized, fullscreen, minimized)` of the window owning
-    /// `surface`, for state-change requests that keep the other flags.
-    fn window_states_of(&self, surface: &WlSurface) -> Option<(WindowId, bool, bool, bool)> {
+    /// `(id, states)` of the window owning `surface`, for state-change
+    /// requests that keep the other flags.
+    fn window_states_of(&self, surface: &WlSurface) -> Option<(WindowId, WindowStates)> {
         self.window_index_by_surface(surface).map(|index| {
             let entry = &self.windows[index];
-            (entry.id, entry.maximized, entry.fullscreen, entry.minimized)
+            (
+                entry.id,
+                WindowStates {
+                    maximized: entry.maximized,
+                    fullscreen: entry.fullscreen,
+                    minimized: entry.minimized,
+                },
+            )
         })
     }
 
     /// Applies compositor-side window state (maximized/fullscreen/minimized):
     /// updates the pending xdg state bits, mirrors the flags into the zwlr
     /// taskbar handles and schedules a reconfigure. Geometry is reconciled on
-    /// the next layout pass: maximized/fullscreen windows take the whole
+    /// the next layout pass: fullscreen covers the output, maximized the
     /// tiling zone, minimized windows are not rendered or hit-tested.
-    pub fn set_window_states(
-        &mut self,
-        id: WindowId,
-        maximized: bool,
-        fullscreen: bool,
-        minimized: bool,
-    ) {
-        tracing::info!(id, maximized, fullscreen, minimized, "set_window_states");
+    pub fn set_window_states(&mut self, id: WindowId, states: WindowStates) {
+        tracing::info!(
+            id,
+            max = states.maximized,
+            fs = states.fullscreen,
+            min = states.minimized,
+            "set_window_states"
+        );
         let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) else {
             return;
         };
-        let changed = entry.maximized != maximized
-            || entry.fullscreen != fullscreen
-            || entry.minimized != minimized;
-        entry.maximized = maximized;
-        entry.fullscreen = fullscreen;
-        entry.minimized = minimized;
-        entry.zwlr.send_states(maximized, minimized, fullscreen);
+        let changed = entry.maximized != states.maximized
+            || entry.fullscreen != states.fullscreen
+            || entry.minimized != states.minimized;
+        entry.maximized = states.maximized;
+        entry.fullscreen = states.fullscreen;
+        entry.minimized = states.minimized;
+        entry
+            .zwlr
+            .send_states(states.maximized, states.minimized, states.fullscreen);
         if let Some(toplevel) = entry.window.toplevel() {
             toplevel.with_pending_state(|state| {
-                if maximized {
+                if states.maximized {
                     state.states.set(xdg_toplevel::State::Maximized);
                 } else {
                     state.states.unset(xdg_toplevel::State::Maximized);
                 }
-                if fullscreen {
+                if states.fullscreen {
                     state.states.set(xdg_toplevel::State::Fullscreen);
                 } else {
                     state.states.unset(xdg_toplevel::State::Fullscreen);
@@ -685,28 +702,33 @@ impl Sora {
     /// Toggles the focused window between maximized and tiled. Maximizing
     /// a minimized window restores it.
     pub fn toggle_maximized(&mut self) {
-        let Some((id, maximized, fullscreen, _)) = self.focused_flags() else {
+        let Some((id, mut states)) = self.focused_states() else {
             return;
         };
-        self.set_window_states(id, !maximized, fullscreen, false);
+        states.maximized = !states.maximized;
+        states.minimized = false;
+        self.set_window_states(id, states);
     }
 
     /// Toggles the focused window between fullscreen and tiled.
     pub fn toggle_fullscreen(&mut self) {
-        let Some((id, maximized, fullscreen, minimized)) = self.focused_flags() else {
+        let Some((id, mut states)) = self.focused_states() else {
             return;
         };
-        self.set_window_states(id, maximized, !fullscreen, minimized);
+        states.fullscreen = !states.fullscreen;
+        self.set_window_states(id, states);
     }
 
     /// Toggles the focused window between minimized and restored; restoring
     /// also refocuses (and raises) it.
     pub fn toggle_minimized(&mut self) {
-        let Some((id, maximized, fullscreen, minimized)) = self.focused_flags() else {
+        let Some((id, mut states)) = self.focused_states() else {
             return;
         };
-        self.set_window_states(id, maximized, fullscreen, !minimized);
-        if !minimized {
+        let was_minimized = states.minimized;
+        states.minimized = !was_minimized;
+        self.set_window_states(id, states);
+        if !was_minimized {
             // Restored: raise and refocus so it becomes visible and usable.
             if let Some(index) = self.windows.iter().position(|entry| entry.id == id) {
                 let serial = self.next_serial();
@@ -733,11 +755,18 @@ impl Sora {
         }
     }
 
-    /// `(id, maximized, fullscreen, minimized)` of the focused window, if any.
-    fn focused_flags(&self) -> Option<(WindowId, bool, bool, bool)> {
+    /// `(id, states)` of the focused window, if any.
+    fn focused_states(&self) -> Option<(WindowId, WindowStates)> {
         let id = self.focused_window()?;
         let entry = self.windows.iter().find(|entry| entry.id == id)?;
-        Some((id, entry.maximized, entry.fullscreen, entry.minimized))
+        Some((
+            id,
+            WindowStates {
+                maximized: entry.maximized,
+                fullscreen: entry.fullscreen,
+                minimized: entry.minimized,
+            },
+        ))
     }
 
     /// Begins a pointer grab on a floating window: `resize` false moves it,
@@ -1124,34 +1153,40 @@ impl XdgShellHandler for Sora {
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some((id, _, fullscreen, _)) = self.window_states_of(surface.wl_surface()) {
+        if let Some((id, mut states)) = self.window_states_of(surface.wl_surface()) {
             // Maximizing restores a minimized window.
-            self.set_window_states(id, true, fullscreen, false);
+            states.maximized = true;
+            states.minimized = false;
+            self.set_window_states(id, states);
         }
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some((id, _, fullscreen, minimized)) = self.window_states_of(surface.wl_surface()) {
-            self.set_window_states(id, false, fullscreen, minimized);
+        if let Some((id, mut states)) = self.window_states_of(surface.wl_surface()) {
+            states.maximized = false;
+            self.set_window_states(id, states);
         }
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
         // Single-output compositor: the requested output is always ours.
-        if let Some((id, maximized, _, minimized)) = self.window_states_of(surface.wl_surface()) {
-            self.set_window_states(id, maximized, true, minimized);
+        if let Some((id, mut states)) = self.window_states_of(surface.wl_surface()) {
+            states.fullscreen = true;
+            self.set_window_states(id, states);
         }
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        if let Some((id, maximized, _, minimized)) = self.window_states_of(surface.wl_surface()) {
-            self.set_window_states(id, maximized, false, minimized);
+        if let Some((id, mut states)) = self.window_states_of(surface.wl_surface()) {
+            states.fullscreen = false;
+            self.set_window_states(id, states);
         }
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
-        if let Some((id, maximized, fullscreen, _)) = self.window_states_of(surface.wl_surface()) {
-            self.set_window_states(id, maximized, fullscreen, true);
+        if let Some((id, mut states)) = self.window_states_of(surface.wl_surface()) {
+            states.minimized = true;
+            self.set_window_states(id, states);
         }
     }
 
@@ -1165,14 +1200,10 @@ impl XdgShellHandler for Sora {
 
     fn title_changed(&mut self, surface: ToplevelSurface) {
         let (title, _) = Self::toplevel_meta(surface.wl_surface());
-        let Some(entry) = self.windows.iter_mut().find(|entry| {
-            entry
-                .window
-                .wl_surface()
-                .is_some_and(|s| s.id() == surface.wl_surface().id())
-        }) else {
+        let Some(index) = self.window_index_by_surface(surface.wl_surface()) else {
             return;
         };
+        let entry = &mut self.windows[index];
         entry.title = title;
         entry.foreign.send_title(&entry.title);
         entry.foreign.send_done();
@@ -1181,14 +1212,10 @@ impl XdgShellHandler for Sora {
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
         let (_, app_id) = Self::toplevel_meta(surface.wl_surface());
-        let Some(entry) = self.windows.iter_mut().find(|entry| {
-            entry
-                .window
-                .wl_surface()
-                .is_some_and(|s| s.id() == surface.wl_surface().id())
-        }) else {
+        let Some(index) = self.window_index_by_surface(surface.wl_surface()) else {
             return;
         };
+        let entry = &mut self.windows[index];
         entry.app_id = app_id;
         entry.foreign.send_app_id(&entry.app_id);
         entry.foreign.send_done();
@@ -1321,11 +1348,12 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
         };
         // Activating a minimized window restores it.
         if self.windows[index].minimized {
-            let (maximized, fullscreen) = {
-                let entry = &self.windows[index];
-                (entry.maximized, entry.fullscreen)
+            let states = WindowStates {
+                maximized: self.windows[index].maximized,
+                fullscreen: self.windows[index].fullscreen,
+                minimized: false,
             };
-            self.set_window_states(window_id, maximized, fullscreen, false);
+            self.set_window_states(window_id, states);
         }
         let serial = self.next_serial();
         self.focus_window(index, serial);
@@ -1340,14 +1368,8 @@ impl crate::zwlr_toplevel::ZwlrToplevelHandler for Sora {
         }
     }
 
-    fn zwlr_set_window_states(
-        &mut self,
-        window_id: WindowId,
-        maximized: bool,
-        minimized: bool,
-        fullscreen: bool,
-    ) {
-        self.set_window_states(window_id, maximized, fullscreen, minimized);
+    fn zwlr_set_window_states(&mut self, window_id: WindowId, states: WindowStates) {
+        self.set_window_states(window_id, states);
     }
 }
 
