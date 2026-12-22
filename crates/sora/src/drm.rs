@@ -548,10 +548,12 @@ pub fn render_frame(
         .single_renderer(render_node)
         .map_err(|err| format!("drm renderer: {err:?}"))?;
     let gles: &mut GlesRenderer = renderer.as_mut();
-    let Some(prepared) = render::prepare_scene(state, gles, size, scale, render_debug, true) else {
+    let Some(mut prepared) = render::prepare_scene(state, gles, size, scale, render_debug, true)
+    else {
         return Ok(false);
     };
     crate::screencopy::capture_pending(state, gles, &prepared, size, scale);
+    render::warm_scene(state, gles, &mut prepared, scale);
     let clear_color = render::clear_color(state);
     let element = render::SceneElement::new(prepared, scale);
     let elements = [element];

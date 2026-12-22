@@ -156,6 +156,7 @@ impl App {
             }
         }
         self.follow_theme_mode();
+        self.state.tick_night();
 
         self.follow_parent_refresh();
         if let RenderBackend::Drm(drm) = &mut self.backend {
@@ -275,6 +276,12 @@ impl App {
         };
         // A new colour or gap must not undo what was switched at runtime.
         let old = std::mem::replace(&mut self.state.config, new_config);
+        if old.night.mode != self.state.config.night.mode {
+            self.state.night.chosen = None;
+        }
+        if old.night != self.state.config.night {
+            self.state.full_damage = true;
+        }
         let gap = self.state.config.gap;
         let (gaps_in, gaps_out) = self.state.config.gaps();
         let workspaces = self.state.config.workspaces;

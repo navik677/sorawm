@@ -82,13 +82,18 @@ impl ThemeMode {
     }
 
     pub fn now(self) -> Scheme {
-        let time = chrono::Local::now();
-        self.scheme_at(time.hour() * 60 + time.minute())
+        self.scheme_at(minutes_now())
     }
 }
 
+/// Minutes since midnight, local time.
+pub fn minutes_now() -> u32 {
+    let time = chrono::Local::now();
+    time.hour() * 60 + time.minute()
+}
+
 /// `HH:MM`, also with seconds
-fn parse_time(text: &str) -> Option<u32> {
+pub fn parse_time(text: &str) -> Option<u32> {
     let mut parts = text.trim().split(':');
     let (hours, minutes) = (parts.next()?, parts.next()?);
     let (hours, minutes): (u32, u32) = (hours.parse().ok()?, minutes.parse().ok()?);

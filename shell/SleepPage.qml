@@ -16,6 +16,27 @@ ColumnLayout {
         }
     }
     Card {
+        title: "NIGHT LIGHT"
+        Setting {
+            name: "Warm colours"
+            keys: ["night_light.mode"]
+            Choice {
+                options: ["off", "on", "auto"].map(mode => ({ text: mode.toUpperCase(), value: mode }))
+                value: Config.value("night_light.mode", "off")
+                onChosen: value => { Config.set("night_light.mode", value); Sora.call("nightlight", value); }
+            }
+        }
+        Setting { name: "Temperature"; detail: "Less is warmer"; keys: ["night_light.temperature"]; Slide { key: "night_light.temperature"; from: 1800; to: 6000; step: 100; fallback: 4000; unit: " K" } }
+        Setting {
+            name: "From, to"
+            detail: "With AUTO"
+            keys: ["night_light.from", "night_light.to"]
+            component Time: Field { pattern: /^([01]?\d|2[0-3]):[0-5]\d$/; onAccepted: text => Config.set(key, text); required property string key }
+            Time { key: "night_light.from"; value: Config.value(key, "21:00") }
+            Time { key: "night_light.to"; value: Config.value(key, "7:00") }
+        }
+    }
+    Card {
         title: "WHEN IDLE"
         After { name: "Lock"; key: "idle.lock" }
         After { name: "Turn the screen off"; key: "idle.screen_off" }

@@ -503,6 +503,7 @@ impl Sora {
 
     /// Advances all animations by `dt` seconds.
     pub fn step_animations(&mut self, dt: f64) {
+        self.step_night(dt);
         let mut changed = self.step_switcher(dt);
         let animations = self.config.animations;
         let focused = self.focused;
@@ -559,6 +560,7 @@ impl Sora {
     pub fn animating(&self) -> bool {
         let animations = &self.config.animations;
         self.layout_held
+            || self.night_fading()
             || self.ws_anim.is_some()
             || self.switcher.as_ref().is_some_and(|s| s.visibility() < 1.0)
             || !self.closing.is_empty()

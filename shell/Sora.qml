@@ -18,6 +18,9 @@ Singleton {
     property bool caps: false
     /// `[idle]` is held back.
     property bool awake: false
+    /// "off", "on" or "auto", and whether the night light is on now.
+    property string nightMode: "off"
+    property bool night: false
     /// `[appearance] theme_mode`: "light", "dark", "auto", or "none" without one.
     property string themeMode: "none"
     /// What it is now: "light" or "dark".
@@ -41,7 +44,12 @@ Singleton {
         } else if ((m = line.match(/^theme mode=(\S+) scheme=(\S+)$/))) {
             themeMode = m[1];
             scheme = m[2];
-        } else if ((m = line.match(/^awake (on|off)$/))) awake = m[1] === "on";
+        } else if ((m = line.match(/^awake (on|off)$/))) {
+            awake = m[1] === "on";
+        } else if ((m = line.match(/^nightlight mode=(\S+) on=(\S+)/))) {
+            nightMode = m[1];
+            night = m[2] === "true";
+        }
     }
 
     Process {

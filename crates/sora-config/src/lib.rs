@@ -15,7 +15,7 @@ use std::{
 
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, Value, value};
 
-pub use mode::{Scheme, ThemeMode};
+pub use mode::{Scheme, ThemeMode, minutes_now, parse_time};
 
 pub const CONFIG: &str = "config.toml";
 pub const OVERRIDES: &str = "overrides.toml";

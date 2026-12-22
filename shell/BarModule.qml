@@ -10,7 +10,7 @@ Loader {
     /// Space for the window title.
     property real room: 300
     readonly property var all: ({
-        launcher, workspaces, title, media, date, clock, weather, tray, recorder, awake, keyboard, profile, ai,
+        launcher, workspaces, title, media, date, clock, weather, tray, recorder, awake, night, keyboard, profile, ai,
         cpu, memory, battery, brightness, volume, network, messages, theme, settings, power
     })
     visible: item?.shown ?? false
@@ -143,6 +143,7 @@ Loader {
         }
     }
     Component { id: awake; BarItem { shown: Sora.awake; word: "AWAKE"; icon: "\uf0f4"; on: true; onClicked: Sora.call("awake", "off") } }
+    Component { id: night; BarItem { shown: Sora.nightMode !== "off"; word: Look.vertical ? "WRM" : "WARM"; icon: "\uf0eb"; on: Sora.night; onClicked: Sora.call("nightlight", "toggle") } }
     Component { id: recorder; BarItem { shown: Recorder.running; word: "REC"; icon: "\uf111"; on: true; tint: Theme.alert; onClicked: Recorder.toggle() } }
     Component {
         id: keyboard

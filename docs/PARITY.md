@@ -69,7 +69,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Colour picker | yes | yes | yes | missing | S | 1 |
 | Recording: whole screen | yes | yes | plugin | done | | |
 | Recording: region, sound | yes | yes | plugin | missing | S | 2 |
-| Night light, by hand and by time | yes | no | yes | missing: no gamma control either | M | 1 |
+| Night light, by hand and by time | yes | no | yes | done | | |
 | Zoom | yes | no | no | missing | M | 3 |
 | Brightness of external displays (ddcutil) | yes | yes | yes | missing | S | 3 |
 
@@ -120,7 +120,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Tiling, floating, scratchpad, rules, animations, blur | yes | yes | n/a | done | | |
 | Several monitors, hotplug | yes | yes | yes | missing: one output | XL | 1 |
 | Touchpad: swipe between workspaces, pinch for programs | yes | yes | n/a | missing: no gestures at all | M | 1 |
-| Gamma control protocol (wlsunset, gammastep) | yes | yes | n/a | missing | M | 2 |
+| Gamma control protocol (wlsunset, gammastep) | yes | yes | n/a | no: only wanted by programs for a night light, which is built in | | |
 | Global media keys without a config | yes | yes | n/a | missing: a new config must bind them | S | 1 |
 | Pin a floating window | yes | yes | n/a | missing | S | 2 |
 | Screen sharing (portal) | yes | yes | n/a | partial: through xdg-desktop-portal-wlr | S | 2 |

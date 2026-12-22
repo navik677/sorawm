@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Night light**: `[night_light]`, `sora-cli nightlight`, in the right panel and in the bar; by hand or by
+  the time of day. Screenshots keep the true colours.
 - **Idle**: `[idle]` locks, turns the screen off and suspends after a time without input; videos and
   `sora-cli awake on` hold it back. `sora-cli screen off`. The session is locked before every sleep.
 

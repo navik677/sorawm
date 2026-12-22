@@ -107,6 +107,12 @@ Drawer {
                 onToggled: Notifications.silent = !Notifications.silent
             }
             Switch {
+                name: "NIGHT LIGHT"
+                detail: Sora.nightMode === "auto" ? (on ? "On until morning" : "On in the evening") : on ? "Warm colours" : "Off"
+                on: Sora.night
+                onToggled: Sora.call("nightlight", "toggle")
+            }
+            Switch {
                 name: "AWAKE"
                 detail: on ? "No sleep, no lock" : "Sleeps when idle"
                 on: Sora.awake

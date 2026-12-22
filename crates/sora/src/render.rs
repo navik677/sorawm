@@ -213,6 +213,7 @@ pub struct ProgramSet {
     pub backdrop_mask: GlesTexProgram,
     pub border: GlesPixelProgram,
     pub shadow: GlesPixelProgram,
+    pub tint: GlesTexProgram,
 }
 
 pub struct RenderResources {
@@ -220,6 +221,8 @@ pub struct RenderResources {
     /// plain compositor path instead of producing an empty frame.
     pub programs: Option<ProgramSet>,
     pub backdrop: Option<BackdropCache>,
+    /// The whole picture, while the night light needs it.
+    finished: Option<GlesTexture>,
 }
 
 /// A fully built frame.
@@ -260,6 +263,8 @@ pub struct PreparedScene {
     pub blurred: Option<GlesTexture>,
     pub programs: Option<ProgramSet>,
     pub size: Size<i32, Physical>,
+    /// The scene in one texture and what it is multiplied with.
+    warm: Option<(GlesTexture, [f32; 3])>,
 }
 
 /// A full-screen render element used by the DRM output path; its `draw`
@@ -309,18 +314,7 @@ impl RenderElement<GlesRenderer> for SceneElement {
         _damage: &[Rectangle<i32, Physical>],
         _opaque_regions: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
-        match draw_prepared(frame, &self.prepared, self.scale) {
-            Ok(()) => Ok(()),
-            Err(err) => {
-                // Never leave a DRM commit empty because an effect failed:
-                // clear and draw the plain scene without blur/SDF effects.
-                warn_render_once(
-                    err,
-                    "effect compositing failed, falling back to plain frame",
-                );
-                draw_plain(frame, &self.prepared.scene, self.prepared.size, self.scale)
-            }
-        }
+        draw_final(frame, &self.prepared, self.scale)
     }
 }
 
@@ -438,6 +432,18 @@ void main() {
     c += tap(uv + vec2(o.x, -o.y)) * 2.0;
     c += tap(uv) * 4.0;
     gl_FragColor = (c / 16.0) * alpha;
+}
+"#;
+
+const TINT: &str = r#"
+//_DEFINES_
+precision mediump float;
+uniform sampler2D tex;
+uniform float alpha;
+uniform vec3 tint;
+varying vec2 v_coords;
+void main() {
+    gl_FragColor = texture2D(tex, v_coords) * vec4(tint, 1.0) * alpha;
 }
 "#;
 
@@ -606,6 +612,8 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
             UniformName::new("radius", UniformType::_1f),
         ],
     )?;
+    let tint = renderer
+        .compile_custom_texture_shader(TINT, &[UniformName::new("tint", UniformType::_3f)])?;
     Ok(ProgramSet {
         kawase_down,
         kawase_up,
@@ -613,6 +621,7 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
         backdrop_mask,
         border,
         shadow,
+        tint,
     })
 }
 
@@ -629,6 +638,7 @@ fn ensure_programs(state: &mut Sora, renderer: &mut GlesRenderer) -> Option<Prog
         state.render_resources = Some(RenderResources {
             programs,
             backdrop: None,
+            finished: None,
         });
     }
     state
@@ -1479,6 +1489,81 @@ pub fn prepare_scene(
         blurred,
         programs,
         size,
+        warm: None,
+    })
+}
+
+/// Draws the whole scene into a texture for the night light. After the
+/// screenshots: these keep the true colours.
+pub fn warm_scene(
+    state: &mut Sora,
+    renderer: &mut GlesRenderer,
+    prepared: &mut PreparedScene,
+    scale: Scale<f64>,
+) {
+    let tint = state.night_tint();
+    let Some(resources) = state.render_resources.as_mut() else {
+        return;
+    };
+    let kept = resources.finished.take();
+    let (Some(tint), true) = (tint, prepared.programs.is_some()) else {
+        return;
+    };
+    let size = prepared.size;
+    let draw = |renderer: &mut GlesRenderer| -> Result<GlesTexture, GlesError> {
+        let mut texture = match kept {
+            Some(texture) if (texture.size().w, texture.size().h) == (size.w, size.h) => texture,
+            _ => offscreen_texture(renderer, size)?,
+        };
+        let mut framebuffer = renderer.bind(&mut texture)?;
+        let mut frame = renderer.render(&mut framebuffer, size, Transform::Normal)?;
+        draw_prepared(&mut frame, prepared, scale)?;
+        let _ = frame.finish()?;
+        drop(framebuffer);
+        Ok(texture)
+    };
+    match draw(renderer) {
+        Ok(texture) => {
+            resources.finished = Some(texture.clone());
+            prepared.warm = Some((texture, tint));
+        }
+        Err(err) => warn_render_once(err, "night light failed; the picture stays as it is"),
+    }
+}
+
+/// The last step of a frame: the scene, or its texture with the night light.
+pub fn draw_final(
+    frame: &mut GlesFrame<'_, '_>,
+    prepared: &PreparedScene,
+    scale: Scale<f64>,
+) -> Result<(), GlesError> {
+    let full = Rectangle::from_size(prepared.size);
+    let drawn = match (&prepared.warm, &prepared.programs) {
+        (Some((texture, [r, g, b])), Some(programs)) => {
+            frame.clear(Color32F::BLACK, &[full]).and_then(|()| {
+                frame.render_texture_from_to(
+                    texture,
+                    Rectangle::from_size(texture.size().to_f64()),
+                    full,
+                    &[full],
+                    &[],
+                    Transform::Normal,
+                    1.0,
+                    Some(&programs.tint),
+                    &[Uniform::new("tint", UniformValue::_3f(*r, *g, *b))],
+                )
+            })
+        }
+        _ => draw_prepared(frame, prepared, scale),
+    };
+    drawn.or_else(|err| {
+        // Never leave a DRM commit empty because an effect failed: clear and
+        // draw the plain scene without blur/SDF effects.
+        warn_render_once(
+            err,
+            "effect compositing failed, falling back to plain frame",
+        );
+        draw_plain(frame, &prepared.scene, prepared.size, scale)
     })
 }
 
@@ -1687,19 +1772,14 @@ pub fn render_frame(
     }
     {
         let (renderer, mut framebuffer) = backend.bind()?;
-        let Some(prepared) = prepare_scene(state, renderer, size, scale, render_debug, false)
+        let Some(mut prepared) = prepare_scene(state, renderer, size, scale, render_debug, false)
         else {
             return Ok(false);
         };
         crate::screencopy::capture_pending(state, renderer, &prepared, size, scale);
+        warm_scene(state, renderer, &mut prepared, scale);
         let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
-        if let Err(err) = draw_prepared(&mut frame, &prepared, scale) {
-            warn_render_once(
-                err,
-                "effect compositing failed, falling back to plain frame",
-            );
-            draw_plain(&mut frame, &prepared.scene, size, scale)?;
-        }
+        draw_final(&mut frame, &prepared, scale)?;
         let _ = frame.finish()?;
     }
     finish_frame(state, start);
@@ -1810,6 +1890,7 @@ mod tests {
         cache.update_base(renderer, &scene, scale).unwrap();
         let background = cache.base;
         let prepared = PreparedScene {
+            warm: None,
             scene,
             background: Some(background),
             blurred: None,

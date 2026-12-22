@@ -209,6 +209,14 @@ default = "~/Pictures/wallpaper.png"   # until something is chosen
 # Runs after every change; $WALLPAPER is the picture.
 # on_change = "notify-send \"$WALLPAPER\""
 
+# Warmer colours: "on", "off" or "auto" between `from` and `to`. Screenshots keep
+# the true colours. `sora-cli nightlight toggle`.
+[night_light]
+mode = "off"
+temperature = 4000        # kelvin, 1800 to 6500; less is warmer
+from = "21:00"
+to = "7:00"
+
 # While nobody uses the computer; seconds, 0 = never. A video that plays and
 # `sora-cli awake on` hold it back.
 [idle]

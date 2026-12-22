@@ -506,6 +506,7 @@ pub struct Sora {
     pub screencopy: crate::screencopy::ScreencopyState,
     /// ext-idle-notify-v1 notifications.
     pub idle: crate::idle::Idle,
+    pub night: crate::night::Night,
     pub idle_notify: crate::idle_notify::IdleNotifyState,
     /// wp-cursor-shape-v1 global (kept alive for dispatch).
     #[allow(dead_code)]

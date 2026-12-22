@@ -146,6 +146,7 @@ crates/
     session_lock.rs     ext-session-lock ownership, locker restart
     xwayland.rs         Xwayland and X11 windows
     screencopy.rs       zwlr-screencopy (grim, wf-recorder)
+    night.rs            the night light
     idle.rs             [idle]: lock, screen off, suspend
     idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    zwlr-foreign-toplevel server
@@ -354,6 +355,20 @@ In a native session `sora-sleep-lock` locks the screen **before** the computer
 goes to sleep, whoever asked for it: the lid, the power key or `systemctl
 suspend`. `loginctl lock-session` works too. It needs `gdbus` (glib2).
 
+### Night light
+
+```toml
+[night_light]
+mode = "auto"             # on, off (the default), auto: between `from` and `to`
+temperature = 4000        # kelvin, 1800 to 6500; less is warmer
+from = "21:00"
+to = "7:00"
+```
+
+Built in, without `wlsunset`; it fades, works nested too, and screenshots keep the
+true colours. `sora-cli nightlight toggle`, NIGHT LIGHT in the right panel, or
+the settings. With `auto`, what you switch by hand holds until the next change.
+
 ### Wallpaper and colour theme
 
 ```sh
@@ -492,7 +507,7 @@ clock = "HH:mm"
 date = "ddd dd MMM"
 left = "workspaces title"
 middle = "date clock"
-right = "tray recorder awake keyboard profile ai cpu memory battery brightness volume network messages power"
+right = "tray recorder awake night keyboard profile ai cpu memory battery brightness volume network messages power"
 # also: launcher media weather theme settings
 
 [shell]
@@ -891,6 +906,7 @@ verbatim:
 | `sora-cli reload` | `ok` / `error: …` | Read the configuration now and report mistakes |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |
 | `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | Hold back everything in `[idle]` |
+| `sora-cli nightlight [on\|off\|auto\|toggle]` | `nightlight mode=… on=… temperature=…` | Warm colours |
 | `sora-cli screen [on\|off\|toggle]` | `screen on\|off` | The display; any input turns it on |
 | `sora-cli exit` | `ok` | Quit sora |
 | `sora-cli version` | `sora X.Y.Z` | Version |

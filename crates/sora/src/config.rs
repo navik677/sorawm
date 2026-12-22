@@ -397,6 +397,7 @@ pub struct Config {
     /// parent compositor keeps Super for itself.
     pub nested_modifier: Option<Modifier>,
     pub idle: crate::idle::IdleConfig,
+    pub night: crate::night::NightConfig,
     /// Shell command of the ext-session-lock client (`[lock] command`).
     pub lock_command: String,
     pub binds: Vec<Bind>,
@@ -490,6 +491,7 @@ pub fn default_config() -> Config {
         autostart: Vec::new(),
         nested_modifier: None,
         idle: Default::default(),
+        night: Default::default(),
         lock_command: default_locker(
             std::env::current_exe()
                 .ok()
@@ -794,6 +796,9 @@ pub fn load(path: &Path) -> Result<Config, String> {
         }
     }
 
+    if let Some(night) = doc.get("night_light").and_then(|n| n.as_table_like()) {
+        config.night = crate::night::NightConfig::parse(night);
+    }
     if let Some(idle) = doc.get("idle").and_then(|i| i.as_table_like()) {
         config.idle = crate::idle::IdleConfig::parse(idle);
     }

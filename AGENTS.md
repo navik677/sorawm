@@ -65,6 +65,7 @@ crates/
     layout.rs             pure spiral/master/grid engine — NO wayland deps, unit-tested
     xwayland.rs           Xwayland and X11 windows
     screencopy.rs         zwlr-screencopy
+    night.rs              night light: schedule, colour temperature, fade
     idle.rs               [idle]: lock, screen off, suspend, `awake`
     idle_notify.rs        ext-idle-notify
     zwlr_toplevel.rs      zwlr-foreign-toplevel-manager server

@@ -15,7 +15,7 @@ use std::{
 
 use calloop::{LoopHandle, PostAction, generic::Generic};
 
-use crate::{App, layout::LayoutMode, state::Sora};
+use crate::{App, layout::LayoutMode, night::Mode, state::Sora};
 
 /// Maximum bytes accepted for a single request line.
 const MAX_REQUEST_BYTES: usize = 1024;
@@ -41,7 +41,7 @@ struct Subscriber {
     last: [String; EVENTS],
 }
 
-const EVENTS: usize = 6;
+const EVENTS: usize = 7;
 
 /// One line for each thing that subscribers are told about.
 fn event_lines(state: &Sora) -> [String; EVENTS] {
@@ -52,6 +52,7 @@ fn event_lines(state: &Sora) -> [String; EVENTS] {
         state.keyboard_line.clone(),
         theme_line(state),
         awake_line(state),
+        state.night_line(),
     ]
 }
 
@@ -423,6 +424,21 @@ fn process(state: &mut Sora, request: &str) -> String {
                 None => "error: awake needs on|off|toggle".to_string(),
             },
         },
+        "nightlight" => {
+            if let Some(word) = parts.next() {
+                let mode = match (word, state.night.on) {
+                    ("toggle", true) => Some(Mode::Off),
+                    ("toggle", false) => Some(Mode::On),
+                    _ => Mode::parse(word),
+                };
+                if mode.is_none() {
+                    return "error: nightlight needs on|off|auto|toggle".to_string();
+                }
+                state.night.chosen = mode;
+                state.tick_night();
+            }
+            state.night_line()
+        }
         "screen" => {
             if let Some(word) = parts.next() {
                 match switch(word, !state.screen_off()) {

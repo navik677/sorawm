@@ -16,6 +16,7 @@ mod idle_notify;
 mod input;
 mod ipc;
 mod layout;
+mod night;
 mod render;
 mod screencopy;
 mod session_lock;
@@ -270,6 +271,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         viewporter_state,
         screencopy: crate::screencopy::ScreencopyState::new(&dh),
         idle: Default::default(),
+        night: Default::default(),
         idle_notify: crate::idle_notify::IdleNotifyState::new(&dh),
         shortcuts_inhibit:
             smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Sora>(
