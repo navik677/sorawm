@@ -7,8 +7,8 @@
 ![Status](https://img.shields.io/badge/status-alpha%200.1-orange.svg)
 
 > **⚠️ Alpha 0.1** — early pre-release software. Expect bugs, rough edges and
-> breaking changes. It is already usable as a nested daily driver, but do not
-> wire it into your login manager as *the* session yet.
+> breaking changes. It works as a nested daily driver and ships an
+> experimental native DRM/KMS + libinput session backend (`sora --drm`).
 
 A tiling Wayland compositor with animations, written in Rust on top of
 [smithay](https://github.com/Smithay/smithay).
@@ -123,8 +123,10 @@ toplevels + the IPC socket. Nothing shell-specific is compiled in.
 
 ### Requirements
 
-- Linux with a Wayland session (sora currently runs **nested**, inside an
-  existing session — the development and daily-driver setup)
+- Linux; runs both nested inside an existing Wayland/X11 session (winit
+  backend) and natively on DRM/KMS + libinput via libseat/logind (`--drm`)
+- For the native session: a seat/logind session on an active TTY or xdg
+  seat manager, and a GPU with KMS support
 - Recent stable Rust (edition 2024 → Rust **1.85+**; developed on 1.100)
 - System libraries (Fedora):
 
@@ -170,6 +172,29 @@ WAYLAND_DISPLAY=sora-0 kitty
 Logs default to `info`; override with `RUST_LOG`, e.g. `RUST_LOG=sora=debug`.
 
 A desktop entry for nested trial runs ships in `packaging/sora.desktop`.
+
+### Native session (DRM/KMS + libinput)
+
+```sh
+sora --drm            # or SORA_BACKEND=drm sora
+```
+
+This acquires the DRM device and input devices through `libseat`/logind and
+drives the primary connected output directly (single GPU/single output in this
+alpha). It must run from the **active TTY login** (or via a display-manager
+session), not from inside an existing graphical session. A helper and a
+Wayland session desktop entry are provided:
+
+```sh
+packaging/sora-session.sh                 # from a TTY login
+sudo install -m644 packaging/sora-session.desktop \
+  /usr/share/wayland-sessions/sora.desktop   # show up in a login manager
+```
+
+Hot-plugging outputs, multi-GPU and dmabuf/EGL client paths are not yet
+implemented in the native backend; clients fall back to `wl_shm`. Nested mode
+remains the recommended development/daily setup until the native backend has
+had real-hardware testing.
 
 ### With a shell (Quickshell demo bar)
 

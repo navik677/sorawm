@@ -464,9 +464,19 @@ file map. The roadmap (milestones M0–M6) lives in
   first layout; hidden-workspace moves configure target tile size.
   Regression test added.
 
+- Native session backend (2026-12-22): `54dbdc7` adds `drm.rs` with
+  libseat/logind session, DRM/KMS output via DrmOutputManager + GbmGlesBackend
+  (GpuManager), libinput input, VBlank frame recycling, session pause/resume,
+  and `sora --drm` / `SORA_BACKEND=drm` selection; `RenderBackend` enum in
+  `app.rs` routes rendering to winit or DRM. Packaging: `sora-session.sh` and
+  `sora-session.desktop`. Nested winit path verified via headless cage
+  screenshot after the render/input refactor. Real-hardware DRM test pending
+  (must be started from active TTY or display manager; do not launch from the
+  nested session as it would compete for DRM master).
+
 ## Next
 
-- Remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor
+- Test native DRM session from a real TTY; remaining ideas (`STATUS.md`): DRM/libinput backend for true multi-monitor
   + hardware touchpad settings, xdg-decoration negotiation, wlcs gate re-run
   with the external binary, Xwayland/portal/blur backlog.
 - M6 is functionally complete (idle-inhibit, wlcs conformance gate green,

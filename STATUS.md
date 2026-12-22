@@ -129,6 +129,20 @@ below.
   windows get their actual target tile size in the initial configure.
   Regression test covers two maximized tiled windows staying side-by-side.
 
+## Native session backend (2026-12-22)
+
+- [x] `drm.rs` + `sora --drm` / `SORA_BACKEND=drm`: libseat session, primary
+  DRM device via udev, GBM/EGL rendering (GbmGlesBackend + GpuManager),
+  `DrmOutputManager`/`DrmOutput` scanout with page-flip/VBlank handling,
+  libinput keyboard/pointer/touchpad-axis input, session pause/resume,
+  renderer abstraction (`RenderBackend::Winit` / `RenderBackend::Drm`),
+  shared calloop sources (DRM notifier, session notifier, libinput).
+- [x] Packaging: `packaging/sora-session.sh`,
+  `packaging/sora-session.desktop` (Wayland session entry).
+- [ ] Native backend not yet exercised on real hardware from this
+  environment; next: test from TTY, dmabuf/EGL client protocol, multi-output
+  hotplug, multi-GPU.
+
 ## Remaining / future work
 
 - [ ] True multi-monitor and DRM/libinput backend (winit nested backend
