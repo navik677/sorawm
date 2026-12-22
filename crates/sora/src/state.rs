@@ -371,23 +371,19 @@ impl Sora {
             .then_some(id)
     }
 
-    /// Moves focus to the next/previous window of the active workspace.
-    ///
-    /// The cycle follows a stable order — tiled windows in layout tree order
-    /// followed by floating windows ordered by id — so changing focus (which
-    /// raises the focused window in z-order) never reshuffles the cycle.
+    /// Visible windows of `workspace` in a stable focus order: tiled windows
+    /// in layout tree order followed by floating windows ordered by id.
     /// Minimized and utility windows are skipped.
-    pub fn cycle_focus(&mut self, delta: i32, serial: Serial) {
-        let workspace = self.active_workspace;
-        let visible = |id: WindowId, windows: &[WindowEntry]| {
-            windows.iter().any(|entry| {
+    fn focus_order(&self, workspace: usize) -> Vec<WindowId> {
+        let visible = |id: WindowId| {
+            self.windows.iter().any(|entry| {
                 entry.id == id && entry.workspace == workspace && !entry.minimized && !entry.utility
             })
         };
         let mut order: Vec<WindowId> = self.layouts[workspace]
             .order()
             .into_iter()
-            .filter(|id| visible(*id, &self.windows))
+            .filter(|id| visible(*id))
             .collect();
         let mut floating: Vec<WindowId> = self
             .windows
@@ -403,6 +399,32 @@ impl Sora {
                 order.push(id);
             }
         }
+        order
+    }
+
+    /// Drops keyboard focus and clears activation on every window.
+    fn clear_focus(&mut self, serial: Serial) {
+        self.focused = None;
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, None, serial);
+        for entry in &mut self.windows {
+            if entry.window.set_activated(false)
+                && let Some(toplevel) = entry.window.toplevel()
+            {
+                toplevel.send_configure();
+            }
+            entry.zwlr.send_activated(false);
+        }
+    }
+
+    /// Moves focus to the next/previous window of the active workspace.
+    ///
+    /// The cycle follows a stable order — tiled windows in layout tree order
+    /// followed by floating windows ordered by id — so changing focus (which
+    /// raises the focused window in z-order) never reshuffles the cycle.
+    /// Minimized and utility windows are skipped.
+    pub fn cycle_focus(&mut self, delta: i32, serial: Serial) {
+        let order = self.focus_order(self.active_workspace);
         if order.is_empty() {
             return;
         }
@@ -481,9 +503,7 @@ impl Sora {
             return;
         }
         // No focus there: drop keyboard focus entirely.
-        self.focused = None;
-        let keyboard = self.keyboard.clone();
-        keyboard.set_focus(self, None, serial);
+        self.clear_focus(serial);
     }
 
     /// Toggles the focused window between tiled and floating.
@@ -746,6 +766,11 @@ impl Sora {
     }
 
     /// Moves the focused window of the active workspace to `index`.
+    ///
+    /// Floating windows stay floating (they are not inserted into the target
+    /// layout tree). When the focused window leaves the active workspace,
+    /// focus advances to another visible window there (or is dropped); the
+    /// per-workspace focus memory is kept in sync on both ends.
     pub fn move_focused_to_workspace(&mut self, index: usize) {
         if index >= self.layouts.len() {
             return;
@@ -753,22 +778,45 @@ impl Sora {
         let Some(id) = self.focused_window() else {
             return;
         };
-        let Some(entry) = self.windows.iter().find(|entry| entry.id == id) else {
+        let Some(pos) = self.windows.iter().position(|entry| entry.id == id) else {
             return;
         };
-        let from = entry.workspace;
+        let from = self.windows[pos].workspace;
         if from == index {
             return;
         }
-        self.layouts[from].remove(id);
-        let focus = self.layouts[index].focus();
-        let orientation = self.insert_orientation(index);
-        self.layouts[index].insert(id, focus, orientation);
-        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == id) {
-            entry.workspace = index;
-            entry.dirty = true;
+        let floating = self.windows[pos].floating;
+        if !floating {
+            self.layouts[from].remove(id);
+            let focus = self.layouts[index].focus();
+            let orientation = self.insert_orientation(index);
+            self.layouts[index].insert(id, focus, orientation);
         }
-        if from == self.active_workspace || index == self.active_workspace {
+        self.windows[pos].workspace = index;
+        self.windows[pos].dirty = true;
+        if self.workspace_focus[index].is_none_or(|focused| {
+            !self
+                .windows
+                .iter()
+                .any(|entry| entry.id == focused && entry.workspace == index)
+        }) {
+            self.workspace_focus[index] = Some(id);
+        }
+        if self.workspace_focus[from] == Some(id) {
+            self.workspace_focus[from] = None;
+        }
+        if from == self.active_workspace {
+            let serial = self.next_serial();
+            if let Some(next_id) = self.focus_order(self.active_workspace).into_iter().next() {
+                if let Some(next_pos) = self.windows.iter().position(|entry| entry.id == next_id) {
+                    self.focus_window(next_pos, serial);
+                }
+            } else {
+                self.clear_focus(serial);
+            }
+            self.layout_dirty = true;
+            self.full_damage = true;
+        } else if index == self.active_workspace {
             self.layout_dirty = true;
             self.full_damage = true;
         }
