@@ -193,8 +193,7 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
 - **シェル側で必要な変更**:
   1. 他コンポジタ固有のワークスペースプロバイダを、`sora-cli workspaces`
      （`active=N count=M`、**0 始まり**）のポーリングと
-     `sora-cli workspace N`（**0 始まり**）での切り替えに置き換える
-     （現在のデモバーには `STATUS.md` 記録済みの off-by-one バグあり）。
+     `sora-cli workspace N`（**0 始まり**）での切り替えに置き換える。
   2. アクティブウィンドウ表示を `ToplevelManager`（イベント駆動で推奨）
      または `sora-cli activewindow` に、閉じる／フォーカス操作を
      `sora-cli` または `ToplevelHandle` 要求に置き換える。
@@ -208,11 +207,8 @@ WAYLAND_DISPLAY=sora-0 quickshell -c sora-demo
   - ポップアップ／メニュー（`xdg_popup` grab と `reposition_request`）
     はスタブのため、カレンダーやドロップダウン、トレイメニューが
     正しく動かない場合があります。
-  - layer-shell のキーボードインタラクティビティは未実装のため、
-    ランチャーが自動で入力フォーカスを得られない場合があります。
   - IPC イベントストリームはまだないため、ワークスペース表示は
     タイマー（0.5〜1 秒など）でポーリングする必要があります。
-  - 最大化ウィンドウが現在バーと重なります（`apply_layout` の既知バグ）。
   - `Background`/`Bottom` レイヤーが通常ウィンドウより先にヒット判定
     されます。
 
@@ -312,10 +308,10 @@ arg = 1             # 0 始まりのワークスペースインデックス
 ### ウィンドウ状態
 
 クライアントは `xdg_toplevel` 経由で maximize / fullscreen / minimize を
-要求できます; sora はそれらを適用します（maximized と fullscreen は
-タイリングゾーンを満たす; 最小化されたウィンドウは非表示で入力を
-スキップ）し、フラグを `zwlr_foreign_toplevel_management_v1` 経由で
-タスクバーへミラーリングします。
+要求できます; sora はそれらを適用します（maximized はバーより下のタイリングゾーン、
+fullscreen は出力全体を覆い、最小化ウィンドウは非表示・入力対象外）し、
+フラグを `zwlr_foreign_toplevel_management_v1` 経由でタスクバーへ
+ミラーリングします。
 
 ## IPC
 

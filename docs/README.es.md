@@ -208,9 +208,7 @@ sistema, barra de tareas) pueden adaptarse a sora con cambios pequeños:
 - **Cambios necesarios en el shell**:
   1. Reemplazar el proveedor de espacios de trabajo específico de otro
      compositor por sondeo de `sora-cli workspaces` (`active=N count=M`,
-     **base 0**) y cambio mediante `sora-cli workspace N` (**base 0**; la
-     barra de demostración tiene actualmente un error off-by-one registrado
-     en `STATUS.md`).
+     **base 0**) y cambio mediante `sora-cli workspace N` (**base 0**).
   2. Reemplazar los widgets de ventana activa por `ToplevelManager`
      (basado en eventos, recomendado) o `sora-cli activewindow`, y las
      acciones de cierre/foco por `sora-cli` o peticiones `ToplevelHandle`.
@@ -224,13 +222,8 @@ sistema, barra de tareas) pueden adaptarse a sora con cambios pequeños:
   - Los popups/menús (`xdg_popup` grab y `reposition_request`) siguen
     siendo stubs, así que calendarios, desplegables y menús de bandeja
     pueden fallar.
-  - La interactividad de teclado en layer-shell no se gestiona de forma
-    explícita, por lo que los lanzadores pueden no recibir foco de texto
-    automáticamente.
   - Aún no hay flujo de eventos IPC; los widgets de espacios de trabajo
     deben consultar periódicamente (por ejemplo, cada 0.5–1 s).
-  - Las ventanas maximizadas se solapan actualmente con las barras (error
-    conocido en `apply_layout`).
   - Las capas `Background`/`Bottom` se comprueban antes que las ventanas
     normales para eventos de puntero.
 
@@ -333,9 +326,9 @@ una sesión independiente mediante entradas `[[bind]]`.
 ### Estados de ventana
 
 Los clientes pueden pedir maximizar / pantalla completa / minimizar mediante
-`xdg_toplevel`; sora los aplica (maximizado y pantalla completa llenan la
-zona de mosaico; las ventanas minimizadas se ocultan y omiten la entrada) y
-refleja los estados a las barras de tareas mediante
+`xdg_toplevel`; sora los aplica (maximizado llena la zona de mosaico bajo
+las barras, pantalla completa cubre toda la salida; las ventanas minimizadas
+se ocultan y omiten la entrada) y refleja los estados a las barras de tareas mediante
 `zwlr_foreign_toplevel_management_v1`.
 
 ## IPC

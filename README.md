@@ -184,8 +184,7 @@ adapted to sora with small changes:
 - **Changes needed in the shell**:
   1. Replace any compositor-specific workspace provider with polling
      `sora-cli workspaces` (returns `active=N count=M`, **0-based**) and
-     switching via `sora-cli workspace N` (**0-based**; note the demo bar
-     currently has a known off-by-one bug tracked in `STATUS.md`).
+     switching via `sora-cli workspace N` (**0-based**).
   2. Replace active-window widgets with `ToplevelManager` (event-driven,
      preferred) or `sora-cli activewindow`, and close/focus actions with
      `sora-cli` or `ToplevelHandle` requests.
@@ -198,12 +197,8 @@ adapted to sora with small changes:
 - **Current caveats to expect** (tracked in `STATUS.md`):
   - Popups/menus (`xdg_popup` grabs and `reposition_request`) are still
     stubs, so calendar popouts, dropdowns, and tray menus may misbehave.
-  - Layer-shell keyboard interactivity is not handled explicitly, so
-    overlay launchers may not receive text input focus automatically.
   - There is no IPC event stream yet; workspace widgets must poll
     (e.g. a 0.5–1 s timer).
-  - Maximized windows currently overlap top/left bars (known bug in
-    `apply_layout`).
   - `Background`/`Bottom` layers are hit-tested before normal windows.
 
 Start from a lightweight bar/shell config rather than a heavily coupled
@@ -302,9 +297,9 @@ standalone session via `[[bind]]` entries.
 ### Window states
 
 Clients may request maximized / fullscreen / minimized via `xdg_toplevel`;
-sora applies them (maximized and fullscreen fill the tiling zone;
-minimized windows are hidden and skip input) and mirrors the flags to
-taskbars through `zwlr_foreign_toplevel_management_v1`.
+sora applies them (maximized fills the tiling zone below bars, fullscreen
+covers the whole output, minimized windows are hidden and skip input) and
+mirrors the flags to taskbars through `zwlr_foreign_toplevel_management_v1`.
 
 ## IPC
 
