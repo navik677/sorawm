@@ -40,7 +40,7 @@ Singleton {
     property size top: Qt.size(0, 0)
 
     /// Prefixes that make the launcher something else.
-    readonly property var modes: ({ clipboard: ";", emoji: ":", commands: ">", calculator: "=", web: "?" })
+    readonly property var modes: ({ clipboard: ";", emoji: ":", commands: ">", calculator: "=", web: "?", translate: "@" })
 
     function open(name) {
         const mode = modes[name];

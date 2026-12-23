@@ -11,6 +11,8 @@ ColumnLayout {
         Setting { name: "Keep notifications"; detail: "Over a restart, for a week"; keys: ["shell.notification_history"]; Toggle { key: "shell.notification_history" } }
         Setting { name: "Web search"; detail: "%s: what was typed. Empty: none"; keys: ["shell.search"]; Field { value: Config.value("shell.search", "https://duckduckgo.com/?q=%s"); pattern: /^(https?:\/\/\S*%s\S*)?$/; onAccepted: text => Config.set("shell.search", text) } }
         Setting { name: "City"; detail: "For the weather"; keys: ["shell.city"]; Field { value: Config.value("shell.city", ""); hint: "None: no weather"; onAccepted: text => Config.set("shell.city", text) } }
+        Setting { name: "Calendars"; detail: "ics files, folders or addresses, with commas between"; keys: ["shell.calendars"]; Field { value: Config.value("shell.calendars", ""); hint: "~/.calendars, https://…"; onAccepted: text => Config.set("shell.calendars", text) } }
+        Setting { name: "Translate to"; detail: "alt+space, then @"; keys: ["shell.translate_to"]; Field { value: Config.value("shell.translate_to", ""); hint: Translator.language; onAccepted: text => Config.set("shell.translate_to", text) } }
     }
     Card {
         title: "SCREENSHOTS"

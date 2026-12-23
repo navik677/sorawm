@@ -94,20 +94,24 @@ Singleton {
             said.push({ role: message.mine ? "user" : "assistant", content: message.text });
         }
         const body = { stream: true, messages: said };
-        if (model) body.model = model;
-        const quoted = text => '"' + text.replace(/[\r\n]/g, "").replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
-        request.input = [
-            "url = " + quoted(url + "/chat/completions"),
-            'header = "Content-Type: application/json"',
-            key ? "header = " + quoted("Authorization: Bearer " + key) : "",
-            "data-binary = " + quoted(JSON.stringify(body))
-        ].join("\n") + "\n";
+        request.input = curl(body);
         request.fresh = "";
         request.other = "";
         request.answering = false;
         request.stopped = false;
         request.stdinEnabled = true;
         request.running = true;
+    }
+    /// What `curl -K -` reads to send this to the server.
+    function curl(body) {
+        if (model) body.model = model;
+        const quoted = text => '"' + text.replace(/[\r\n]/g, "").replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+        return [
+            "url = " + quoted(url + "/chat/completions"),
+            'header = "Content-Type: application/json"',
+            key ? "header = " + quoted("Authorization: Bearer " + key) : "",
+            "data-binary = " + quoted(JSON.stringify(body))
+        ].join("\n") + "\n";
     }
     function stop() { request.stopped = true; request.signal(15); }
     function clear() { if (busy) stop(); messages.clear(); problem = ""; }

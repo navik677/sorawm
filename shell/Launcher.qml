@@ -1,5 +1,5 @@
 // Programs, and behind a prefix: `=` calculator, `;` clipboard, `:` emoji,
-// `>` commands, `?` web search.
+// `>` commands, `?` web search, `@` translation.
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -42,6 +42,8 @@ Drawer {
         { text: "chat", detail: "Ask a language model", act: () => Panels.open("chat") },
         { text: "timer", detail: "25 minutes", act: () => Desk.start(25) },
         { text: "keys", detail: "All key combinations", act: () => Panels.open("keys") },
+        { text: "song", detail: "Which song is playing", act: () => Songs.possible ? Songs.listen() : System.tell("Songs", "This needs songrec") },
+        { text: "keyboard", detail: "On-screen keyboard", act: () => { if (!Osk.toggle()) System.tell("On-screen keyboard", "This needs wvkbd"); } },
         { text: "bar", detail: "Hide or show the bar", act: () => Panels.barFlipped = !Panels.barFlipped },
         { text: "record", detail: "Start or stop recording the screen", act: () => Recorder.toggle() },
         { text: "wipe clipboard", detail: "Forget everything copied", run: ["sh", "-c", 'cliphist wipe; rm -rf -- "$1"', "sh", pictures] },
@@ -95,6 +97,12 @@ Drawer {
             const picture = text.match(/^\[\[ binary data (.+) (png|jpe?g|webp|bmp|gif) (\d+)x(\d+) \]\]$/);
             return { text: picture ? picture[3] + " × " + picture[4] : text, detail: picture ? picture[1] : "", entry: line, picture: picture ? line.slice(0, at) : "" };
         });
+        if (mode === "@") {
+            if (!typed || !Translator.possible) return [];
+            if (Translator.source !== typed) return [{ text: "Translate to " + Translator.language, detail: "Enter", ask: typed }];
+            if (Translator.busy) return [{ text: "…", detail: "Translating" }];
+            return Translator.answer ? [{ text: Translator.answer, detail: "Enter copies", copy: Translator.answer }] : [{ text: Translator.problem, detail: "Enter: again", ask: typed }];
+        }
         if (mode === "?") return words ? [web(typed)] : [];
         if (mode === ":") return emoji.filter(line => words.split(/\s+/).every(word => line.includes(word))).slice(0, 60)
             .map(line => { const at = line.indexOf(" "); return { text: line.slice(at + 1), symbol: line.slice(0, at), copy: line.slice(0, at) }; });
@@ -136,6 +144,8 @@ Drawer {
 
     function use(result) {
         if (!result) return;
+        if (result.ask) { Translator.ask(result.ask); return; }
+        if (mode === "@" && !result.copy) return;
         if (result.panel) { Panels.open(result.panel); return; }
         Panels.close();
         if (result.app) {
@@ -267,7 +277,7 @@ Drawer {
         id: note
         anchors { horizontalCenter: parent.horizontalCenter; bottom: searchBar.top; bottomMargin: 18 }
         visible: launcher.results.length === 0
-        text: launcher.mode === "=" ? "Type a calculation, like 2^10 / 3" : launcher.mode === "?" ? "Type what to search for" : "Nothing found"
+        text: launcher.mode === "=" ? "Type a calculation, like 2^10 / 3" : launcher.mode === "?" ? "Type what to search for" : launcher.mode === "@" ? (Translator.possible ? "Type what to translate" : "Needs translate-shell, or a model for the chat") : "Nothing found"
         color: Theme.muted
     }
     Rectangle {
@@ -298,7 +308,7 @@ Drawer {
                 else if (event.key === Qt.Key_PageDown) list.currentIndex = Math.min(list.count - 1, list.currentIndex + launcher.rows);
                 else event.accepted = false;
             }
-            Label { visible: !search.text; text: "Search   = calc   ; clipboard   : emoji   > commands   ? web"; color: Theme.muted; width: parent.width; font { pixelSize: 14; bold: false } }
+            Label { visible: !search.text; text: "Search   = calc   ; clipboard   : emoji   > commands   ? web   @ translate"; color: Theme.muted; width: parent.width; font { pixelSize: 14; bold: false } }
         }
     }
 }
