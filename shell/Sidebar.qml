@@ -17,7 +17,7 @@ Drawer {
     /// Network that waits for its password.
     property string asking: ""
     readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
-    onOpenChanged: if (open) System.readVpns(); else { list = ""; asking = ""; }
+    onOpenChanged: if (open) { System.readVpns(); Displays.look(); } else { list = ""; asking = ""; }
     readonly property var vpn: System.vpns.find(vpn => vpn.active) ?? null
 
     readonly property var networks: (System.wifi?.networks.values ?? []).slice()
@@ -181,6 +181,7 @@ Drawer {
             Small { visible: !!System.wifi || !!sidebar.adapter; text: "AIRPLANE"; on: System.airplane; onClicked: System.setAirplane(!System.airplane) }
             Small { text: "SNIP"; onClicked: Shots.begin("copy") }
             Small { text: "COLOUR"; onClicked: Shots.begin("colour") }
+            Small { visible: Osk.program !== ""; text: "KEYS"; on: Osk.shown; onClicked: Osk.toggle() }
             Small { visible: Recorder.available; text: Recorder.running ? "STOP" : "RECORD"; on: Recorder.running; tint: on ? Theme.alert : Theme.accent; onClicked: Recorder.running ? Recorder.stop() : Shots.begin("record") }
         }
 
@@ -344,7 +345,7 @@ Drawer {
         }
 
         Card {
-            visible: !!System.output || !!System.input || System.brightness >= 0
+            visible: !!System.output || !!System.input || System.brightness >= 0 || Displays.list.length > 0
             Meter {
                 visible: !!System.output
                 name: "VOL"
@@ -371,6 +372,17 @@ Drawer {
                 interactive: true
                 value: Math.max(0, System.brightness)
                 onMoved: value => System.setBrightness(value)
+            }
+            Repeater {
+                // By number: a new list must not take the slider out of the hand.
+                model: Displays.list.length
+                ColumnLayout {
+                    required property int index
+                    readonly property var display: Displays.list[index]
+                    spacing: 2
+                    Label { text: parent.display?.name ?? ""; color: Theme.muted; font { pixelSize: 11; bold: false } }
+                    Meter { name: "BRI"; interactive: true; value: parent.display?.value ?? 0; onMoved: value => Displays.setBrightness(parent.display, value) }
+                }
             }
             Fold {
                 open: sidebar.list === "sound"
