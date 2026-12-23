@@ -214,6 +214,7 @@ pub struct ProgramSet {
     pub border: GlesPixelProgram,
     pub shadow: GlesPixelProgram,
     pub tint: GlesTexProgram,
+    pub rounded: GlesTexProgram,
 }
 
 pub struct RenderResources {
@@ -468,6 +469,44 @@ void main() {
 }
 "#;
 
+/// The surfaces of a window without its corners. The place comes from the pixel of the
+/// frame, as every surface has texture coordinates of its own. What hangs out of the
+/// window, like a menu, stays whole.
+const ROUNDED: &str = r#"
+//_DEFINES_
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+uniform float alpha;
+uniform vec2 rect_loc;
+uniform vec2 rect_size;
+uniform float radius;
+varying vec2 v_coords;
+void main() {
+    vec2 p = abs(gl_FragCoord.xy - rect_loc - rect_size * 0.5);
+    float r = min(radius, min(rect_size.x, rect_size.y) * 0.5);
+    vec2 q = p - (rect_size * 0.5 - vec2(r));
+    float mask = 1.0;
+    if (q.x > 0.0 && q.y > 0.0 && q.x < r && q.y < r)
+        mask = 1.0 - smoothstep(-0.75, 0.75, length(q) - r);
+    vec4 color = texture2D(tex, v_coords);
+#if defined(NO_ALPHA)
+    color = vec4(color.rgb, 1.0);
+#endif
+    gl_FragColor = color * alpha * mask;
+}
+"#;
+
 const CORNER_MASK: &str = r#"
 //_DEFINES_
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -635,6 +674,14 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
     )?;
     let tint = renderer
         .compile_custom_texture_shader(TINT, &[UniformName::new("tint", UniformType::_3f)])?;
+    let rounded = renderer.compile_custom_texture_shader(
+        ROUNDED,
+        &[
+            UniformName::new("rect_loc", UniformType::_2f),
+            UniformName::new("rect_size", UniformType::_2f),
+            UniformName::new("radius", UniformType::_1f),
+        ],
+    )?;
     Ok(ProgramSet {
         kawase_down,
         kawase_up,
@@ -643,6 +690,7 @@ fn compile_programs(renderer: &mut GlesRenderer) -> Result<ProgramSet, GlesError
         border,
         shadow,
         tint,
+        rounded,
     })
 }
 
@@ -1260,14 +1308,25 @@ fn draw_overview(
         };
         let Some(clip) = clip else { continue };
         let map = |rect| window.map.rect(rect);
-        draw_mapped(frame, &window.elements, scale, map, Some(clip))?;
+        let radius = window.radius(scene.border_radius);
+        with_corners(frame, programs, whole, radius, panel.output.size, |frame| {
+            draw_mapped(frame, &window.elements, scale, map, Some(clip))
+        })?;
+        // One that reaches out of its workspace is cut off straight.
+        let radius = if clip == whole { radius } else { 0.0 };
         if let Some(programs) = programs.filter(|_| width > 0.0) {
             let (color, width) = if panel.window == Some(index) {
                 (panel.border_color, width)
             } else {
                 (panel.outline_color, width / 2.0)
             };
-            draw_frame(frame, programs, clip, (0.0, width.max(1.0)), (color, 1.0))?;
+            draw_frame(
+                frame,
+                programs,
+                clip,
+                (radius, width.max(1.0)),
+                (color, 1.0),
+            )?;
         }
     }
     Ok(())
@@ -1331,6 +1390,54 @@ fn draw_elements(
     scale: Scale<f64>,
 ) -> Result<(), GlesError> {
     draw_mapped(frame, elements, scale, |geometry| geometry, None)
+}
+
+/// Cuts the corners off everything that `draw` puts on the frame as a texture.
+fn with_corners<'a, 'b>(
+    frame: &mut GlesFrame<'a, 'b>,
+    programs: Option<&ProgramSet>,
+    rect: Rectangle<i32, Physical>,
+    radius: f32,
+    size: Size<i32, Physical>,
+    draw: impl FnOnce(&mut GlesFrame<'a, 'b>) -> Result<(), GlesError>,
+) -> Result<(), GlesError> {
+    let Some(programs) = programs.filter(|_| radius > 0.0) else {
+        return draw(frame);
+    };
+    // Where the rectangle is in the buffer, whose first line is at the bottom of the
+    // coordinates of the shader.
+    let rect = frame.transformation().transform_rect_in(rect, &size);
+    let vec2 = |x: i32, y: i32| UniformValue::_2f(x as f32, y as f32);
+    frame.override_default_tex_program(
+        programs.rounded.clone(),
+        vec![
+            Uniform::new("rect_loc", vec2(rect.loc.x, rect.loc.y)),
+            Uniform::new("rect_size", vec2(rect.size.w, rect.size.h)),
+            Uniform::new("radius", UniformValue::_1f(radius)),
+        ],
+    );
+    let drawn = draw(frame);
+    frame.clear_tex_program_override();
+    drawn
+}
+
+impl WindowGroup {
+    /// The radius of the corners as large as the window is drawn.
+    fn radius(&self, radius: f32) -> f32 {
+        let drawn = self.map.rect(self.rect).size.w as f32;
+        radius * drawn / self.rect.size.w.max(1) as f32
+    }
+
+    /// Something in it is a plain colour, which no texture shader reaches.
+    fn has_solid(&self) -> bool {
+        self.elements.iter().any(|element| match element {
+            SoraRenderElement::Solid(_) => true,
+            SoraRenderElement::Surface(surface) => {
+                matches!(surface.texture(), WaylandSurfaceTexture::SolidColor(_))
+            }
+            _ => false,
+        })
+    }
 }
 
 /// Draws a window's surfaces, placed and clipped as its group demands.
@@ -1845,15 +1952,25 @@ pub fn draw_prepared(
             )?;
         }
 
-        draw_group(frame, group, scale)?;
+        let programs = prepared.programs.as_ref();
+        with_corners(frame, programs, rect, radius, size, |frame| {
+            draw_group(frame, group, scale)
+        })?;
 
         if group.dim > 0.0 {
-            let shade = Color32F::new(0.0, 0.0, 0.0, group.dim * group.fade);
-            Frame::draw_solid(frame, rect, &damage, shade)?;
+            let shade = Color32F::new(0.0, 0.0, 0.0, group.dim);
+            match programs {
+                Some(programs) => {
+                    let filled = f32::MAX.sqrt();
+                    draw_frame(frame, programs, rect, (radius, filled), (shade, group.fade))?;
+                }
+                None => Frame::draw_solid(frame, rect, &damage, shade * group.fade)?,
+            }
         }
 
-        // Restore the sharp background in the rounded corner cut-outs.
+        // The next best thing for plain colours: the background over their corners.
         if radius > 0.0
+            && group.has_solid()
             && has_background
             && let (Some(programs), Some(background)) = (&prepared.programs, &prepared.background)
         {
@@ -2200,6 +2317,104 @@ mod tests {
         }
         for (x, y) in [(110, 80), (110, 42), (110, 117), (62, 80), (157, 80)] {
             assert_eq!(pixel(&pixels, x, y), [255, 0, 0], "inside {x},{y}");
+        }
+    }
+
+    #[test]
+    fn corners_show_the_window_below_whatever_way_the_output_is_turned() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let (size, scale) = (Size::<i32, Physical>::from(SIZE), Scale::from(1.0));
+        let programs = compile_programs(&mut renderer).unwrap();
+        let window = |renderer: &mut GlesRenderer, color, rect: Rectangle<i32, Physical>| {
+            let mut texture = offscreen_texture(renderer, rect.size).unwrap();
+            let mut framebuffer = renderer.bind(&mut texture).unwrap();
+            let mut frame = renderer
+                .render(&mut framebuffer, rect.size, Transform::Normal)
+                .unwrap();
+            let all = Rectangle::from_size(rect.size);
+            frame.clear(color, &[all]).unwrap();
+            frame.finish().unwrap().wait().unwrap();
+            drop(framebuffer);
+            WindowGroup {
+                rect,
+                elements: vec![SoraRenderElement::Snapshot(SnapshotElement {
+                    id: Id::new(),
+                    src: Rectangle::from_size(texture.size().to_f64()),
+                    texture,
+                    geometry: rect,
+                    transform: Transform::Normal,
+                    alpha: 1.0,
+                })],
+                floating: false,
+                border_color: color,
+                fade: 1.0,
+                map: Affine::IDENTITY,
+                clip: false,
+                dim: 0.0,
+            }
+        };
+        let green = Color32F::new(0.0, 1.0, 0.0, 1.0);
+        let below = window(&mut renderer, green, Rectangle::from_size(size));
+        let above = window(
+            &mut renderer,
+            RED,
+            Rectangle::new((60, 40).into(), (100, 60).into()),
+        );
+        let scene = Scene {
+            background: Vec::new(),
+            windows: vec![below, above],
+            overlay: Vec::new(),
+            in_front: 0,
+            switcher: None,
+            overview: None,
+            clear_color: BLUE,
+            border_width: 0.0,
+            border_radius: 20.0,
+        };
+        let mut cache = BackdropCache::new(&mut renderer, size).unwrap();
+        cache.update_base(&mut renderer, &scene, scale).unwrap();
+        let prepared = PreparedScene {
+            warm: None,
+            part: None,
+            scene,
+            background: Some(cache.base),
+            blurred: None,
+            programs: Some(programs),
+            size,
+        };
+        for transform in [
+            Transform::Normal,
+            Transform::_90,
+            Transform::_180,
+            Transform::_270,
+            Transform::Flipped,
+            Transform::Flipped90,
+            Transform::Flipped180,
+            Transform::Flipped270,
+        ] {
+            let turned = transform.transform_size(size);
+            let mut target = offscreen_texture(&mut renderer, turned).unwrap();
+            let mut framebuffer = renderer.bind(&mut target).unwrap();
+            let mut frame = renderer
+                .render(&mut framebuffer, turned, transform)
+                .unwrap();
+            draw_prepared(&mut frame, &prepared, scale).unwrap();
+            frame.finish().unwrap().wait().unwrap();
+            let all = Rectangle::from_size((turned.w, turned.h).into());
+            let mapping = renderer
+                .copy_framebuffer(&framebuffer, all, Fourcc::Abgr8888)
+                .unwrap();
+            let pixels = renderer.map_texture(&mapping).unwrap().to_vec();
+            // Counted, so it does not matter which way the turning goes.
+            let count = |color: [u8; 3]| pixels.chunks(4).filter(|p| p[..3] == color).count();
+            let red = count([255, 0, 0]);
+            // 100x60 without the corners of a circle of 20: 344 less, some at the edge mixed.
+            assert!((5500..5670).contains(&red), "{transform:?}: {red}");
+            // Blue only in the corners of the screen, four times as many as in one.
+            let blue = count([0, 0, 255]);
+            assert!((250..350).contains(&blue), "{transform:?}: {blue}");
         }
     }
 
