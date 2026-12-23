@@ -59,7 +59,7 @@ if [ "$uninstall" = 1 ]; then
         "$share/sora/quickshell/sora-demo/Osd.qml" "$share/sora/quickshell/sora-demo/Theme.qml" \
         "$share/sora/quickshell/sora-wallpaper/shell.qml" "$share/sora/quickshell/sora-wallpaper/Theme.qml" \
         "$share/sora/quickshell/sora-wallpaper-video/shell.qml" \
-        "$share/sora/quickshell/sora-shell/"*.qml "$share/sora/quickshell/sora-shell/emoji.txt" \
+        "$share/sora/quickshell/sora-shell/"*.qml "$share/sora/quickshell/sora-shell/"*.js "$share/sora/quickshell/sora-shell/emoji.txt" \
         "$share/sora/quickshell/sora-shell/ai-usage"
     for file in "$repo"/presets/*/*; do
         "${as_root[@]}" rm -f "$share/sora/presets/${file#"$repo"/presets/}"
@@ -112,7 +112,7 @@ for name in shell Theme; do
 done
 put 644 "$repo/examples/quickshell-sora-wallpaper-video/shell.qml" "$share/sora/quickshell/sora-wallpaper-video/shell.qml"
 put 755 "$repo/shell/sora-shell" "$bin/sora-shell"
-for file in "$repo"/shell/*.qml "$repo/shell/emoji.txt" "$repo/shell/ai-usage"; do
+for file in "$repo"/shell/*.qml "$repo"/shell/*.js "$repo/shell/emoji.txt" "$repo/shell/ai-usage"; do
     put 644 "$file" "$share/sora/quickshell/sora-shell/${file##*/}"
 done
 for file in "$repo"/presets/*/*; do
@@ -140,6 +140,11 @@ have tesseract || missing "tesseract and its languages: text recognition in scre
 have zbarimg || missing "zbar: QR codes in screenshots"
 have cliphist || missing "cliphist, wl-clipboard: clipboard history in sora-shell"
 have wf-recorder || missing "wf-recorder: screen recording in sora-shell"
+have cava || missing "cava: the sound as bars in the top panel"
+have ddcutil || missing "ddcutil: brightness of displays with a cable"
+have wvkbd-mobintl wvkbd-deskintl || missing "wvkbd: on-screen keyboard"
+have trans || missing "translate-shell: translations in the launcher (a chat model can do it, too)"
+have songrec || missing "songrec: which song is playing"
 have gdbus || missing "gdbus (glib2): locking before sleep"
 have wpctl || missing "wpctl (wireplumber): volume keys"
 have brightnessctl || missing "brightnessctl: brightness keys"

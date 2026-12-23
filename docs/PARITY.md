@@ -38,19 +38,19 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Media: choose between players | yes | yes | yes | done | | |
 | Lyrics, synchronised | yes | yes | no | done | | |
 | Audio visualiser | yes | yes | yes | done: through `cava`, only while the panel is open | | |
-| Song recognition | yes | no | no | missing; needs `songrec` | S | 3 |
+| Song recognition | yes | no | no | done: through `songrec`, tried only with a stand-in | | |
 | Session menu: lock, suspend, log out, reboot, power off | yes | yes | yes | done | | |
 | Clipboard history, text | yes | yes | yes | done | | |
 | Clipboard history: pictures, delete, wipe | yes | yes | yes | done | | |
 | Calendar | yes | yes | yes | done | | |
-| Calendar: events (ics) | no | no | yes | missing | M | 3 |
+| Calendar: events (ics) | no | no | yes | done: read only; files, folders, https addresses | | |
 | To-do list, timer, notes | yes | no | plugin | done: `alt+u` | | |
 | Weather | yes | yes | yes | done | | |
 | Tray with menus | yes | yes | yes | done | | |
 | AI chat | yes | no | plugin | done: OpenAI's protocol, local or OpenRouter; no attachments or tools | | |
-| Translator | yes | no | plugin | missing | S | 3 |
+| Translator | yes | no | plugin | done: `translate-shell` or the chat's model | | |
 | Cheat sheet of the keys | yes | no | no | done: `alt+/` | | |
-| On-screen keyboard | yes | no | no | missing; needs virtual-keyboard-v1 | L | 3 |
+| On-screen keyboard | yes | no | no | done: virtual-keyboard-v1, `wvkbd` as the keyboard; tried only with a stand-in | | |
 | Desktop widgets (clock, weather, media) | yes | yes | yes | partial: clock, date and weather; no media, not movable | M | 3 |
 | Screen corners, hot corners | yes | yes | yes | done as edges | | |
 | Anime browser, periodic table, crosshair, FPS limiter | yes | no | no | no: not a part of a desktop | | |
@@ -71,7 +71,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Recording: region, sound | yes | yes | plugin | done | | |
 | Night light, by hand and by time | yes | no | yes | done | | |
 | Zoom | yes | no | no | done | | |
-| Brightness of external displays (ddcutil) | yes | yes | yes | missing | S | 3 |
+| Brightness of external displays (ddcutil) | yes | yes | yes | done: tried only with a stand-in | | |
 
 ## Look
 
@@ -124,8 +124,8 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Global media keys without a config | yes | yes | n/a | done | | |
 | Pin a floating window | yes | yes | n/a | done: `alt+p` | | |
 | Screen sharing (portal) | yes | yes | n/a | done: xdg-desktop-portal-wlr, with a dialog of the shell | | |
-| ext-image-copy-capture | yes | yes | n/a | missing: zwlr-screencopy only | M | 3 |
-| ext-workspace | yes | yes | used | missing | M | 3 |
+| ext-image-copy-capture | yes | yes | n/a | not now: grim, wf-recorder and the wlr portal use zwlr-screencopy | | |
+| ext-workspace | yes | yes | used | not now: IPC and `sora-cli subscribe` tell more | | |
 
 ## Install
 
@@ -133,4 +133,4 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 |---|---|---|---|---|---|---|
 | One command, uninstall | yes | dots | packages | done | | |
 | Tells what is missing | yes | no | no | done; the list grows with every feature | | |
-| Packages (AUR, COPR, Nix) | no | yes | yes | missing: needs accounts of the owner | M | 3 |
+| Packages (AUR, COPR, Nix) | no | yes | yes | no: needs accounts of the owner; `packaging/install.sh` stays the way | | |

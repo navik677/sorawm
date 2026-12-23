@@ -22,4 +22,5 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo build
+      - run: node shell/tests/ics.test.mjs
       - run: cargo test

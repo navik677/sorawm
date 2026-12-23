@@ -9,7 +9,7 @@ Drawer {
     id: panel
     name: "top"
     edge: "top"
-    panelWidth: 860
+    panelWidth: Agenda.wanted ? 1100 : 860
     panelHeight: columns.implicitHeight + 28 + (Lyrics.lines.length ? karaoke.implicitHeight + 10 : 0)
 
     Binding { target: Panels; property: "top"; value: panel.open ? Qt.size(panel.panelWidth, panel.panelHeight + panel.gap) : Qt.size(0, 0) }
@@ -17,7 +17,11 @@ Drawer {
     readonly property var english: Qt.locale("en_US")
     /// Months away from the current one.
     property int offset: 0
-    onOpenChanged: if (open) offset = 0
+    onOpenChanged: if (open) { offset = 0; chosen = clock.date; }
+    /// The day whose appointments are shown.
+    property date chosen: new Date()
+    Binding { target: Agenda; property: "active"; value: panel.open }
+    Binding { target: Agenda; property: "month"; value: calendar.month }
 
     readonly property MprisPlayer player: Media.player
     Binding { target: Lyrics; property: "active"; value: panel.open }
@@ -96,11 +100,46 @@ Drawer {
                         height: 24
                         radius: Math.min(Theme.radius, height / 2)
                         color: today ? Theme.accent : "transparent"
+                        border { width: Agenda.wanted && day.toDateString() === panel.chosen.toDateString() ? 1 : 0; color: Theme.accent }
+                        Rectangle { visible: Agenda.of(cell.day).length > 0; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 1 } width: 4; height: 2; color: cell.today ? Theme.background : Theme.accent }
+                        MouseArea { anchors.fill: parent; enabled: Agenda.wanted; onClicked: panel.chosen = cell.day }
                         Label {
                             anchors.centerIn: parent
                             text: cell.day.getDate()
                             color: cell.today ? Theme.background : cell.day.getMonth() !== calendar.month.getMonth() ? Theme.outline : cell.index % 7 > 4 ? Theme.accentDim : Theme.foreground
                         }
+                    }
+                }
+            }
+        }
+
+        Card {
+            visible: Agenda.wanted
+            Layout.preferredWidth: 230
+            Layout.fillHeight: true
+            title: panel.english.toString(panel.chosen, "ddd d MMMM").toUpperCase()
+            readonly property var list: Agenda.of(panel.chosen)
+            Label { visible: !parent.parent.list.length; text: Agenda.problem || "Nothing planned"; color: Agenda.problem ? Theme.alert : Theme.muted; Layout.fillWidth: true; wrapMode: Text.Wrap; font.bold: false }
+            ListView {
+                visible: count > 0
+                Layout.fillWidth: true
+                implicitHeight: 170
+                clip: true
+                spacing: 6
+                boundsBehavior: Flickable.StopAtBounds
+                model: parent.parent.list
+                delegate: Item {
+                    id: event
+                    required property var modelData
+                    width: ListView.view.width
+                    height: lines.implicitHeight
+                    Rectangle { width: 2; height: parent.height; color: event.modelData.whole ? Theme.accentDim : Theme.accent }
+                    Column {
+                        id: lines
+                        x: 10
+                        width: parent.width - 10
+                        Label { width: parent.width; text: event.modelData.title; elide: Text.ElideRight; maximumLineCount: 1 }
+                        Label { width: parent.width; visible: text !== ""; text: [event.modelData.time || "All day", event.modelData.place.split("\n")[0]].filter(part => part).join("  "); color: Theme.muted; elide: Text.ElideRight; font { pixelSize: 12; bold: false } }
                     }
                 }
             }
@@ -155,6 +194,7 @@ Drawer {
                 // Players do not announce that time passes.
                 Timer { interval: 1000; repeat: true; running: panel.visible && (panel.player?.isPlaying ?? false); onTriggered: panel.player.positionChanged() }
             }
+            Box { visible: Songs.possible; text: Songs.listening ? "LISTENING…" : "WHAT SONG IS THIS?"; on: Songs.listening; flat: true; tint: Theme.accentDim; onClicked: Songs.listen() }
             Bars { visible: possible && !!panel.player; Layout.fillWidth: true; Layout.preferredHeight: 28; active: panel.open && (panel.player?.isPlaying ?? false) }
             RowLayout {
                 visible: !!panel.player

@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Appointments** in the top panel, from ics files, folders or https addresses: `[shell] calendars`.
+- **Translate** in the launcher: `@` and the words, then Enter (`translate-shell`, or the model of the chat).
+- **Which song is playing**: the launcher and the top panel ask `songrec`.
+- **On-screen keyboard**: `sora-shell keyboard` or KEYS in the right panel, with `wvkbd`. sora now serves `virtual-keyboard-v1`, so `wtype` works, too.
+- **Brightness of displays with a cable** in the right panel, with `ddcutil`.
 - **Sound as bars** in the top panel, when `cava` is installed.
 - **To-do list, notes and timer** in a panel (`alt+u`), and the running timer on the bar.
 - **Clock on the wallpaper** with date and weather: `[shell] desktop_clock`, Settings > BAR.

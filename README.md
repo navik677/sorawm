@@ -228,6 +228,8 @@ else is optional; `packaging/install.sh` lists most of what is missing.
 | `brightnessctl` | brightness keys |
 | `wl-clipboard`, `cliphist` | clipboard history |
 | `playerctl` | media keys |
+| `cava`, `songrec` | the sound as bars; which song is playing |
+| `translate-shell`, `ddcutil`, `wvkbd` | translations, brightness of other displays, on-screen keyboard |
 | `nmcli` (NetworkManager) | network name in the bar |
 | `xdg-desktop-portal-wlr` | screen sharing |
 
@@ -560,6 +562,9 @@ edges = true      # open the panels at the screen edges
 city = ""         # weather; asks open-meteo.com only when a city is set
 battery_suspend = 3   # percent, on battery; 0: never
 lyrics = false    # true: asks lrclib.net for the lyrics of the song that plays
+calendars = ""    # ics files, folders, https addresses: "~/.calendars, https://..."
+translate_to = "" # e.g. uk; empty: the language of the system
+desktop_clock = "none"   # a clock on the wallpaper: center, top-left, ... bottom-right
 # The chat: any server that speaks OpenAI's protocol. Empty: OpenRouter if
 # openrouter_key_file is set, else the server of ai_url.
 chat_url = ""     # e.g. http://127.0.0.1:11434/v1
@@ -605,8 +610,8 @@ only for you; `[shell] notification_history = false` keeps nothing.
 
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
-`calculator`, `web`, `commands`, `top`, `dashboard` (left), `sidebar` (right), `session`, `keys` or `chat`; also
-`sora-shell bar`, `player`, `quiet`, `clear`, `record`, `close` and `snip`.
+`calculator`, `web`, `commands`, `top`, `dashboard` (left), `sidebar` (right), `session`, `keys`, `translate`, `chat` or `desk`; also
+`sora-shell bar`, `keyboard`, `player`, `quiet`, `clear`, `record`, `close` and `snip`.
 
 `sora-shell snip` freezes the screen to choose a part of it: drag a region, click a window
 (arrow keys go through them), or press Enter for everything. The row at the bottom, or Tab, says what
@@ -617,7 +622,13 @@ and `snip screen` ask nothing. `[shell] screenshots` is another folder, `record_
 `system` or `microphone`.
 The launcher finds programs, what they offer ("New private window"), open windows and sora's own
 commands. `=` calculates, `;` searches the clipboard (Delete forgets an entry), `:` emoji, `>`
-commands, `?` the web, with the address in `[shell] search` (`%s` is what was typed).
+commands, `?` the web, with the address in `[shell] search` (`%s` is what was typed), and `@`
+translates what follows it after Enter (needs `translate-shell`, or a model for the chat).
+
+`calendars` are read when the top panel opens; a dot marks days with appointments, a click on a day
+shows them. Nothing is written to a calendar. `alt+u` opens a to-do list, notes and a timer, kept in
+`~/.local/state/sora/desk.json`. Displays with a cable have a brightness slider in the right panel
+(needs `ddcutil` and access to `/dev/i2c-*`). `sora-shell keyboard` shows an on-screen keyboard (needs `wvkbd`).
 
 ### With a shell (Quickshell demo bar)
 
