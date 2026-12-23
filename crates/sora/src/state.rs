@@ -454,6 +454,13 @@ pub struct WsAnim {
     pub held: bool,
 }
 
+/// Locks it even if somebody panicked while holding it: a compositor goes on.
+pub fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Global compositor state.
 pub struct Sora {
     pub compositor_state: CompositorState,
@@ -645,7 +652,7 @@ impl Sora {
                 .data_map
                 .get::<XdgToplevelSurfaceData>()
                 .map(|data| {
-                    let role = data.lock().unwrap();
+                    let role = locked(data);
                     (
                         role.title.clone().unwrap_or_default(),
                         role.app_id.clone().unwrap_or_default(),
@@ -684,7 +691,7 @@ impl Sora {
         let keyboard = self.keyboard.clone();
         let caps = keyboard.modifier_state().caps_lock;
         let (index, name) = keyboard.with_xkb_state(self, |context| {
-            let xkb = context.xkb().lock().unwrap();
+            let xkb = locked(context.xkb());
             let layout = xkb.active_layout();
             (layout.0 as usize, xkb.layout_name(layout).to_string())
         });
@@ -709,7 +716,7 @@ impl Sora {
         let keyboard = self.keyboard.clone();
         let previous = keyboard.with_xkb_state(self, |mut context| {
             let (previous, known) = {
-                let xkb = context.xkb().lock().unwrap();
+                let xkb = locked(context.xkb());
                 (xkb.active_layout(), xkb.layouts().any(|l| l == layout))
             };
             if known && previous != layout {
@@ -2677,7 +2684,11 @@ impl CompositorHandler for Sora {
         } else if let Some(xwayland) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
             &xwayland.compositor_state
         } else {
-            panic!("client without state")
+            // Every client is let in with one of the two. Should one ever get in
+            // without, it must not take the session with it.
+            static STRAY: std::sync::OnceLock<CompositorClientState> = std::sync::OnceLock::new();
+            tracing::error!("a client without state");
+            STRAY.get_or_init(CompositorClientState::default)
         }
     }
 
@@ -2760,7 +2771,7 @@ impl CompositorHandler for Sora {
                 states
                     .data_map
                     .get::<LayerSurfaceData>()
-                    .map(|data| data.lock().unwrap().initial_configure_sent)
+                    .map(|data| locked(data).initial_configure_sent)
             });
             let layer = map
                 .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)

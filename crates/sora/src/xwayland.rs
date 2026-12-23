@@ -301,6 +301,7 @@ impl XWaylandShellHandler for Sora {
 
 impl XwmHandler for Sora {
     fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
+        // Only the window manager itself asks, and it is never taken away again.
         self.xwm.as_mut().expect("XWM not started")
     }
 

@@ -2,6 +2,7 @@
 //! inactivity (with idle inhibitors honored unless `get_input_idle_notification`
 //! is used).
 
+use crate::state::locked;
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
@@ -64,7 +65,7 @@ impl IdleNotifyState {
                 continue;
             };
             let was_idle = {
-                let mut state = data.state.lock().unwrap();
+                let mut state = locked(&data.state);
                 state.last_active = now;
                 let was_idle = state.idle;
                 state.idle = false;
@@ -85,7 +86,7 @@ impl IdleNotifyState {
                 continue;
             };
             let send_idled = {
-                let mut state = data.state.lock().unwrap();
+                let mut state = locked(&data.state);
                 if data.ignore_inhibitor || !inhibited {
                     if !state.idle && now.duration_since(state.last_active) >= data.timeout {
                         state.idle = true;

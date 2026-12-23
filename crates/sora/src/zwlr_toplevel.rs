@@ -8,6 +8,7 @@
 //! are forwarded to the compositor; geometry/size setters are ignored
 //! (the tiling layout is compositor-driven).
 
+use crate::state::locked;
 use std::sync::{Arc, Mutex};
 
 use smithay::reexports::{
@@ -79,27 +80,23 @@ pub struct ZwlrHandle {
 impl ZwlrHandle {
     /// The window this handle belongs to, for activate/close requests.
     pub fn window_id(&self) -> WindowId {
-        self.inner.lock().unwrap().window_id
+        locked(&self.inner).window_id
     }
 
     fn init_instance(&self, toplevel: &ZwlrForeignToplevelHandleV1) {
-        let inner = self.inner.lock().unwrap();
+        let inner = locked(&self.inner);
         toplevel.title(inner.title.clone());
         toplevel.app_id(inner.app_id.clone());
         toplevel.state(state_bytes(&compute_states(&inner)));
         toplevel.done();
         drop(inner);
-        self.inner
-            .lock()
-            .unwrap()
-            .instances
-            .push(toplevel.downgrade());
+        locked(&self.inner).instances.push(toplevel.downgrade());
     }
 
     /// Current window states, for forwarding partial state changes from
     /// taskbar clients.
     pub fn states(&self) -> WindowStates {
-        let inner = self.inner.lock().unwrap();
+        let inner = locked(&self.inner);
         WindowStates {
             maximized: inner.maximized,
             fullscreen: inner.fullscreen,
@@ -108,7 +105,7 @@ impl ZwlrHandle {
     }
 
     pub fn send_title(&self, title: &str) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = locked(&self.inner);
         if inner.title == title || inner.closed {
             return;
         }
@@ -122,7 +119,7 @@ impl ZwlrHandle {
     }
 
     pub fn send_app_id(&self, app_id: &str) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = locked(&self.inner);
         if inner.app_id == app_id || inner.closed {
             return;
         }
@@ -136,7 +133,7 @@ impl ZwlrHandle {
     }
 
     pub fn send_activated(&self, activated: bool) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = locked(&self.inner);
         if inner.activated == activated || inner.closed {
             return;
         }
@@ -152,7 +149,7 @@ impl ZwlrHandle {
 
     /// Mirror compositor-side window state into the zwlr `state` event.
     pub fn send_states(&self, maximized: bool, minimized: bool, fullscreen: bool) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = locked(&self.inner);
         if inner.closed
             || (inner.maximized == maximized
                 && inner.minimized == minimized
@@ -174,7 +171,7 @@ impl ZwlrHandle {
 
     /// Notify clients that the toplevel is gone.
     pub fn send_closed(&self) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = locked(&self.inner);
         if inner.closed {
             return;
         }
@@ -187,7 +184,7 @@ impl ZwlrHandle {
     }
 
     fn remove_instance(&self, toplevel: &ZwlrForeignToplevelHandleV1) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = locked(&self.inner);
         if let Some(pos) = inner.instances.iter().position(|w| w == toplevel) {
             inner.instances.remove(pos);
         }
