@@ -37,7 +37,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Media: cover, seek, controls | yes | yes | yes | done | | |
 | Media: choose between players | yes | yes | yes | done | | |
 | Lyrics, synchronised | yes | yes | no | done | | |
-| Audio visualiser | yes | yes | yes | missing | S | 3 |
+| Audio visualiser | yes | yes | yes | done: through `cava`, only while the panel is open | | |
 | Song recognition | yes | no | no | missing; needs `songrec` | S | 3 |
 | Session menu: lock, suspend, log out, reboot, power off | yes | yes | yes | done | | |
 | Clipboard history, text | yes | yes | yes | done | | |

@@ -155,6 +155,7 @@ Drawer {
                 // Players do not announce that time passes.
                 Timer { interval: 1000; repeat: true; running: panel.visible && (panel.player?.isPlaying ?? false); onTriggered: panel.player.positionChanged() }
             }
+            Bars { visible: possible && !!panel.player; Layout.fillWidth: true; Layout.preferredHeight: 28; active: panel.open && (panel.player?.isPlaying ?? false) }
             RowLayout {
                 visible: !!panel.player
                 Layout.alignment: Qt.AlignHCenter

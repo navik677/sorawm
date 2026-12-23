@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Sound as bars** in the top panel, when `cava` is installed.
 - **To-do list, notes and timer** in a panel (`alt+u`), and the running timer on the bar.
 - **Clock on the wallpaper** with date and weather: `[shell] desktop_clock`, Settings > BAR.
 - **Zoom**: `alt+=` and `alt+-` magnify around the pointer (`zoomin`, `zoomout`, `sora-cli zoom 2`). Screenshots stay as they are.
