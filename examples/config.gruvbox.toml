@@ -25,8 +25,8 @@ blur_enabled = true
 blur_radius = 18
 blur_passes = 3
 # Inner gaps between windows and outer gaps around the tiling area.
-gaps_in = 8
-gaps_out = 12
+gaps_in = 4
+gaps_out = 4
 
 [decoration]
 # Legacy keys still work; background is the clear/wallpaper fallback color.

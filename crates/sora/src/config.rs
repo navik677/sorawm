@@ -1384,7 +1384,7 @@ mod tests {
         assert_eq!(config.appearance.border_width, 2);
         assert!((config.appearance.active_border_color.r - 250.0 / 255.0).abs() < 0.01);
         assert!(config.appearance.blur_enabled);
-        assert_eq!(config.gaps(), (8, 12));
+        assert_eq!(config.gaps(), (4, 4));
         assert!(config.binds.iter().any(|b| b.action == Action::LayoutNext));
         assert!(!config.autostart.is_empty());
     }

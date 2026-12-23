@@ -140,6 +140,7 @@ pub struct WindowSnapshot {
     border_color: Color32F,
     clip: bool,
     dim: f32,
+    bare: bool,
 }
 
 impl WindowSnapshot {
@@ -162,6 +163,7 @@ impl WindowSnapshot {
             map: pose.map,
             clip: self.clip,
             dim: self.dim,
+            bare: self.bare,
         }
     }
 }
@@ -202,6 +204,8 @@ pub struct WindowGroup {
     pub clip: bool,
     /// Darkness of an inactive window, 0 to 1.
     pub dim: f32,
+    /// Fullscreen: neither a frame nor round corners.
+    pub bare: bool,
 }
 
 /// Renderer-side resources cached between frames.
@@ -1059,6 +1063,7 @@ pub fn build_scene(
                 border_color,
                 clip,
                 dim,
+                bare: entry.fullscreen,
             });
         }
         windows.push((
@@ -1072,6 +1077,7 @@ pub fn build_scene(
                 map: pose.map,
                 clip,
                 dim,
+                bare: entry.fullscreen,
             },
         ));
     }
@@ -1153,6 +1159,7 @@ fn switcher_panel(
                     .then(Affine::shifted(shift.0, shift.1)),
                 clip: true,
                 dim: 0.0,
+                bare: false,
             },
         ));
     }
@@ -1212,6 +1219,7 @@ fn overview_panel(
                 map: Affine::scaled(zoom, (0.0, 0.0)).then(Affine::shifted(rect.loc.x, rect.loc.y)),
                 clip: true,
                 dim: 0.0,
+                bare: false,
             },
             mini.cell,
         ));
@@ -1897,10 +1905,11 @@ pub fn draw_prepared(
         false
     };
 
-    let radius = prepared.scene.border_radius;
-    let border_width = prepared.scene.border_width;
-
     for group in &prepared.scene.windows {
+        let (radius, border_width) = match group.bare {
+            true => (0.0, 0.0),
+            false => (prepared.scene.border_radius, prepared.scene.border_width),
+        };
         let rect = group.map.rect(group.rect);
         if rect.size.w <= 0 || rect.size.h <= 0 {
             continue;
@@ -2258,13 +2267,14 @@ mod tests {
                 map: Affine::IDENTITY,
                 clip: false,
                 dim: 0.0,
+                bare: false,
             }],
             overlay: Vec::new(),
             in_front: 0,
             switcher: None,
             overview: None,
             clear_color: BLUE,
-            border_width: 0.0,
+            border_width: 4.0,
             border_radius: radius,
         };
         change(&mut scene.windows[0]);
@@ -2321,6 +2331,25 @@ mod tests {
     }
 
     #[test]
+    fn a_fullscreen_window_has_neither_a_frame_nor_round_corners() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let mut draw = |bare| {
+            composite_with(&mut renderer, false, 20.0, |window| {
+                window.border_color = Color32F::new(0.0, 1.0, 0.0, 1.0);
+                window.bare = bare;
+            })
+        };
+        let framed = draw(false);
+        assert_eq!(pixel(&framed, 110, 41), [0, 255, 0]);
+        assert_eq!(pixel(&framed, 61, 41), [0, 0, 255]);
+        let bare = draw(true);
+        assert_eq!(pixel(&bare, 110, 41), [255, 0, 0]);
+        assert_eq!(pixel(&bare, 61, 41), [255, 0, 0]);
+    }
+
+    #[test]
     fn corners_show_the_window_below_whatever_way_the_output_is_turned() {
         let Some(mut renderer) = test_renderer() else {
             return;
@@ -2353,6 +2382,7 @@ mod tests {
                 map: Affine::IDENTITY,
                 clip: false,
                 dim: 0.0,
+                bare: false,
             }
         };
         let green = Color32F::new(0.0, 1.0, 0.0, 1.0);
@@ -2585,16 +2615,15 @@ mod tests {
             state.update_workarea();
             state.full_damage = true;
             let size = Size::from((1000, 800));
-            build_scene(state, &mut renderer, size, Scale::from(1.0), false, false)
-                .unwrap()
-                .overlay
-                .len()
+            let scale = Scale::from(1.0);
+            let scene = build_scene(state, &mut renderer, size, scale, false, false).unwrap();
+            (scene.overlay.len(), scene.windows[0].bare)
         };
-        assert_eq!(overlay(&mut server.state), 1);
+        assert_eq!(overlay(&mut server.state), (1, false));
         server.state.toggle_fullscreen();
-        assert_eq!(overlay(&mut server.state), 0);
+        assert_eq!(overlay(&mut server.state), (0, true));
         server.state.toggle_fullscreen();
-        assert_eq!(overlay(&mut server.state), 1);
+        assert_eq!(overlay(&mut server.state), (1, false));
     }
 
     #[test]

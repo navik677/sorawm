@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- A fullscreen window has no frame and no round corners.
+
+### Changed
+
+- The presets `clyde` and `gruvbox` and the default configuration leave less space around windows.
+
 ### Added
 
 - Rounded windows are really cut at the corners: over another window the wallpaper showed there. The overview rounds them, too.

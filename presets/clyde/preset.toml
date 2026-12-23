@@ -9,8 +9,8 @@ opacity = 1.0
 blur_enabled = true
 blur_radius = 40
 blur_passes = 4
-gaps_in = 8
-gaps_out = 12
+gaps_in = 4
+gaps_out = 4
 
 [shell]
 font = "JetBrainsMono Nerd Font"
