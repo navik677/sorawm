@@ -88,6 +88,74 @@ Singleton {
         if (adapter) adapter.enabled = !on && radios.bluetooth;
     }
 
+    function tell(title, text) { Quickshell.execDetached(["notify-send", "-a", "sora", title, text]); }
+
+    // ---- VPN: what NetworkManager has saved. It tells nobody about changes from
+    // outside, so the list is read when somebody looks at it.
+    /// { id, active, name }
+    property var vpns: []
+    function readVpns() { vpnList.running = true; }
+    onNetworkChanged: if (vpns.length) readVpns()
+    Process {
+        id: vpnList
+        environment: ({ LC_ALL: "C.UTF-8" })
+        command: ["sh", "-c", "command -v nmcli >/dev/null && exec nmcli -t -f UUID,TYPE,ACTIVE,NAME connection show"]
+        stdout: StdioCollector {
+            onStreamFinished: system.vpns = text.split("\n").map(line => line.match(/^([^:]+):(vpn|wireguard):(yes|no):(.*)$/)).filter(found => found)
+                .map(found => ({ id: found[1], active: found[3] === "yes", name: found[4].replace(/\\(.)/g, "$1") }))
+                .sort((a, b) => a.name.localeCompare(b.name))
+        }
+    }
+    /// The VPN that is being switched.
+    property string switching: ""
+    function setVpn(vpn, on) {
+        if (vpnSwitch.running) return;
+        switching = vpn.id;
+        vpnSwitch.name = vpn.name;
+        vpnSwitch.command = ["nmcli", "-w", "30", "connection", on ? "up" : "down", "uuid", vpn.id];
+        vpnSwitch.running = true;
+    }
+    Process {
+        id: vpnSwitch
+        property string name: ""
+        stderr: StdioCollector { id: vpnError }
+        onExited: code => {
+            system.switching = "";
+            if (code) system.tell("VPN " + name, vpnError.text.trim().split("\n")[0] || "Could not be switched");
+            system.readVpns();
+        }
+    }
+
+    // ---- A network that does not tell its name
+    readonly property bool joining: join.running
+    function joinHidden(name, password) {
+        if (join.running) return;
+        join.name = name;
+        join.secret = password;
+        join.command = ["sh", "-c", `
+id=$(cat /proc/sys/kernel/random/uuid)
+nmcli connection add type wifi con-name "$1" ssid "$1" connection.uuid "$id" wifi.hidden yes </dev/null >/dev/null || exit 1
+[ "$2" = open ] || nmcli connection edit uuid "$id" >/dev/null 2>&1
+nmcli -w 40 connection up uuid "$id" </dev/null >/dev/null && exit
+nmcli connection delete uuid "$id" >/dev/null
+exit 1`, "sh", name, password ? "secret" : "open"];
+        join.stdinEnabled = true;
+        join.running = true;
+    }
+    Process {
+        id: join
+        property string name: ""
+        property string secret: ""
+        stderr: StdioCollector { id: joinError }
+        // The password goes the quiet way: everybody can read arguments.
+        onStarted: {
+            if (secret) write("set wifi-sec.key-mgmt wpa-psk\nset wifi-sec.psk " + secret + "\nsave persistent\nquit\n");
+            secret = "";
+            stdinEnabled = false;
+        }
+        onExited: code => { if (code) system.tell("Not connected to " + name, joinError.text.trim().split("\n")[0] || "The network was not found"); }
+    }
+
     readonly property string profile: PowerProfile.toString(PowerProfiles.profile)
     function nextProfile() {
         const all = [PowerProfile.PowerSaver, PowerProfile.Balanced].concat(PowerProfiles.hasPerformanceProfile ? [PowerProfile.Performance] : []);

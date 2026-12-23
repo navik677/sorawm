@@ -40,6 +40,8 @@ size). One commit per feature; no push, no merge.
   a theme change. KDE's own `kdeglobals` is left alone. foot before 1.26 is refused: other section names.
 - Overview: windows have square corners in it, workspaces no numbers (the compositor draws no text).
 - Gestures: only tested with made-up events. `pinch` is a command of the user's config, never of a preset.
+- Wi-Fi with a wrong password was tested with a made-up network, VPN and hidden networks with a real NetworkManager without devices.
+  A VPN that asks for a password needs it saved in NetworkManager: the shell does not ask.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

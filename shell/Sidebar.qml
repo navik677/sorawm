@@ -12,12 +12,13 @@ Drawer {
     edge: "right"
     panelWidth: 380
 
-    /// Unfolded list: "wifi", "bluetooth", "sound" or none.
+    /// Unfolded list: "wifi", "bluetooth", "vpn", "sound" or none.
     property string list: ""
     /// Network that waits for its password.
     property string asking: ""
     readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
-    onOpenChanged: if (!open) { list = ""; asking = ""; }
+    onOpenChanged: if (open) System.readVpns(); else { list = ""; asking = ""; }
+    readonly property var vpn: System.vpns.find(vpn => vpn.active) ?? null
 
     readonly property var networks: (System.wifi?.networks.values ?? []).slice()
         .sort((a, b) => b.connected - a.connected || b.known - a.known || b.signalStrength - a.signalStrength).slice(0, 8)
@@ -64,15 +65,55 @@ Drawer {
         property string name: ""
         property string detail: ""
         property bool active: false
+        /// Saved: has a button that forgets it, on the second click.
+        property bool saved: false
+        property bool sure: false
         signal chosen(var mouse)
+        signal forgotten
         Layout.fillWidth: true
         implicitHeight: 28
         radius: Math.min(Theme.radius, 8)
         color: over.containsMouse ? Theme.surface : "transparent"
         Behavior on color { Tint {} }
         Label { anchors { left: parent.left; leftMargin: 8; right: info.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: entry.name; color: entry.active ? Theme.accent : Theme.foreground }
-        Label { id: info; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: entry.detail; color: Theme.muted; font { pixelSize: 12; bold: false } }
+        Timer { running: entry.sure; interval: 4000; onTriggered: entry.sure = false }
+        Label { id: info; anchors { right: parent.right; rightMargin: entry.saved ? forget.width + 12 : 8; verticalCenter: parent.verticalCenter } text: entry.detail; color: Theme.muted; font { pixelSize: 12; bold: false } }
         MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: mouse => entry.chosen(mouse) }
+        Box {
+            id: forget
+            visible: entry.saved
+            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+            implicitHeight: 20
+            text: entry.sure ? "FORGET?" : "×"
+            flat: !entry.sure
+            tint: entry.sure ? Theme.alert : Theme.muted
+            onClicked: { if (entry.sure) entry.forgotten(); entry.sure = !entry.sure; }
+        }
+    }
+    component Secret: Rectangle {
+        id: secret
+        property string hint: "Password, then Enter"
+        property bool wrong: false
+        property alias input: password
+        signal entered(string text)
+        signal gaveUp
+        Layout.fillWidth: true
+        implicitHeight: 28
+        radius: Math.min(Theme.radius, 8)
+        color: "transparent"
+        border { width: 1; color: secret.wrong ? Theme.alert : Theme.accent }
+        TextInput {
+            id: password
+            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+            verticalAlignment: TextInput.AlignVCenter
+            echoMode: TextInput.Password
+            clip: true
+            color: Theme.foreground
+            font { family: Theme.font; pixelSize: 13 }
+            onAccepted: { const typed = text; text = ""; secret.entered(typed); }
+            Keys.onEscapePressed: { text = ""; secret.gaveUp(); }
+            Label { visible: !password.text; anchors.verticalCenter: parent.verticalCenter; text: secret.hint; color: secret.wrong ? Theme.alert : Theme.muted; font.bold: false }
+        }
     }
 
     ColumnLayout {
@@ -111,6 +152,20 @@ Drawer {
                 detail: ({ PowerSaver: "Saver", Balanced: "Balanced", Performance: "Performance" })[System.profile] ?? System.profile
                 on: System.profile === "Performance"
                 onToggled: System.nextProfile()
+            }
+            Switch {
+                visible: System.vpns.length > 0
+                Layout.columnSpan: 2
+                name: "VPN"
+                detail: System.switching ? "…" : System.vpns.filter(vpn => vpn.active).map(vpn => vpn.name).join(", ") || "Off"
+                on: !!sidebar.vpn
+                unfolds: "vpn"
+                // The one that is on goes off; the only one goes on; else somebody has to choose.
+                onToggled: {
+                    if (sidebar.vpn) System.setVpn(sidebar.vpn, false);
+                    else if (System.vpns.length === 1) System.setVpn(System.vpns[0], true);
+                    else sidebar.list = "vpn";
+                }
             }
         }
         GridLayout {
@@ -160,16 +215,36 @@ Drawer {
                         id: network
                         required property var modelData
                         readonly property bool open: modelData.security === WifiSecurityType.Open || modelData.security === WifiSecurityType.Owe
+                        readonly property bool simple: open || [WifiSecurityType.WpaPsk, WifiSecurityType.Wpa2Psk, WifiSecurityType.Sae].includes(modelData.security)
+                        property bool failed: false
+                        /// The network was not saved before this attempt.
+                        property bool fresh: false
+                        Connections {
+                            target: network.modelData
+                            function onConnectionFailed(reason) {
+                                const it = network.modelData;
+                                const password = network.simple && !network.open && [ConnectionFailReason.NoSecrets, ConnectionFailReason.WifiAuthTimeout].includes(reason);
+                                // A wrong password must not be saved.
+                                if (password && network.fresh && it.known) it.forget();
+                                network.failed = password;
+                                if (password && sidebar.open && sidebar.list === "wifi") { Panels.pinned = true; sidebar.asking = it.name; }
+                                else System.tell("Not connected to " + it.name, password ? "Wrong password?" : "The network did not answer");
+                            }
+                            function onConnectedChanged() { if (network.modelData.connected) network.failed = false; }
+                        }
                         Layout.fillWidth: true
                         spacing: 4
                         Entry {
                             name: network.modelData.name
                             active: network.modelData.connected
                             detail: network.modelData.stateChanging ? "…" : (network.modelData.connected ? "connected  " : network.modelData.known ? "saved  " : network.open ? "open  " : "") + Math.round(network.modelData.signalStrength * 100) + "%"
+                            saved: network.modelData.known
+                            onForgotten: network.modelData.forget()
                             onChosen: {
                                 const it = network.modelData;
                                 if (it.connected) it.disconnect();
                                 else if (it.known || network.open) it.connect();
+                                else if (!network.simple) System.tell(it.name, "This kind of network is set up with nm-connection-editor or nmcli");
                                 else {
                                     // Typing needs the keyboard, and the panel must not close.
                                     Panels.pinned = true;
@@ -177,27 +252,67 @@ Drawer {
                                 }
                             }
                         }
-                        Rectangle {
+                        Secret {
                             visible: sidebar.asking === network.modelData.name
-                            onVisibleChanged: if (visible) password.forceActiveFocus()
-                            Layout.fillWidth: true
-                            implicitHeight: 28
-                            radius: Math.min(Theme.radius, 8)
-                            color: "transparent"
-                            border { width: 1; color: Theme.accent }
-                            TextInput {
-                                id: password
-                                anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                                verticalAlignment: TextInput.AlignVCenter
-                                echoMode: TextInput.Password
-                                clip: true
-                                color: Theme.foreground
-                                font { family: Theme.font; pixelSize: 13 }
-                                onAccepted: if (text) { network.modelData.connectWithPsk(text); text = ""; sidebar.asking = ""; }
-                                Keys.onEscapePressed: { text = ""; sidebar.asking = ""; }
-                                Label { visible: !password.text; anchors.verticalCenter: parent.verticalCenter; text: "Password, then Enter"; color: Theme.muted; font.bold: false }
+                            onVisibleChanged: if (visible) input.forceActiveFocus()
+                            wrong: network.failed
+                            hint: wrong ? "Wrong password? Once more, then Enter" : "Password, then Enter"
+                            onEntered: text => {
+                                if (!text) return;
+                                network.fresh = !network.modelData.known;
+                                network.failed = false;
+                                network.modelData.connectWithPsk(text);
+                                sidebar.asking = "";
                             }
+                            onGaveUp: sidebar.asking = ""
                         }
+                    }
+                }
+                Box {
+                    visible: Networking.wifiEnabled
+                    Layout.fillWidth: true
+                    flat: true
+                    tint: Theme.accentDim
+                    text: System.joining ? "CONNECTING…" : hidden.open ? "- HIDDEN NETWORK" : "+ HIDDEN NETWORK"
+                    onClicked: {
+                        if (System.joining) return;
+                        hidden.open = !hidden.open;
+                        // Typing needs the keyboard, and the panel must not close.
+                        if (hidden.open) { Panels.pinned = true; hiddenName.input.forceActiveFocus(); }
+                    }
+                }
+                Fold {
+                    id: hidden
+                    spacing: 2
+                    Secret { id: hiddenName; input.echoMode: TextInput.Normal; hint: "Name, then Enter"; onEntered: text => { input.text = text; if (text) hiddenPassword.input.forceActiveFocus(); } onGaveUp: hidden.open = false }
+                    Secret {
+                        id: hiddenPassword
+                        hint: "Password, or only Enter for an open one"
+                        onEntered: text => {
+                            const name = hiddenName.input.text;
+                            if (!name) { hiddenName.input.forceActiveFocus(); return; }
+                            System.joinHidden(name, text);
+                            hiddenName.input.text = "";
+                            hidden.open = false;
+                        }
+                        onGaveUp: hidden.open = false
+                    }
+                }
+            }
+        }
+        Fold {
+            open: sidebar.list === "vpn" && System.vpns.length > 0
+            Card {
+                title: "VPN"
+                spacing: 2
+                Repeater {
+                    model: System.vpns
+                    Entry {
+                        required property var modelData
+                        name: modelData.name
+                        active: modelData.active
+                        detail: System.switching === modelData.id ? "…" : modelData.active ? "connected" : ""
+                        onChosen: System.setVpn(modelData, !modelData.active)
                     }
                 }
             }
@@ -216,6 +331,8 @@ Drawer {
                         active: modelData.connected
                         detail: modelData.pairing || [BluetoothDeviceState.Connecting, BluetoothDeviceState.Disconnecting].includes(modelData.state) ? "…"
                             : modelData.connected ? (modelData.batteryAvailable ? Math.round(modelData.battery * 100) + "%" : "connected") : modelData.paired ? "saved" : "new"
+                        saved: modelData.paired
+                        onForgotten: modelData.forget()
                         onChosen: {
                             if (modelData.connected) modelData.disconnect();
                             else if (modelData.paired) modelData.connect();

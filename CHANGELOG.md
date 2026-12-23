@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Networks**: a wrong Wi-Fi password is told and asked for again, saved networks and Bluetooth devices can be forgotten, hidden networks
+  joined, and the VPNs of NetworkManager (also WireGuard) switched in the right panel.
 - **Launcher**: open windows, what programs offer ("New private window"), sums, commands and a web search in one list;
   `?` searches the web at once, an address opens in the browser.
 - **Clipboard history** shows pictures; Delete forgets an entry, `> wipe clipboard` all.

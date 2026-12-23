@@ -106,10 +106,10 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Feature | ii | cae | noc | sora | Size | Prio |
 |---|---|---|---|---|---|---|
 | Wi-Fi: list, password, connect | yes | yes | yes | done | | |
-| Wi-Fi: forget, wrong password told, hidden networks | partly | yes | yes | missing | S | 2 |
-| VPN | no | yes | yes | missing | S | 2 |
+| Wi-Fi: forget, wrong password told, hidden networks | partly | yes | yes | done | | |
+| VPN | no | yes | yes | done: what NetworkManager has saved | | |
 | Bluetooth: list, pair, connect, battery | yes | yes | yes | done | | |
-| Bluetooth: forget | yes | yes | yes | missing | S | 2 |
+| Bluetooth: forget | yes | yes | yes | done; untested without hardware | | |
 | Sound: volume and microphone | yes | yes | yes | done | | |
 | Sound: volume of each program, choice of device | yes | yes | yes | done: `Mixer.qml` | | |
 
