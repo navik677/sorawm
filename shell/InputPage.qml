@@ -12,6 +12,38 @@ ColumnLayout {
     Card {
         title: "DISPLAY " + Config.output.name + "  " + Config.output.size
         Setting {
+            visible: Sora.outputs.length > 1
+            name: "Display"
+            detail: "From left to right"
+            Choice {
+                options: Sora.outputs.map(output => ({ text: output.name, value: output.name }))
+                value: Config.output.name
+                onChosen: value => Config.display = value
+            }
+        }
+        Setting {
+            readonly property int at: Sora.outputs.findIndex(output => output.name === Config.output.name)
+            id: place
+            visible: page.known && Sora.outputs.length > 1
+            name: "Place"
+            detail: "The pointer goes from one to the next"
+            keys: Sora.outputs.map(output => "monitor." + output.name + ".x")
+            Choice {
+                options: [{ text: "← LEFT", value: -1 }, { text: "RIGHT →", value: 1 }]
+                onChosen: way => {
+                    const order = Sora.outputs.slice(), to = place.at + way;
+                    if (place.at < 0 || to < 0 || to >= order.length) return;
+                    order.splice(to, 0, order.splice(place.at, 1)[0]);
+                    let x = 0;
+                    for (const output of order) {
+                        Config.set("monitor." + output.name + ".x", x);
+                        Config.set("monitor." + output.name + ".y", 0);
+                        x += output.width;
+                    }
+                }
+            }
+        }
+        Setting {
             visible: page.known
             name: "Refresh rate"
             detail: Config.output.rates.length > 1 ? "Changes at once" : "The only one it has"

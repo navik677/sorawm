@@ -20,7 +20,7 @@ Singleton {
     property var binds: []
     /// What it does, in words.
     readonly property var words: ({
-        close: "Close the window", togglefloating: "Float or tile", togglepin: "On all workspaces", togglefullscreen: "Full screen",
+        close: "Close the window", togglefloating: "Float or tile", togglepin: "On all workspaces", focusoutput: "Next screen", movetooutput: "Window to the next screen", togglefullscreen: "Full screen",
         toggleminimized: "Minimise", togglemaximized: "Maximise", togglepseudo: "Own size in the tile", togglesplit: "Turn the split",
         layoutnext: "Next layout", exit: "Log out", lock: "Lock", overview: "Overview", switchernext: "Switch window", switcherprev: "Switch window, back",
         focusprev: "Previous window", focusnext: "Next window", swapprev: "Swap with the previous", swapnext: "Swap with the next",
@@ -38,6 +38,9 @@ Singleton {
     property var presets: []
     /// The display: { name, size, scale, refresh, rates }
     property var output: ({ name: "", size: "", scale: 1, refresh: 60, rates: [] })
+    /// The display to set up when there are several; "" is the one with the pointer.
+    property string display: ""
+    onDisplayChanged: refresh()
     property string wallpaper: ""
     /// What went wrong last.
     property string problem: ""
@@ -100,7 +103,7 @@ Singleton {
         stdout: StdioCollector { onStreamFinished: if (text.startsWith("error")) config.problem = text.trim() }
     }
 
-    function refresh() { if (watched) for (const process of [dump, list, display, picture]) process.running = true; }
+    function refresh() { if (watched) for (const process of [dump, list, about, picture]) process.running = true; }
     Timer { id: later; interval: 60; onTriggered: config.refresh() }
     // Also after changes from elsewhere, config.toml included.
     Connections { target: Theme; enabled: config.watched; function onSettingsChanged() { later.restart(); } }
@@ -127,8 +130,8 @@ Singleton {
         stdout: StdioCollector { onStreamFinished: config.json(text, all => config.presets = all) }
     }
     Process {
-        id: display
-        command: [Sora.cli, "output"]
+        id: about
+        command: [Sora.cli, "output"].concat(config.display || [])
         stdout: StdioCollector {
             onStreamFinished: {
                 const found = text.match(/^output name=(.*) size=(\S+) scale=(\S+) refresh=(\S+) rates=(\S*)/);

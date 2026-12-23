@@ -68,6 +68,7 @@ crates/
     night.rs              night light: schedule, colour temperature, fade
     idle.rs               [idle]: lock, screen off, suspend, `awake`
     idle_notify.rs        ext-idle-notify
+    screens.rs            several screens: the current one, crossing, places, unplugging
     overview.rs           all workspaces at once, zoom, dragging windows between them
     gestures.rs           touchpad: swipe, pinch; the rest goes to the programs
     zwlr_toplevel.rs      zwlr-foreign-toplevel-manager server
@@ -162,8 +163,11 @@ in another compositor. Check with `pgrep -a sora` before touching processes.
   workspace) but `arg` and IPC indices are 0-based.
 - **Scale** defaults to the parent window's when nested and to 1.0 on DRM.
   Refresh rate, scale and touchpad settings change live (`DrmBackend::follow_mode`).
-  Both backends drive a single output; no hotplug or multi-GPU.
-- Backlog: multi-monitor, a built-in screen-sharing portal,
+  No multi-GPU. `SORA_NESTED_SCREENS=2` splits a nested window into two screens.
+- **Several screens**: `state.output`, `output_size`, `active_workspace` and the like
+  are those of the *current* screen. What must happen on all of them goes through
+  `each_screen`; coordinates are always local to a screen.
+- Backlog: a built-in screen-sharing portal,
   input injection for wlcs pointer tests.
 
 ## Docs map

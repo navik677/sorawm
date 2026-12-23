@@ -118,7 +118,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Feature | ii (Hyprland) | cae (Hyprland) | noc (any) | sora | Size | Prio |
 |---|---|---|---|---|---|---|
 | Tiling, floating, scratchpad, rules, animations, blur | yes | yes | n/a | done | | |
-| Several monitors, hotplug | yes | yes | yes | missing: one output | XL | 1 |
+| Several monitors, hotplug | yes | yes | yes | done; the DRM side is untested on real displays | | |
 | Touchpad: swipe between workspaces, pinch for programs | yes | yes | n/a | done: `gestures.rs`; untested on a real touchpad | | |
 | Gamma control protocol (wlsunset, gammastep) | yes | yes | n/a | no: only wanted by programs for a night light, which is built in | | |
 | Global media keys without a config | yes | yes | n/a | done | | |

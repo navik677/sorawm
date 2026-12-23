@@ -15,6 +15,7 @@ use smithay::{
         Bind, ExportMem, Frame, Offscreen, Renderer,
         gles::{GlesRenderbuffer, GlesRenderer},
     },
+    output::Output,
     reexports::{
         wayland_protocols_wlr::screencopy::v1::server::{
             zwlr_screencopy_frame_v1::{self, ZwlrScreencopyFrameV1},
@@ -41,6 +42,7 @@ const MANAGER_VERSION: u32 = 3;
 pub struct PendingFrame {
     pub frame: ZwlrScreencopyFrameV1,
     pub buffer: wl_buffer::WlBuffer,
+    pub output: Output,
     /// Region of the output to copy, in physical output pixels.
     pub crop: Rectangle<i32, Physical>,
     pub with_damage: bool,
@@ -48,6 +50,8 @@ pub struct PendingFrame {
 
 /// User data attached to each screencopy frame resource.
 pub struct FrameUserData {
+    /// None: there is no such screen.
+    pub output: Option<Output>,
     pub crop: Rectangle<i32, Physical>,
     pub used: Mutex<bool>,
 }
@@ -66,8 +70,11 @@ impl ScreencopyState {
         }
     }
 
-    pub fn has_pending(&self) -> bool {
-        !self.pending.is_empty()
+    /// The screen is gone.
+    pub fn fail(&mut self, output: &Output) {
+        for item in (self.pending).extract_if(.., |item| item.output == *output) {
+            item.frame.failed();
+        }
     }
 
     fn push(&mut self, frame: PendingFrame) {
@@ -139,6 +146,25 @@ fn send_buffer_event(frame: &ZwlrScreencopyFrameV1, crop: Rectangle<i32, Physica
     }
 }
 
+/// Without a crop there is nothing to copy.
+fn init_frame(
+    data_init: &mut DataInit<'_, Sora>,
+    frame: New<ZwlrScreencopyFrameV1>,
+    output: Option<Output>,
+    crop: Option<Rectangle<i32, Physical>>,
+) {
+    let data = FrameUserData {
+        output,
+        crop: crop.unwrap_or_default(),
+        used: Mutex::new(false),
+    };
+    let frame = data_init.init(frame, data);
+    match crop {
+        Some(crop) => send_buffer_event(&frame, crop),
+        None => frame.failed(),
+    }
+}
+
 impl GlobalDispatch<ZwlrScreencopyManagerV1, (), Sora> for ScreencopyState {
     fn bind(
         _state: &mut Sora,
@@ -166,48 +192,30 @@ impl Dispatch<ZwlrScreencopyManagerV1, (), Sora> for ScreencopyState {
             zwlr_screencopy_manager_v1::Request::CaptureOutput {
                 frame,
                 overlay_cursor: _,
-                output: _output,
+                output,
             } => {
-                let crop = full_crop(state);
-                let frame_resource = data_init.init(
-                    frame,
-                    FrameUserData {
-                        crop,
-                        used: Mutex::new(false),
-                    },
-                );
-                send_buffer_event(&frame_resource, crop);
+                let output = Output::from_resource(&output);
+                let crop =
+                    (output.as_ref()).and_then(|output| state.on_output(output, |s| full_crop(s)));
+                init_frame(data_init, frame, output, crop);
             }
             zwlr_screencopy_manager_v1::Request::CaptureOutputRegion {
                 frame,
                 overlay_cursor: _,
-                output: _output,
+                output,
                 x,
                 y,
                 width,
                 height,
-            } => match region_crop(state, x, y, width, height) {
-                Some(crop) => {
-                    let frame_resource = data_init.init(
-                        frame,
-                        FrameUserData {
-                            crop,
-                            used: Mutex::new(false),
-                        },
-                    );
-                    send_buffer_event(&frame_resource, crop);
-                }
-                None => {
-                    let frame_resource = data_init.init(
-                        frame,
-                        FrameUserData {
-                            crop: Rectangle::from_size((0, 0).into()),
-                            used: Mutex::new(false),
-                        },
-                    );
-                    frame_resource.failed();
-                }
-            },
+            } => {
+                let output = Output::from_resource(&output);
+                let crop = (output.as_ref())
+                    .and_then(|output| {
+                        state.on_output(output, |s| region_crop(s, x, y, width, height))
+                    })
+                    .flatten();
+                init_frame(data_init, frame, output, crop);
+            }
             zwlr_screencopy_manager_v1::Request::Destroy => {}
             _ => {}
         }
@@ -221,7 +229,7 @@ fn queue_copy(
     buffer: wl_buffer::WlBuffer,
     with_damage: bool,
 ) {
-    let mut used = data.used.lock().unwrap();
+    let mut used = data.used.lock().unwrap_or_else(|err| err.into_inner());
     if *used {
         frame.post_error(
             zwlr_screencopy_frame_v1::Error::AlreadyUsed,
@@ -230,18 +238,24 @@ fn queue_copy(
         return;
     }
     *used = true;
-    if data.crop.size.w <= 0 || data.crop.size.h <= 0 {
+    let output = data.output.clone();
+    // Make sure the next tick renders a frame even if nothing else damaged.
+    let found = output.filter(|_| data.crop.size.w > 0 && data.crop.size.h > 0);
+    let Some(output) = found.filter(|output| {
+        state
+            .on_output(output, |state| state.full_damage = true)
+            .is_some()
+    }) else {
         frame.failed();
         return;
-    }
+    };
     state.screencopy.push(PendingFrame {
         frame: frame.clone(),
+        output,
         buffer,
         crop: data.crop,
         with_damage,
     });
-    // Make sure the next tick renders a frame even if nothing else damaged.
-    state.full_damage = true;
 }
 
 impl Dispatch<ZwlrScreencopyFrameV1, FrameUserData, Sora> for ScreencopyState {
@@ -295,10 +309,13 @@ pub fn capture_pending(
     size: Size<i32, Physical>,
     scale: smithay::utils::Scale<f64>,
 ) {
-    if !state.screencopy.has_pending() {
+    let output = &state.output;
+    let pending: Vec<_> = (state.screencopy.pending)
+        .extract_if(.., |frame| frame.output == *output)
+        .collect();
+    if pending.is_empty() {
         return;
     }
-    let pending = std::mem::take(&mut state.screencopy.pending);
     match capture_pixels(renderer, prepared, size, scale) {
         Ok((pixels, width, height)) => {
             for item in pending {

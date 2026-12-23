@@ -572,6 +572,15 @@ pub struct Sora {
     pub should_exit: bool,
     /// Logical size of the nested output, for IPC-driven geometry.
     pub output_size: Size<i32, Logical>,
+    /// The other screens; see `screens.rs`.
+    pub screens: Vec<crate::screens::Screen>,
+    /// The pointer moved: only its own screen has to be drawn.
+    pub pointer_damage: bool,
+    /// What clients know each screen by.
+    pub output_globals: Vec<(
+        Output,
+        smithay::reexports::wayland_server::backend::GlobalId,
+    )>,
     /// The single nested output; layer-shell surfaces are mapped onto it.
     pub output: Output,
     pub popup_manager: PopupManager,
@@ -923,9 +932,11 @@ impl Sora {
     /// Whether `surface` belongs to a layer surface, which gets the keyboard
     /// if it wants it.
     pub fn focus_layer_surface(&mut self, surface: &WlSurface, serial: Serial) -> bool {
-        let layer = layer_map_for_output(&self.output)
-            .layer_for_surface(surface, WindowSurfaceType::ALL)
-            .cloned();
+        let layer = self.output_of_layer(surface).and_then(|output| {
+            layer_map_for_output(&output)
+                .layer_for_surface(surface, WindowSurfaceType::ALL)
+                .cloned()
+        });
         let Some(layer) = layer else {
             return false;
         };
@@ -944,19 +955,14 @@ impl Sora {
         let Some(FocusTarget::Surface(surface)) = self.keyboard.current_focus() else {
             return false;
         };
-        layer_map_for_output(&self.output)
-            .layer_for_surface(&surface, WindowSurfaceType::ALL)
-            .is_some()
+        self.output_of_layer(&surface).is_some()
     }
 
     /// Restores keyboard focus to the active window (used after a layer
     /// surface with keyboard interactivity goes away or session unlock).
     pub fn restore_window_keyboard_focus(&mut self, serial: Serial) {
         if self.locked {
-            let target = self
-                .lock_surfaces
-                .first()
-                .map(|s| FocusTarget::Surface(s.wl_surface().clone()));
+            let target = self.lock_surface().map(FocusTarget::Surface);
             let keyboard = self.keyboard.clone();
             keyboard.set_focus(self, target, serial);
             return;
@@ -1070,7 +1076,7 @@ impl Sora {
             .current_focus()
             .and_then(|target| target.wl_surface().map(|surface| surface.into_owned()))
             .and_then(|surface| {
-                layer_map_for_output(&self.output)
+                layer_map_for_output(&self.output_of_layer(&surface)?)
                     .layer_for_surface(&surface, WindowSurfaceType::ALL)
                     .map(|layer| layer.cached_state().keyboard_interactivity)
             });
@@ -1284,6 +1290,7 @@ impl Sora {
             });
             self.workspace_focus.resize(count, None);
         }
+        self.repair_screens();
         self.layout_dirty = true;
         self.full_damage = true;
     }
@@ -1299,6 +1306,25 @@ impl Sora {
             });
             surface.send_configure();
         }
+    }
+
+    /// The scale of the screen a surface is on.
+    fn scale_for(&self, surface: &WlSurface) -> f64 {
+        if self.screens.is_empty() {
+            return self.output.current_scale().fractional_scale();
+        }
+        let mut root = surface.clone();
+        while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
+            root = parent;
+        }
+        let window = (self.windows.iter())
+            .find(|entry| entry.window.wl_surface().is_some_and(|s| *s == root))
+            .map(|entry| self.output_of_workspace(entry.workspace).clone());
+        window
+            .or_else(|| self.output_of_layer(&root))
+            .unwrap_or_else(|| self.output.clone())
+            .current_scale()
+            .fractional_scale()
     }
 
     /// Current tiling zone (output area minus layer-shell exclusive zones).
@@ -1326,12 +1352,34 @@ impl Sora {
             tracing::debug!(?zone, "tiling zone");
             self.last_tiling_zone = Some(zone);
             self.apply_layout(zone);
+            self.enter_screens();
+        }
+    }
+
+    /// Tells the programs which screen their windows are on.
+    fn enter_screens(&self) {
+        for entry in &self.windows {
+            if !self.workspace_visible(entry.workspace) {
+                continue;
+            }
+            let on = self.output_of_workspace(entry.workspace);
+            entry.window.with_surfaces(|surface, _| {
+                for output in self.outputs().filter(|output| *output != on) {
+                    output.leave(surface);
+                }
+                on.enter(surface);
+            });
         }
     }
 
     /// Switches the displayed workspace and refocuses its windows.
     pub fn switch_workspace(&mut self, index: usize, serial: Serial) {
         if index >= self.layouts.len() || index == self.active_workspace {
+            return;
+        }
+        // It is on another screen: go there.
+        if let Some(screen) = self.elsewhere(index) {
+            self.focus_screen(screen, None, serial);
             return;
         }
         let old = self.active_workspace;
@@ -1366,7 +1414,11 @@ impl Sora {
         });
         self.layout_dirty = true;
         self.full_damage = true;
-        // Restore the last focused window of the target workspace, if alive.
+        self.focus_workspace(index, serial);
+    }
+
+    /// Focuses the last focused window of a workspace, if alive.
+    pub fn focus_workspace(&mut self, index: usize, serial: Serial) {
         let focus = self.workspace_focus[index];
         if let Some(id) = focus
             && let Some(idx) = self.windows.iter().position(|entry| {
@@ -2022,6 +2074,7 @@ impl Sora {
     pub fn apply_layout(&mut self, area: Rectangle<i32, Logical>) {
         let workspace = self.active_workspace;
         let output_rect = Rectangle::from_size(self.output_size);
+        let alone = self.screens.is_empty();
         let mut tiles: Vec<(WindowId, Rectangle<i32, Logical>)> = Vec::new();
         self.layouts[workspace].for_each_window(area, |id, rect| tiles.push((id, rect)));
 
@@ -2119,6 +2172,8 @@ impl Sora {
             .windows
             .iter_mut()
             .filter(|entry| entry.floating && !entry.override_redirect)
+            // Of several screens each one has a size of its own.
+            .filter(|entry| alone || entry.workspace == workspace)
         {
             if entry.fullscreen || entry.maximized {
                 if entry.restore_rect.is_none() {
@@ -2488,7 +2543,7 @@ impl ext_data_control::DataControlHandler for Sora {
 
 impl FractionalScaleHandler for Sora {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        let scale = self.output.current_scale().fractional_scale();
+        let scale = self.scale_for(&surface);
         with_states(&surface, |states| {
             fractional_scale::with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
         });
@@ -2627,7 +2682,7 @@ impl CompositorHandler for Sora {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.popup_manager.commit(surface);
-        let scale = self.output.current_scale().fractional_scale();
+        let scale = self.scale_for(surface);
         with_states(surface, |states| {
             fractional_scale::with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
         });
@@ -2667,27 +2722,27 @@ impl CompositorHandler for Sora {
             && self
                 .lock_surfaces
                 .iter()
+                .chain(self.screens.iter().flat_map(|screen| &screen.lock_surfaces))
                 .any(|ls| ls.wl_surface().id() == surface.id())
         {
             self.full_damage = true;
         }
 
         // Popups and subsurfaces of layer surfaces (bar menus, tooltips).
-        if layer_map_for_output(&self.output)
-            .layer_for_surface(surface, WindowSurfaceType::ALL)
-            .is_some()
-        {
+        let on = self.output_of_layer(surface);
+        if on.is_some() {
             self.full_damage = true;
         }
 
         // Layer surfaces: arrange on every commit (this sends pending
         // configures) and send the initial configure on the first commit,
         // as the wlr-layer-shell protocol requires.
-        if layer_map_for_output(&self.output)
-            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
-            .is_some()
+        if let Some(output) = on
+            && layer_map_for_output(&output)
+                .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                .is_some()
         {
-            let mut map = layer_map_for_output(&self.output);
+            let mut map = layer_map_for_output(&output);
             map.arrange();
             // A bar restyle (height, position, exclusive zone) changes the
             // usable zone without any toplevel commit; flag a re-layout so
@@ -2846,14 +2901,18 @@ impl WlrLayerShellHandler for Sora {
     fn new_layer_surface(
         &mut self,
         surface: WlrLayerSurface,
-        _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+        output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
         _layer: WlrLayer,
         namespace: String,
     ) {
         mark_layer_destroyed(surface.wl_surface(), false);
-        // Single nested output: every layer surface maps onto it. Mapping
-        // triggers an arrange; the initial configure goes out on first commit.
-        let mut map = layer_map_for_output(&self.output);
+        // Without a wish it goes to the current screen. Mapping triggers an
+        // arrange; the initial configure goes out on first commit.
+        let output = (output.as_ref())
+            .and_then(Output::from_resource)
+            .filter(|output| self.outputs().any(|known| known == output))
+            .unwrap_or_else(|| self.output.clone());
+        let mut map = layer_map_for_output(&output);
         if let Err(err) = map.map_layer(&DesktopLayerSurface::new(surface, namespace.clone())) {
             tracing::warn!(error = %err, "failed to map layer surface");
             return;
@@ -2867,18 +2926,19 @@ impl WlrLayerShellHandler for Sora {
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
         mark_layer_destroyed(surface.wl_surface(), true);
-        let found = layer_map_for_output(&self.output)
-            .layers()
-            .find(|layer| layer.layer_surface() == &surface)
-            .cloned();
-        if let Some(layer) = found {
+        let found = self.outputs().find_map(|output| {
+            let map = layer_map_for_output(output);
+            let layer = map.layers().find(|layer| layer.layer_surface() == &surface);
+            Some((output.clone(), layer?.clone()))
+        });
+        if let Some((output, layer)) = found {
             let surface_id = layer.layer_surface().wl_surface().id();
             let had_focus = self.keyboard.current_focus().is_some_and(|focused| {
                 focused
                     .wl_surface()
                     .is_some_and(|surface| surface.id() == surface_id)
             });
-            layer_map_for_output(&self.output).unmap_layer(&layer);
+            layer_map_for_output(&output).unmap_layer(&layer);
             if had_focus {
                 let serial = self.next_serial();
                 self.restore_window_keyboard_focus(serial);

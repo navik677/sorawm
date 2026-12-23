@@ -1,8 +1,8 @@
 //! Native DRM/KMS + libinput backend for a real login session.
 //!
-//! Single-GPU, single-output path using libseat/logind, GBM/EGL through
-//! smithay's `GbmGlesBackend`, DrmOutputManager scanout and libinput for
-//! keyboard/pointer input. Selected with `SORA_BACKEND=drm` or `--drm`.
+//! Single-GPU path using libseat/logind, GBM/EGL through smithay's
+//! `GbmGlesBackend`, DrmOutputManager scanout (one `Head` for each display) and
+//! libinput for keyboard/pointer input. Selected with `SORA_BACKEND=drm` or `--drm`.
 
 use std::time::Instant;
 
@@ -30,7 +30,7 @@ use smithay::{
             Event as SessionEvent, Session,
             libseat::{LibSeatSession, LibSeatSessionNotifier},
         },
-        udev::primary_gpu,
+        udev::{UdevBackend, UdevEvent, primary_gpu},
     },
     output::{Mode as OutputMode, Output, PhysicalProperties, Scale as OutputScale, Subpixel},
     reexports::{
@@ -39,7 +39,7 @@ use smithay::{
         rustix::fs::OFlags,
         wayland_server::DisplayHandle,
     },
-    utils::{DeviceFd, Logical, Physical, Size},
+    utils::{DeviceFd, Logical, Size},
     wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
@@ -69,27 +69,37 @@ pub struct DrmSources {
     pub libinput: LibinputInputBackend,
 }
 
+/// One display with the CRTC that drives it.
+struct Head {
+    /// The screen it shows.
+    screen: Output,
+    output: DrmOutputType,
+    crtc: crtc::Handle,
+    connector: connector::Handle,
+    /// The settings may want another mode.
+    mode_dirty: bool,
+    frame_pending: bool,
+    /// The display was turned off; the next frame turns it on.
+    dark: bool,
+    /// Unplugged, but the only one: kept without drawing until there is another.
+    lost: bool,
+}
+
 /// Live DRM backend state kept in `App`.
 pub struct DrmBackend {
     pub gpus: GpuManager<GbmBackend>,
     pub render_node: DrmNode,
     pub output_manager: DrmOutputManagerType,
-    pub output: DrmOutputType,
-    pub mode_size: Size<i32, Physical>,
-    pub scale: f64,
+    heads: Vec<Head>,
     pub libinput: Libinput,
     /// Plugged in input devices, to configure them again.
     pub devices: Vec<smithay::reexports::input::Device>,
-    connector: connector::Handle,
-    /// The settings may want another mode.
-    pub mode_dirty: bool,
+    /// Look which displays are plugged in; true: ask the displays, not the kernel.
+    rescan: Option<bool>,
     /// Kept for VT switching.
     pub session: LibSeatSession,
     pub sources: Option<DrmSources>,
-    pub frame_pending: bool,
     pub active: bool,
-    /// The display was turned off; the next frame turns it on.
-    dark: bool,
 }
 
 /// Result of DRM initialization: backend + the output protocol object.
@@ -155,40 +165,63 @@ fn configured_mode(info: &connector::Info, config: &Config) -> DrmMode {
     info.modes()[pick_mode(&candidates, wanted_size, wanted_hz).unwrap_or(0)]
 }
 
-fn find_connector(
-    device: &DrmDevice,
-    config: &Config,
-) -> Result<(connector::Info, crtc::Handle, DrmMode), String> {
+/// The displays that are plugged in and have a mode.
+fn connected(device: &DrmDevice, probe: bool) -> Result<Vec<connector::Info>, String> {
     let resources = device
         .resource_handles()
         .map_err(|err| format!("drm resource_handles: {err}"))?;
-    for handle in resources.connectors() {
-        let Ok(info) = device.get_connector(*handle, true) else {
-            continue;
-        };
-        if info.state() != connector::State::Connected || info.modes().is_empty() {
-            continue;
-        }
-        let mode = configured_mode(&info, config);
-        let crtc = info
-            .encoders()
-            .iter()
-            .find_map(|encoder| {
-                device
-                    .get_encoder(*encoder)
-                    .ok()
-                    .and_then(|encoder| encoder.crtc())
-            })
-            .or_else(|| resources.crtcs().first().copied());
-        if let Some(crtc) = crtc {
-            return Ok((info, crtc, mode));
-        }
-    }
-    Err("no connected DRM connector with a usable CRTC".to_string())
+    Ok((resources.connectors().iter())
+        .filter_map(|handle| device.get_connector(*handle, probe).ok())
+        .filter(|info| info.state() == connector::State::Connected && !info.modes().is_empty())
+        .collect())
+}
+
+/// A CRTC for the display that no other one uses: the one it has, else any that fits.
+fn free_crtc(
+    device: &DrmDevice,
+    info: &connector::Info,
+    used: &[crtc::Handle],
+) -> Option<crtc::Handle> {
+    let resources = device.resource_handles().ok()?;
+    let encoders: Vec<_> = (info.encoders().iter())
+        .filter_map(|encoder| device.get_encoder(*encoder).ok())
+        .collect();
+    let now = encoders.iter().filter_map(|encoder| encoder.crtc());
+    let fitting =
+        (encoders.iter()).flat_map(|encoder| resources.filter_crtcs(encoder.possible_crtcs()));
+    now.chain(fitting).find(|crtc| !used.contains(crtc))
+}
+
+/// The screen a display becomes, in the mode the settings ask for.
+fn screen_of(info: &connector::Info, mode: DrmMode, config: &Config) -> Output {
+    let name = connector_name(info);
+    let scale = config
+        .monitor_for(&name)
+        .and_then(|monitor| monitor.scale)
+        .unwrap_or(1.0);
+    let (w, h) = info.size().unwrap_or((0, 0));
+    let output = Output::new(
+        name,
+        PhysicalProperties {
+            size: (w as i32, h as i32).into(),
+            subpixel: Subpixel::Unknown,
+            make: "sora".to_string(),
+            model: "drm".to_string(),
+        },
+    );
+    let wl_mode = OutputMode::from(mode);
+    output.change_current_state(
+        Some(wl_mode),
+        None,
+        Some(OutputScale::Fractional(scale)),
+        None,
+    );
+    output.set_preferred(wl_mode);
+    output
 }
 
 /// Initializes libseat, the primary DRM device, GBM/EGL rendering and output.
-pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std::error::Error>> {
+pub fn init(config: &Config) -> Result<DrmInit, Box<dyn std::error::Error>> {
     tracing::info!("initializing DRM/libinput session backend");
     let (mut session, session_notifier) =
         LibSeatSession::new().map_err(|err| format!("libseat session failed: {err}"))?;
@@ -223,35 +256,12 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
         .add_node(render_node, gbm.clone())
         .map_err(|err| format!("failed to add gbm render node: {err}"))?;
 
-    let (connector_info, crtc, drm_mode) = find_connector(&drm_device, config)?;
-    let output_name = connector_name(&connector_info);
-    let wl_mode = OutputMode::from(drm_mode);
-    let output = Output::new(
-        output_name.clone(),
-        PhysicalProperties {
-            size: {
-                let (w, h) = connector_info.size().unwrap_or((0, 0));
-                (w as i32, h as i32).into()
-            },
-            subpixel: Subpixel::Unknown,
-            make: "sora".to_string(),
-            model: "drm".to_string(),
-        },
-    );
-    let scale = config
-        .monitor_for(&output_name)
-        .and_then(|monitor| monitor.scale)
-        .unwrap_or(1.0);
-    output.change_current_state(
-        Some(wl_mode),
-        None,
-        Some(OutputScale::Fractional(scale)),
-        None,
-    );
-    output.set_preferred(wl_mode);
-    let _global = output.create_global::<Sora>(dh);
-    let (mode_w, mode_h) = drm_mode.size();
-    let mode_size = Size::from((mode_w as i32, mode_h as i32));
+    let (connector_info, crtc) = connected(&drm_device, true)?
+        .into_iter()
+        .find_map(|info| free_crtc(&drm_device, &info, &[]).map(|crtc| (info, crtc)))
+        .ok_or("no connected DRM connector with a usable CRTC")?;
+    let drm_mode = configured_mode(&connector_info, config);
+    let output = screen_of(&connector_info, drm_mode, config);
 
     let allocator = GbmAllocator::new(
         gbm.clone(),
@@ -313,33 +323,34 @@ pub fn init(config: &Config, dh: &DisplayHandle) -> Result<DrmInit, Box<dyn std:
     tracing::info!(seat = %seat_name, "libinput assigned to seat");
     let libinput_backend = LibinputInputBackend::new(libinput_context.clone());
 
-    tracing::info!(output = %output_name, ?mode_size, refresh = wl_mode.refresh, scale, ?crtc, "DRM output ready");
-
-    let output_size = Size::from((
-        (mode_size.w as f64 / scale).round() as i32,
-        (mode_size.h as f64 / scale).round() as i32,
-    ));
+    let output_size = crate::screens::logical_size(&output);
+    tracing::info!(output = %output.name(), mode = ?output.current_mode(), ?crtc, "DRM output ready");
 
     Ok(DrmInit {
         backend: DrmBackend {
             gpus,
             render_node,
             output_manager,
-            output: drm_output,
-            mode_size,
-            scale,
+            heads: vec![Head {
+                screen: output.clone(),
+                output: drm_output,
+                crtc,
+                connector: connector_info.handle(),
+                mode_dirty: false,
+                frame_pending: false,
+                dark: false,
+                lost: false,
+            }],
             libinput: libinput_context,
             devices: Vec::new(),
-            connector: connector_info.handle(),
-            mode_dirty: false,
+            // The other displays, once there is a compositor to put them in.
+            rescan: Some(false),
             sources: Some(DrmSources {
                 device: device_notifier,
                 session: session_notifier,
                 libinput: libinput_backend,
             }),
-            frame_pending: false,
             active: session.is_active(),
-            dark: false,
             session,
         },
         output,
@@ -378,67 +389,183 @@ impl DrmBackend {
         Ok(())
     }
 
-    /// Changes the mode when the settings ask for another one. Waits for a frame
-    /// that is on its way to the screen.
-    pub fn follow_mode(&mut self, state: &mut Sora) {
-        if !self.mode_dirty || self.frame_pending || !self.active {
+    /// The settings changed: other modes, other screens.
+    pub fn settings_changed(&mut self) {
+        for head in &mut self.heads {
+            head.mode_dirty = true;
+        }
+        self.rescan.get_or_insert(false);
+    }
+
+    /// Makes a screen for every display that was plugged in, and takes away those
+    /// that are gone. Waits for frames that are on their way.
+    pub fn follow_displays(&mut self, state: &mut Sora) {
+        if !self.active || self.heads.iter().any(|head| head.frame_pending) {
             return;
         }
-        self.mode_dirty = false;
-        let device = self.output_manager.device();
-        let info = match device.get_connector(self.connector, false) {
-            Ok(info) if !info.modes().is_empty() => info,
-            _ => return,
-        };
-        let mode = configured_mode(&info, &state.config);
-        let wl_mode = OutputMode::from(mode);
-        if state.output.current_mode() == Some(wl_mode) {
+        let Some(probe) = self.rescan.take() else {
             return;
+        };
+        let found = match connected(self.output_manager.device(), probe) {
+            Ok(found) => found,
+            Err(err) => {
+                tracing::warn!(err, "displays not read");
+                return;
+            }
+        };
+        // Screens the settings left no workspace for.
+        self.heads
+            .retain(|head| state.outputs().any(|output| *output == head.screen));
+        let plugged = |head: &Head| found.iter().any(|info| info.handle() == head.connector);
+        let mut changed = false;
+        // Back again, maybe as another display: set up like a new one.
+        for head in &mut self.heads {
+            head.lost &= !plugged(head);
+        }
+        // New ones first: the last screen can only go when there is another.
+        for info in &found {
+            if self
+                .heads
+                .iter()
+                .any(|head| head.connector == info.handle())
+            {
+                continue;
+            }
+            match self.add_head(info, state) {
+                Ok(true) => changed = true,
+                Ok(false) => tracing::info!("no workspace left for another screen"),
+                Err(err) => tracing::warn!(err, name = connector_name(info), "display not used"),
+            }
+        }
+        self.heads.retain_mut(|head| {
+            if plugged(head) {
+                return true;
+            }
+            changed = true;
+            head.lost = !state.remove_screen(&head.screen);
+            head.lost
+        });
+        if changed {
+            state.arrange_screens();
+            state.each_screen(|state| {
+                state.layout_dirty = true;
+                state.full_damage = true;
+            });
+        }
+    }
+
+    /// False: every workspace is on a screen already.
+    fn add_head(&mut self, info: &connector::Info, state: &mut Sora) -> Result<bool, String> {
+        let used: Vec<_> = self.heads.iter().map(|head| head.crtc).collect();
+        let crtc =
+            free_crtc(self.output_manager.device(), info, &used).ok_or("no CRTC is left for it")?;
+        let mode = configured_mode(info, &state.config);
+        let screen = screen_of(info, mode, &state.config);
+        if !state.add_screen(screen.clone(), crate::screens::logical_size(&screen)) {
+            return Ok(false);
         }
         let mut renderer = match self.gpus.single_renderer(&self.render_node) {
             Ok(renderer) => renderer,
             Err(err) => {
-                tracing::warn!(?err, "mode not changed: no renderer");
-                return;
+                state.remove_screen(&screen);
+                return Err(format!("no renderer: {err:?}"));
             }
         };
         let gles: &mut GlesRenderer = renderer.as_mut();
         let elements: DrmOutputRenderElements<_, SoraRenderElement> =
             DrmOutputRenderElements::new();
-        // Tested by the kernel first; the old mode stays when it refuses.
-        if let Err(err) = self.output.use_mode(mode, gles, &elements) {
-            tracing::warn!(?err, ?wl_mode, "the display refused the mode");
-            return;
+        let made = self.output_manager.initialize_output(
+            crtc,
+            mode,
+            &[info.handle()],
+            &screen,
+            None,
+            gles,
+            &elements,
+        );
+        match made {
+            Ok(output) => self.heads.push(Head {
+                screen,
+                output,
+                crtc,
+                connector: info.handle(),
+                mode_dirty: false,
+                frame_pending: false,
+                dark: false,
+                lost: false,
+            }),
+            Err(err) => {
+                state.remove_screen(&screen);
+                return Err(format!("{err:?}"));
+            }
         }
-        drop(renderer);
-        tracing::info!(?wl_mode, "display mode changed");
-        self.mode_size = wl_mode.size;
-        state
-            .output
-            .change_current_state(Some(wl_mode), None, None, None);
-        state.output_size = Size::from((
-            (wl_mode.size.w as f64 / self.scale).round() as i32,
-            (wl_mode.size.h as f64 / self.scale).round() as i32,
-        ));
-        if state.locked {
-            state.resize_lock_surfaces();
-        }
-        state.layout_dirty = true;
-        state.full_damage = true;
+        Ok(true)
     }
 
-    /// Refresh rates of the display at the size it has now, in mHz.
-    pub fn refresh_rates(&self) -> Vec<i32> {
+    /// Changes the modes when the settings ask for others. Waits for a frame
+    /// that is on its way to the screen.
+    pub fn follow_mode(&mut self, state: &mut Sora) {
+        if !self.active {
+            return;
+        }
+        let mut changed = false;
+        for head in &mut self.heads {
+            if !head.mode_dirty || head.frame_pending || head.lost {
+                continue;
+            }
+            head.mode_dirty = false;
+            let device = self.output_manager.device();
+            let info = match device.get_connector(head.connector, false) {
+                Ok(info) if !info.modes().is_empty() => info,
+                _ => continue,
+            };
+            let mode = configured_mode(&info, &state.config);
+            let wl_mode = OutputMode::from(mode);
+            if head.screen.current_mode() == Some(wl_mode) {
+                continue;
+            }
+            let mut renderer = match self.gpus.single_renderer(&self.render_node) {
+                Ok(renderer) => renderer,
+                Err(err) => {
+                    tracing::warn!(?err, "mode not changed: no renderer");
+                    return;
+                }
+            };
+            let gles: &mut GlesRenderer = renderer.as_mut();
+            let elements: DrmOutputRenderElements<_, SoraRenderElement> =
+                DrmOutputRenderElements::new();
+            // Tested by the kernel first; the old mode stays when it refuses.
+            if let Err(err) = head.output.use_mode(mode, gles, &elements) {
+                tracing::warn!(?err, ?wl_mode, "the display refused the mode");
+                continue;
+            }
+            tracing::info!(name = %head.screen.name(), ?wl_mode, "display mode changed");
+            head.screen
+                .change_current_state(Some(wl_mode), None, None, None);
+            state.on_output(&head.screen, Sora::fit_screen);
+            changed = true;
+        }
+        if changed {
+            state.arrange_screens();
+        }
+    }
+
+    /// Refresh rates of a display at the size it has now, in mHz.
+    pub fn refresh_rates(&self, screen: &Output) -> Vec<i32> {
         let device = self.output_manager.device();
-        let Ok(info) = device.get_connector(self.connector, false) else {
+        let Some(head) = self.heads.iter().find(|head| head.screen == *screen) else {
             return Vec::new();
         };
+        let Ok(info) = device.get_connector(head.connector, false) else {
+            return Vec::new();
+        };
+        let size = screen.current_mode().map(|mode| mode.size);
         let mut rates: Vec<i32> = info
             .modes()
             .iter()
             .filter(|mode| !mode.flags().contains(ModeFlags::INTERLACE))
             .map(|mode| OutputMode::from(*mode))
-            .filter(|mode| mode.size == self.mode_size)
+            .filter(|mode| Some(mode.size) == size)
             .map(|mode| mode.refresh)
             .collect();
         rates.sort_unstable();
@@ -468,17 +595,35 @@ impl DrmBackend {
         handle.insert_source(sources.libinput, |event, _, app: &mut App| {
             input::handle_libinput_event(app, event);
         })?;
+        // Without it everything works but plugging in a display.
+        let watched = UdevBackend::new(self.session.seat())
+            .map_err(|err| err.to_string())
+            .and_then(|udev| {
+                handle
+                    .insert_source(udev, |event, _, app: &mut App| {
+                        if let (UdevEvent::Changed { .. }, RenderBackend::Drm(drm)) =
+                            (event, &mut app.backend)
+                        {
+                            drm.rescan = Some(true);
+                        }
+                    })
+                    .map_err(|err| err.to_string())
+            });
+        if let Err(err) = watched {
+            tracing::warn!(err, "displays plugged in later are not noticed");
+        }
         Ok(())
     }
 }
 
-fn vblank(app: &mut App, _crtc: crtc::Handle) {
+fn vblank(app: &mut App, crtc: crtc::Handle) {
     let RenderBackend::Drm(drm) = &mut app.backend else {
         return;
     };
-    if drm.frame_pending {
-        drm.frame_pending = false;
-        if let Err(err) = drm.output.frame_submitted() {
+    let head = drm.heads.iter_mut().find(|head| head.crtc == crtc);
+    if let Some(head) = head.filter(|head| head.frame_pending) {
+        head.frame_pending = false;
+        if let Err(err) = head.output.frame_submitted() {
             tracing::warn!(error = ?err, "drm frame_submitted failed");
         }
     }
@@ -493,7 +638,9 @@ fn session_event(app: &mut App, event: SessionEvent) {
             tracing::info!("session paused");
             drm.libinput.suspend();
             drm.output_manager.pause();
-            drm.frame_pending = false;
+            for head in &mut drm.heads {
+                head.frame_pending = false;
+            }
             drm.active = false;
         }
         SessionEvent::ActivateSession => {
@@ -505,71 +652,90 @@ fn session_event(app: &mut App, event: SessionEvent) {
                 tracing::warn!(?err, "drm output activate failed");
             }
             drm.active = true;
+            // Displays may have come and gone meanwhile.
+            drm.rescan = Some(true);
             app.state.layout_dirty = true;
             app.state.full_damage = true;
         }
     }
 }
 
-/// Renders and queues one DRM frame when the scene has damage.
-pub fn render_frame(
-    state: &mut Sora,
-    drm: &mut DrmBackend,
-    start: Instant,
-    render_debug: bool,
-) -> Result<bool, Box<dyn std::error::Error>> {
-    if !drm.active || drm.frame_pending {
-        return Ok(false);
+/// Renders and queues a DRM frame for every screen with damage.
+pub fn render_frames(state: &mut Sora, drm: &mut DrmBackend, start: Instant, render_debug: bool) {
+    if !drm.active {
+        return;
     }
-    if state.screen_off() {
-        if !drm.dark {
-            drm.output
-                .with_compositor(|compositor| compositor.clear())
-                .map_err(|err| format!("display not turned off: {err:?}"))?;
-            drm.dark = true;
-        }
-        return Ok(false);
-    }
-    drm.dark = false;
-    let size = state
-        .output
-        .current_mode()
-        .map(|mode| mode.size)
-        .unwrap_or(drm.mode_size);
-    let scale = smithay::utils::Scale::from(state.output.current_scale().fractional_scale());
     let DrmBackend {
         gpus,
         render_node,
-        output,
-        frame_pending,
+        heads,
         ..
     } = drm;
+    for head in heads {
+        if head.frame_pending || head.lost {
+            continue;
+        }
+        let screen = head.screen.clone();
+        let done = state.on_output(&screen, |state| {
+            render_head(state, head, gpus, render_node, start, render_debug)
+        });
+        // Losing DRM master on a VT switch or a rejected commit is transient:
+        // keep the session alive. Damage stays pending, so the next event or the
+        // 1 Hz housekeeping timer retries.
+        if let Some(Err(err)) = done {
+            tracing::warn!(error = %err, name = %screen.name(), "drm frame failed, will retry");
+        }
+    }
+}
+
+fn render_head(
+    state: &mut Sora,
+    head: &mut Head,
+    gpus: &mut GpuManager<GbmBackend>,
+    render_node: &DrmNode,
+    start: Instant,
+    render_debug: bool,
+) -> Result<(), String> {
+    if state.screen_off() {
+        if !head.dark {
+            head.output
+                .with_compositor(|compositor| compositor.clear())
+                .map_err(|err| format!("display not turned off: {err:?}"))?;
+            head.dark = true;
+        }
+        return Ok(());
+    }
+    head.dark = false;
+    let Some(size) = state.output.current_mode().map(|mode| mode.size) else {
+        return Ok(());
+    };
+    let scale = smithay::utils::Scale::from(render::output_scale(state));
     let mut renderer = gpus
         .single_renderer(render_node)
         .map_err(|err| format!("drm renderer: {err:?}"))?;
     let gles: &mut GlesRenderer = renderer.as_mut();
     let Some(mut prepared) = render::prepare_scene(state, gles, size, scale, render_debug, true)
     else {
-        return Ok(false);
+        return Ok(());
     };
     crate::screencopy::capture_pending(state, gles, &prepared, size, scale);
     render::warm_scene(state, gles, &mut prepared, scale);
     let clear_color = render::clear_color(state);
-    let element = render::SceneElement::new(prepared, scale);
-    let elements = [element];
-    let is_empty = output
+    let elements = [render::SceneElement::new(prepared, scale)];
+    let is_empty = head
+        .output
         .render_frame(gles, &elements, clear_color, FrameFlags::DEFAULT)
         .map_err(|err| format!("drm render_frame failed: {err:?}"))?
         .is_empty;
     if !is_empty {
-        output
+        head.output
             .queue_frame(())
             .map_err(|err| format!("drm queue_frame failed: {err:?}"))?;
-        *frame_pending = true;
+        head.frame_pending = true;
     }
     drop(renderer);
     render::finish_frame(state, start);
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]

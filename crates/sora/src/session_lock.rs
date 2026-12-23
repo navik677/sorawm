@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use smithay::{
     input::{keyboard::Layout, pointer::MotionEvent},
+    output::Output,
     reexports::{
         wayland_protocols::ext::session_lock::v1::server::{
             ext_session_lock_manager_v1::ExtSessionLockManagerV1,
@@ -117,7 +118,7 @@ impl SessionLockHandler for Sora {
         tracing::info!(takeover = self.locked, "session locked");
         self.lock_control.holder = Some(confirmation.ext_session_lock().clone());
         self.locked = true;
-        self.lock_surfaces.clear();
+        self.each_screen(|state| state.lock_surfaces.clear());
         self.release_input();
         // Passwords are typed in the first layout; a locker that comes up in
         // e.g. Cyrillic rejects the right password. Switching still works.
@@ -137,7 +138,7 @@ impl SessionLockHandler for Sora {
         if let Some(layout) = std::mem::take(&mut self.lock_control).layout {
             self.set_keyboard_layout(layout);
         }
-        self.lock_surfaces.clear();
+        self.each_screen(|state| state.lock_surfaces.clear());
         // Restore keyboard focus to the active workspace's window (the lock
         // surface held it while locked).
         let serial = self.next_serial();
@@ -155,26 +156,29 @@ impl SessionLockHandler for Sora {
         self.full_damage = true;
     }
 
-    fn new_surface(&mut self, surface: LockSurface, _output: WlOutput) {
+    fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
         if !self.lock_control.from_holder {
             // A denied locker may still create surfaces; they stay invisible.
             return;
         }
         tracing::info!("lock surface mapped");
-        self.lock_surfaces.push(surface.clone());
+        let output = Output::from_resource(&output).unwrap_or_else(|| self.output.clone());
         // The lock screen covers the whole output: tell the client its size
         // before smithay's bind-time configure goes out (send_configure is a
         // no-op until the server sets a pending size, and a client that
         // commits without ever seeing a configure violates the protocol).
-        let size = self.output_size;
-        surface.with_pending_state(|state| {
-            state.size = Some(Size::from((size.w.max(0) as u32, size.h.max(0) as u32)))
+        self.on_output(&output, |state| {
+            let size = state.output_size;
+            surface.with_pending_state(|state| {
+                state.size = Some(Size::from((size.w.max(0) as u32, size.h.max(0) as u32)))
+            });
+            state.lock_surfaces.push(surface.clone());
         });
         // Route keyboard input to the lock screen while locked.
         let keyboard = self.keyboard.clone();
-        let owned = surface.wl_surface().clone();
+        let owned = self.lock_surface();
         let serial = self.next_serial();
-        keyboard.set_focus(self, Some(FocusTarget::Surface(owned)), serial);
+        keyboard.set_focus(self, owned.map(FocusTarget::Surface), serial);
         self.full_damage = true;
     }
 }
@@ -215,7 +219,7 @@ impl Dispatch<ExtSessionLockV1, SessionLockState> for Sora {
         tracing::warn!("locker died; session stays locked until a new locker takes over");
         state.lock_control.holder = None;
         state.lock_control.last_start = None;
-        state.lock_surfaces.clear();
+        state.each_screen(|state| state.lock_surfaces.clear());
         state.release_input();
         state.full_damage = true;
     }

@@ -10,7 +10,7 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Bind, Color32F, Frame, Offscreen, Renderer, Texture,
+            Bind, Blit, Color32F, Frame, Offscreen, Renderer, Texture, TextureFilter,
             element::{
                 AsRenderElements, Element, Id, Kind, RenderElement,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
@@ -21,8 +21,8 @@ use smithay::{
                 },
             },
             gles::{
-                GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture,
-                Uniform, UniformName, UniformType, UniformValue,
+                GlesError, GlesFrame, GlesPixelProgram, GlesRenderbuffer, GlesRenderer,
+                GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType, UniformValue,
             },
             utils::CommitCounter,
         },
@@ -223,6 +223,8 @@ pub struct RenderResources {
     pub backdrop: Option<BackdropCache>,
     /// The whole picture, while the night light needs it.
     finished: Option<GlesTexture>,
+    /// The last frame of one of several nested screens.
+    nested: Option<(Size<i32, Physical>, GlesRenderbuffer)>,
 }
 
 /// A fully built frame.
@@ -656,6 +658,7 @@ fn ensure_programs(state: &mut Sora, renderer: &mut GlesRenderer) -> Option<Prog
             programs,
             backdrop: None,
             finished: None,
+            nested: None,
         });
     }
     state
@@ -727,8 +730,9 @@ pub fn build_scene(
             (tile_logical - geometry.loc.to_f64()).to_physical_precise_round(scale);
         Some((tile_loc, surface_loc, geom_size, clip))
     };
-    let mut damage: Option<Rectangle<i32, Physical>> =
-        state.full_damage.then(|| Rectangle::from_size(size));
+    let mut damage: Option<Rectangle<i32, Physical>> = (state.full_damage
+        || (state.pointer_damage && draw_cursor && !state.pointer_hidden))
+        .then(|| Rectangle::from_size(size));
     for entry in state
         .windows
         .iter()
@@ -1905,14 +1909,58 @@ pub fn finish_frame(state: &mut Sora, start: Instant) {
         }
         entry.dirty = false;
     }
+    if overview {
+        // It took the news of their windows away from the other screens.
+        state.share_damage();
+    }
     let output = state.output.clone();
     for layer in layer_map_for_output(&output).layers() {
         send_frames(layer.layer_surface().wl_surface(), time);
     }
+    state.pointer_damage = false;
     for lock in &state.lock_surfaces {
         send_frames(lock.wl_surface(), time);
     }
     state.full_damage = false;
+}
+
+/// Draws the current one of several nested screens for itself, like a display would
+/// have it. False: nothing new.
+fn draw_nested(
+    state: &mut Sora,
+    renderer: &mut GlesRenderer,
+    scale: Scale<f64>,
+    start: Instant,
+    render_debug: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let Some(size) = state.output.current_mode().map(|mode| mode.size) else {
+        return Ok(false);
+    };
+    let Some(mut prepared) = prepare_scene(state, renderer, size, scale, render_debug, false)
+    else {
+        return Ok(false);
+    };
+    crate::screencopy::capture_pending(state, renderer, &prepared, size, scale);
+    warm_scene(state, renderer, &mut prepared, scale);
+    let kept = state
+        .render_resources
+        .as_mut()
+        .and_then(|r| r.nested.take());
+    let mut picture = match kept.filter(|(old, _)| *old == size) {
+        Some((_, picture)) => picture,
+        None => renderer.create_buffer(Fourcc::Argb8888, (size.w, size.h).into())?,
+    };
+    {
+        let mut target = renderer.bind(&mut picture)?;
+        let mut frame = renderer.render(&mut target, size, Transform::Flipped180)?;
+        draw_final(&mut frame, &prepared, scale)?;
+        let _ = frame.finish()?;
+    }
+    if let Some(resources) = &mut state.render_resources {
+        resources.nested = Some((size, picture));
+    }
+    finish_frame(state, start);
+    Ok(true)
 }
 
 /// Winit frame path: prepare the scene, satisfy screencopy requests and
@@ -1936,6 +1984,47 @@ pub fn render_frame(
             backend.submit(Some(&[Rectangle::from_size(size)]))?;
         }
         return Ok(false);
+    }
+    if !state.screens.is_empty() {
+        let mut drawn = false;
+        {
+            let (renderer, mut framebuffer) = backend.bind()?;
+            let mut failed = None;
+            state.each_screen(|state| {
+                match draw_nested(state, renderer, scale, start, render_debug) {
+                    Ok(new) => drawn |= new,
+                    Err(err) => failed = Some(err),
+                }
+            });
+            if let Some(err) = failed {
+                return Err(err);
+            }
+            if !drawn {
+                return Ok(false);
+            }
+            let mut left = 0;
+            for output in state.left_to_right() {
+                state.on_output(&output, |state| {
+                    let resources = state.render_resources.as_mut();
+                    let Some((size, picture)) = resources.and_then(|r| r.nested.as_mut()) else {
+                        return Ok(());
+                    };
+                    let from = renderer.bind(picture)?;
+                    let whole = Rectangle::from_size(*size);
+                    let place = Rectangle::new((left, 0).into(), *size);
+                    left += size.w;
+                    renderer.blit(
+                        &from,
+                        &mut framebuffer,
+                        whole,
+                        place,
+                        TextureFilter::Nearest,
+                    )
+                });
+            }
+        }
+        backend.submit(Some(&[Rectangle::from_size(size)]))?;
+        return Ok(true);
     }
     {
         let (renderer, mut framebuffer) = backend.bind()?;

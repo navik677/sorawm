@@ -198,6 +198,8 @@ impl Sora {
         } else {
             from.checked_sub(1)
         };
+        // What another screen shows cannot be pulled in here.
+        let next = next.filter(|next| self.elsewhere(*next).is_none());
         let wanted = next.filter(|_| way.abs() > 0.01).unwrap_or(from);
         if self.active_workspace != wanted {
             let serial = self.next_serial();

@@ -10,6 +10,12 @@ Singleton {
     readonly property string cli: Quickshell.env("SORA_CLI") || "sora-cli"
     property int active: 0
     property int count: 1
+    /// The screens from left to right: { name, workspace, focused, x, y, width, height, scale }
+    property var outputs: []
+    /// The one the pointer is on.
+    readonly property var output: outputs.find(output => output.focused) ?? null
+    /// The workspace on a screen.
+    function workspaceOn(name) { return outputs.find(output => output.name === name)?.workspace ?? active; }
     property var occupied: []
     property string tiling: ""
     property string title: ""
@@ -37,6 +43,8 @@ Singleton {
             occupied = m[2] ? m[2].split(",").map(Number) : [];
             tiling = m[3];
             count = Number(m[4]);
+        } else if (line.startsWith("outputs ")) {
+            try { outputs = JSON.parse(line.slice(8)); } catch (error) { console.warn("outputs", error); }
         } else if ((m = line.match(/^activewindow (.*)$/))) {
             title = m[1] === "none" ? "" : m[1].replace(/ \d+x\d+$/, "");
         } else if ((m = line.match(/^keyboard layout=(\S+) index=\d+ caps=(on|off) name=(.*)$/))) {

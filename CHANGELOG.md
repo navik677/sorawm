@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Several screens**: every screen has a workspace, a bar and a dock of its own; the pointer goes from one to the next and takes a
+  dragged window along. Plugged in and out while running. `alt+n` goes to the next screen, `alt+shift+n` takes the window there
+  (`focusoutput`, `movetooutput`, `sora-cli outputs`); places in Settings > DISPLAY & INPUT or `[[monitor]] x`.
 - **Screen sharing** asks in a dialog of the shell which screen to share, if any; the installer sets xdg-desktop-portal-wlr up for that.
 - **Fingerprint** on the lock screen, beside the password, if `pam_fprintd` is installed (`[lock] fingerprint`).
 - **Dock** with pinned and running programs, always there or when the pointer touches the lower edge (`[shell.dock]`, Settings > BAR,

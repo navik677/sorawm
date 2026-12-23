@@ -47,6 +47,9 @@ size). One commit per feature; no push, no merge.
 - Fingerprint: the waiting and retrying is tested, a real sensor is not (nobody is enrolled here).
 - Screen sharing: the dialog was tested, the whole way through xdg-desktop-portal-wlr was not: it needs dmabuf, which only the native
   session offers.
+- **Several screens** (`screens.rs`): the fields of `Sora` are the current screen, the others wait in `Sora::screens` and are swapped in to be
+  laid out and drawn. Checked nested with `SORA_NESTED_SCREENS=2` and unit tests. **Not checked: everything in `drm.rs`** (a second CRTC, hotplug,
+  a display that is unplugged while it is the only one, VT switches): the rule was never to use `--drm`. Try it with a cable before a release.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend
@@ -184,7 +187,7 @@ size). One commit per feature; no push, no merge.
   `packaging/sora-session.desktop` (Wayland session entry).
 - [x] Runs on real hardware: the owner's laptop, eDP-1 at 2880x1800, 120 Hz,
   scale 1.5, with Xwayland and dmabuf clients (session log, 2026-12-22).
-- [ ] Other GPUs, multiple outputs, hotplug, multi-GPU.
+- [ ] Other GPUs, multi-GPU; several displays and hotplug on real hardware.
 
 ## Daily-driver protocol pack (2026-12-22)
 
@@ -296,8 +299,7 @@ size). One commit per feature; no push, no merge.
 
 - [ ] Per-element rounded clipping so floating corners show the window below.
 
-- [ ] True multi-monitor and output hotplug on the DRM backend. (Nested, sora
-  cannot apply hardware tap-to-click or per-device accel.)
+- (Nested, sora cannot apply hardware tap-to-click or per-device accel.)
 - [ ] External PipeWire screen-sharing portal (deliberate backlog;
   XWayland, `wlr-screencopy`, blur and rounded corners are implemented).
 - [ ] wlcs conformance gate re-run on a machine with the wlcs binary (last run:

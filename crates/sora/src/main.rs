@@ -21,6 +21,7 @@ mod night;
 mod overview;
 mod render;
 mod screencopy;
+mod screens;
 mod session_lock;
 mod state;
 mod switcher;
@@ -135,7 +136,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let use_drm = std::env::args().any(|arg| arg == "--drm")
         || std::env::var("SORA_BACKEND").is_ok_and(|value| value == "drm");
     let (backend, winit_source, output, output_size) = if use_drm {
-        let init = drm::init(&config, &dh)?;
+        let init = drm::init(&config)?;
         (
             app::RenderBackend::Drm(Box::new(init.backend)),
             None,
@@ -193,7 +194,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             location,
         );
         output.set_preferred(mode);
-        let _wl_output_global = output.create_global::<Sora>(&dh);
         let output_size = Size::from((
             (winit_backend.window_size().w as f64 / scale).round() as i32,
             (winit_backend.window_size().h as f64 / scale).round() as i32,
@@ -205,6 +205,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             output_size,
         )
     };
+    let output_globals = vec![(output.clone(), output.create_global::<Sora>(&dh))];
     let _output_manager = OutputManagerState::new_with_xdg_output::<Sora>(&dh);
     let _idle_inhibit = IdleInhibitManagerState::new::<Sora>(&dh);
     let _gestures = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Sora>(&dh);
@@ -314,6 +315,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         wayland_display,
         should_exit: false,
         output_size,
+        screens: Vec::new(),
+        pointer_damage: false,
+        output_globals,
         popup_manager: PopupManager::default(),
         pointer_hidden: false,
         touch_points: Default::default(),
@@ -340,6 +344,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut state = state;
     state.nested = matches!(backend, app::RenderBackend::Winit(_));
+    if state.nested {
+        // To try several screens without having them: they share the window.
+        let screens = std::env::var("SORA_NESTED_SCREENS").ok();
+        let screens = screens.and_then(|count| count.parse::<usize>().ok());
+        for index in 1..screens.unwrap_or(1).min(4) {
+            let output = Output::new(
+                format!("NESTED-{index}"),
+                state.output.physical_properties(),
+            );
+            state.add_screen(output, state.output_size);
+        }
+        let mode = state.output.current_mode();
+        let scale = render::output_scale(&state);
+        if let Some(mode) = mode.filter(|_| !state.screens.is_empty()) {
+            state.split_window(backend.window_size(), scale, mode.refresh);
+        }
+    }
     let start = Instant::now();
     let mut app = App {
         state,

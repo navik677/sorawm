@@ -93,6 +93,8 @@ const ACTIONS: &[(&str, &str, &str)] = &[
     ("alt", "m", "toggleminimized"),
     ("alt shift", "m", "togglemaximized"),
     ("alt", "r", "layoutnext"),
+    ("alt", "n", "focusoutput"),
+    ("alt shift", "n", "movetooutput"),
     ("alt shift", "q", "exit"),
     ("ctrl alt", "l", "lock"),
     ("alt", "o", "overview"),

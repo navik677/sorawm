@@ -96,6 +96,9 @@ pub enum Action {
     ToggleFloating,
     /// Keep the window on the screen on every workspace.
     TogglePin,
+    /// `next`, `prev` or a name.
+    FocusOutput(String),
+    MoveToOutput(String),
     ToggleMaximized,
     ToggleFullscreen,
     ToggleMinimized,
@@ -895,6 +898,10 @@ fn parse_bind(table: &toml_edit::Table) -> Option<Bind> {
         tracing::warn!(key = key_name, "config: unknown key name");
         return None;
     };
+    let output = || {
+        let name = table.get("output").and_then(|name| name.as_str());
+        name.unwrap_or("next").to_string()
+    };
     let action = match action {
         "close" => Action::Close,
         "togglefloating" => Action::ToggleFloating,
@@ -934,6 +941,8 @@ fn parse_bind(table: &toml_edit::Table) -> Option<Bind> {
         "switcherprev" => Action::SwitcherPrev,
         "focusnext" => Action::FocusNext,
         "focusprev" => Action::FocusPrev,
+        "focusoutput" => Action::FocusOutput(output()),
+        "movetooutput" => Action::MoveToOutput(output()),
         "workspace" | "tag" => Action::Workspace(arg.max(0) as usize),
         "movetoworkspace" | "movetotag" => Action::MoveToWorkspace(arg.max(0) as usize),
         _ => {

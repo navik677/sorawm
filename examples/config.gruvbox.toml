@@ -298,6 +298,17 @@ keys = "alt"
 key = "p"
 action = "togglepin"
 
+# The next screen; `output = "DP-1"` for a certain one.
+[[bind]]
+keys = "alt"
+key = "n"
+action = "focusoutput"
+
+[[bind]]
+keys = "alt shift"
+key = "n"
+action = "movetooutput"
+
 [[bind]]
 keys = "alt"
 key = "c"

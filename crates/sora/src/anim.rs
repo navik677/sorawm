@@ -535,6 +535,19 @@ impl Sora {
             let can_pulse = !entry.fullscreen && entry.alpha.settled();
             changed |= entry.fx.step(dt, active, can_pulse, &animations);
         }
+        if !self.closing.is_empty() {
+            changed = true;
+            let locked = self.locked;
+            self.closing
+                .retain_mut(|closing| !locked && still_visible(&mut closing.progress, dt));
+        }
+        self.full_damage |= changed;
+        self.each_screen(|state| state.step_screen(dt));
+    }
+
+    /// The animations of one screen: its workspaces and panels.
+    fn step_screen(&mut self, dt: f64) {
+        let mut changed = false;
         if let Some(anim) = &mut self.ws_anim {
             changed = true;
             if !anim.held && !anim.spring.step(dt) {
@@ -548,11 +561,9 @@ impl Sora {
                 changed = true;
             }
         }
-        if !self.closing.is_empty() || !self.closing_layers.is_empty() {
+        if !self.closing_layers.is_empty() {
             changed = true;
             let locked = self.locked;
-            self.closing
-                .retain_mut(|closing| !locked && still_visible(&mut closing.progress, dt));
             self.closing_layers
                 .retain_mut(|closing| !locked && still_visible(&mut closing.progress, dt));
         }
@@ -565,14 +576,27 @@ impl Sora {
     /// True while another frame is needed without any outside event.
     pub fn animating(&self) -> bool {
         let animations = &self.config.animations;
-        self.layout_held
-            || self.night_fading()
-            || self.ws_anim.is_some()
+        let moving = |held: bool, ws: &Option<_>, closing: &[ClosingLayer], fx: &[LayerFx]| {
+            held || ws.is_some()
+                || !closing.is_empty()
+                || fx.iter().any(|layer| !layer.progress.settled())
+        };
+        moving(
+            self.layout_held,
+            &self.ws_anim,
+            &self.closing_layers,
+            &self.layer_fx,
+        ) || (self.screens.iter()).any(|screen| {
+            moving(
+                screen.layout_held,
+                &screen.ws_anim,
+                &screen.closing_layers,
+                &screen.layer_fx,
+            )
+        }) || self.night_fading()
             || self.switcher.as_ref().is_some_and(|s| s.visibility() < 1.0)
             || (self.overview.as_ref()).is_some_and(|o| !o.zoom.settled() || !o.open())
             || !self.closing.is_empty()
-            || !self.closing_layers.is_empty()
-            || self.layer_fx.iter().any(|layer| !layer.progress.settled())
             || self.windows.iter().any(|entry| {
                 let active = self.focused == Some(entry.id) || entry.override_redirect;
                 entry.motion.is_some()

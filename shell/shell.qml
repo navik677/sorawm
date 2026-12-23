@@ -5,11 +5,19 @@ import Quickshell.Io
 import QtQuick
 
 ShellRoot {
-    Bar {}
-    Dock {}
-    Edge { opens: "dashboard" }
-    Edge { opens: "sidebar"; edge: "right" }
-    Edge { opens: "top"; edge: "top" }
+    // On every screen. The panels open on the one the pointer is on.
+    Variants {
+        model: Quickshell.screens
+        Scope {
+            id: each
+            required property var modelData
+            Bar { screen: each.modelData }
+            Dock { screen: each.modelData }
+            Edge { screen: each.modelData; opens: "dashboard" }
+            Edge { screen: each.modelData; opens: "sidebar"; edge: "right" }
+            Edge { screen: each.modelData; opens: "top"; edge: "top" }
+        }
+    }
     Dashboard {}
     Sidebar {}
     Top {}

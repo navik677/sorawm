@@ -540,7 +540,7 @@ impl TestServer {
         };
         output.change_current_state(Some(mode), None, Some(Scale::Integer(1)), None);
         output.set_preferred(mode);
-        let _global = output.create_global::<Sora>(&dh);
+        let output_globals = vec![(output.clone(), output.create_global::<Sora>(&dh))];
 
         let display_handle = dh.clone();
         let primary_selection_state =
@@ -641,6 +641,9 @@ impl TestServer {
             wayland_display: String::new(),
             should_exit: false,
             output_size: Size::from((1000, 800)),
+            screens: Vec::new(),
+            pointer_damage: false,
+            output_globals,
             popup_manager: PopupManager::default(),
             pointer_hidden: false,
             touch_points: Default::default(),
@@ -941,6 +944,25 @@ impl TestServer {
             }
         }
         panic!("test client command timed out");
+    }
+
+    /// Plugs in another screen, right of the ones there are.
+    pub(crate) fn add_output(&mut self, name: &str, size: (i32, i32)) {
+        let output = Output::new(
+            name.to_string(),
+            PhysicalProperties {
+                size: (300, 200).into(),
+                subpixel: Subpixel::Unknown,
+                make: "test".to_string(),
+                model: "test".to_string(),
+            },
+        );
+        let mode = Mode {
+            size: size.into(),
+            refresh: 60_000,
+        };
+        output.change_current_state(Some(mode), None, Some(Scale::Integer(1)), None);
+        assert!(self.state.add_screen(output, size.into()));
     }
 
     pub(crate) fn toplevel(&mut self, title: &str, app_id: &str) {

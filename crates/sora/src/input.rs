@@ -21,9 +21,8 @@ use smithay::{
         keyboard::{Keycode, ModifiersState},
         pointer::{self, AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
     },
-    output::Mode,
     reexports::input::DeviceCapability,
-    utils::{Physical, Point, Scale, Size},
+    utils::{Physical, Point, Scale},
 };
 
 use crate::{App, config, state::Sora};
@@ -153,6 +152,12 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
             let area = state.tiling_zone();
             state.toggle_floating(area);
         }
+        config::Action::FocusOutput(ref name) => {
+            state.go_to_screen(name);
+        }
+        config::Action::MoveToOutput(ref name) => {
+            state.move_to_screen(name);
+        }
         config::Action::TogglePin => {
             let area = state.tiling_zone();
             state.toggle_pinned(area);
@@ -253,6 +258,8 @@ pub fn pointer_motion(
     // The last pixel starts one before the size: a pointer pushed against the
     // right or bottom edge must still be on the surface there.
     let limit = |span: i32| (span - 1).max(0) as f64;
+    let held = pointer.is_grabbed() && state.drag.is_none();
+    let logical = state.cross_screens(logical, held);
     let logical = Point::from((
         logical.x.clamp(0.0, limit(state.output_size.w)),
         logical.y.clamp(0.0, limit(state.output_size.h)),
@@ -260,7 +267,7 @@ pub fn pointer_motion(
     tracing::debug!(?logical, "pointer motion");
     state.pointer_pos = logical;
     state.pointer_hidden = false;
-    state.full_damage = true;
+    state.pointer_damage = true;
     if state.switcher.is_some() {
         state.switcher_hover(logical);
     } else if state.overview_takes(logical) {
@@ -581,31 +588,7 @@ pub fn keyboard_input(
 pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
     match event {
         WinitEvent::Resized { .. } => {
-            let output = app.state.output.clone();
-            let scale = app
-                .state
-                .config
-                .monitor_for(&output.name())
-                .and_then(|monitor| monitor.scale)
-                .unwrap_or_else(|| app.backend.scale_factor());
-            app.state.set_xwayland_scale(scale);
-            let refresh = crate::render::output_refresh_mhz(&app.state, app.backend.refresh_mhz());
-            app.state.full_damage = true;
-            app.state.layout_dirty = true;
-            let size = app.backend.window_size();
-            app.state.output_size = Size::from((
-                (size.w as f64 / scale).round() as i32,
-                (size.h as f64 / scale).round() as i32,
-            ));
-            output.change_current_state(
-                Some(Mode { size, refresh }),
-                None,
-                Some(smithay::output::Scale::Fractional(scale)),
-                None,
-            );
-            if app.state.locked {
-                app.state.resize_lock_surfaces();
-            }
+            app.fit_window();
         }
         WinitEvent::Focus(false) => {
             app.state.switcher_cancel();
@@ -627,7 +610,11 @@ pub fn handle_winit_event(app: &mut App, event: WinitEvent) {
         WinitEvent::Input(InputEvent::PointerMotionAbsolute { event }) => {
             let scale = Scale::from(crate::render::output_scale(&app.state));
             let pos = Point::<f64, Physical>::from((event.x(), event.y()));
-            let logical = pos.to_logical(scale);
+            // Seen from the current screen, which may be one of several here.
+            let mut logical = pos.to_logical(scale);
+            if !app.state.screens.is_empty() {
+                logical -= app.state.output.current_location().to_f64();
+            }
             let time = event.time_msec();
             let App { state, pointer, .. } = app;
             pointer_motion(state, pointer, logical, time);
@@ -887,6 +874,7 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
             app.state.hold_end(&event);
         }
         InputEvent::TouchDown { event } => {
+            app.state.focus_touch_screen();
             let pos = app
                 .state
                 .touch_position(|size| event.position_transformed(size));

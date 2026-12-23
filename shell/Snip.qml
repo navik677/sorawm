@@ -21,6 +21,7 @@ PanelWindow {
     property bool dragging: false
     property int window: -1
 
+    screen: Quickshell.screens.find(screen => screen.name === Shots.output?.name) ?? Quickshell.screens[0] ?? null
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
@@ -68,7 +69,7 @@ PanelWindow {
         if (Shots.action === "colour") { copyColour(); return; }
         if (Shots.action === "record") {
             Shots.close();
-            Recorder.start(marked.width >= width && marked.height >= height ? "" : [Math.round(marked.x) + "," + Math.round(marked.y), Math.round(marked.width) + "x" + Math.round(marked.height)].join(" "));
+            Recorder.start(marked.width >= width && marked.height >= height ? "" : [Math.round(marked.x + (Shots.output?.x ?? 0)) + "," + Math.round(marked.y + (Shots.output?.y ?? 0)), Math.round(marked.width) + "x" + Math.round(marked.height)].join(" "));
             return;
         }
         if (Shots.action === "edit" && !editing) { editing = true; return; }

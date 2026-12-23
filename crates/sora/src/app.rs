@@ -26,17 +26,19 @@ pub enum RenderBackend {
 }
 
 impl RenderBackend {
+    /// Of the parent compositor; 1 without one.
     pub fn scale_factor(&self) -> f64 {
         match self {
             RenderBackend::Winit(backend) => backend.scale_factor(),
-            RenderBackend::Drm(backend) => backend.scale,
+            RenderBackend::Drm(_) => 1.0,
         }
     }
 
+    /// Of the nested window.
     pub fn window_size(&self) -> Size<i32, Physical> {
         match self {
             RenderBackend::Winit(backend) => backend.window_size(),
-            RenderBackend::Drm(backend) => backend.mode_size,
+            RenderBackend::Drm(_) => Size::default(),
         }
     }
 
@@ -98,11 +100,12 @@ impl App {
     }
 
     fn frame_interval(&self) -> Duration {
-        let refresh = self
-            .state
-            .output
-            .current_mode()
-            .map_or(60_000, |mode| mode.refresh)
+        // The fastest screen sets the pace; a slower one skips.
+        let refresh = (self.state.outputs())
+            .filter_map(|output| output.current_mode())
+            .map(|mode| mode.refresh)
+            .max()
+            .unwrap_or(60_000)
             .clamp(24_000, 1_000_000);
         Duration::from_secs_f64(1000.0 / refresh as f64)
     }
@@ -136,7 +139,8 @@ impl App {
         }
         crate::input::tick_key_repeat(&mut self.state);
 
-        self.state.lock_surfaces.retain(|surface| surface.alive());
+        self.state
+            .each_screen(|state| state.lock_surfaces.retain(|surface| surface.alive()));
 
         if let Some(vt) = self.state.pending_vt.take()
             && let RenderBackend::Drm(drm) = &mut self.backend
@@ -160,6 +164,7 @@ impl App {
 
         self.follow_parent_refresh();
         if let RenderBackend::Drm(drm) = &mut self.backend {
+            drm.follow_displays(&mut self.state);
             drm.follow_mode(&mut self.state);
         }
         self.state.step_animations(dt);
@@ -168,7 +173,8 @@ impl App {
             self.state.layout_dirty = true;
         }
 
-        self.state.update_workarea();
+        self.state.share_damage();
+        self.state.each_screen(Sora::update_workarea);
         self.state.refresh_pointer_focus();
         // The layout pass may have started new motions.
         self.animating = self.state.animating();
@@ -178,17 +184,7 @@ impl App {
                 render_frame(&mut self.state, backend, self.start, self.render_debug)?;
             }
             RenderBackend::Drm(backend) => {
-                // Losing DRM master on a VT switch or a rejected commit is
-                // transient: keep the session alive. Damage stays pending, so
-                // the next event or the 1 Hz housekeeping timer retries.
-                if let Err(err) = crate::drm::render_frame(
-                    &mut self.state,
-                    backend,
-                    self.start,
-                    self.render_debug,
-                ) {
-                    tracing::warn!(error = %err, "drm frame failed, will retry");
-                }
+                crate::drm::render_frames(&mut self.state, backend, self.start, self.render_debug);
             }
         }
 
@@ -208,13 +204,14 @@ impl App {
             return;
         }
         let refresh = crate::render::output_refresh_mhz(&self.state, self.backend.refresh_mhz());
-        let output = &self.state.output;
-        if let Some(mode) = output.current_mode()
-            && mode.refresh != refresh
-        {
-            tracing::info!(refresh, "output refresh rate changed");
-            let mode = smithay::output::Mode { refresh, ..mode };
-            output.change_current_state(Some(mode), None, None, None);
+        for output in self.state.outputs() {
+            if let Some(mode) = output.current_mode()
+                && mode.refresh != refresh
+            {
+                tracing::info!(refresh, "output refresh rate changed");
+                let mode = smithay::output::Mode { refresh, ..mode };
+                output.change_current_state(Some(mode), None, None, None);
+            }
         }
     }
 
@@ -255,14 +252,19 @@ impl App {
         })
     }
 
-    /// The display, for settings.
-    pub fn output_line(&self) -> String {
-        let output = &self.state.output;
+    /// A display, for settings: the current one without a name.
+    pub fn output_line(&self, name: &str) -> String {
+        let named = |output: &&smithay::output::Output| {
+            name.is_empty() || output.name().eq_ignore_ascii_case(name)
+        };
+        let Some(output) = self.state.outputs().find(named) else {
+            return "error: no such output".to_string();
+        };
         let mode = output.current_mode();
         let size = mode.map_or((0, 0).into(), |mode| mode.size);
         let refresh = mode.map_or(0, |mode| mode.refresh);
         let rates = match &self.backend {
-            RenderBackend::Drm(drm) => drm.refresh_rates(),
+            RenderBackend::Drm(drm) => drm.refresh_rates(output),
             RenderBackend::Winit(_) => vec![refresh],
         };
         let hz = |rate: i32| format!("{:.3}", rate as f64 / 1000.0);
@@ -331,58 +333,10 @@ impl App {
             tracing::warn!(error = ?err, "failed to apply xkb config");
         }
 
-        // Apply monitor settings (scale, refresh, size, position).
-        let output_name = self.state.output.name();
-        if let Some(monitor) = self.state.config.monitor_for(&output_name).cloned() {
-            let output = self.state.output.clone();
-            let scale = monitor.scale.unwrap_or_else(|| self.backend.scale_factor());
-            let mut refresh =
-                crate::render::output_refresh_mhz(&self.state, self.backend.refresh_mhz());
-            if let (Some(w), Some(h)) = (monitor.width, monitor.height) {
-                self.backend.request_inner_size(w, h);
-            }
-            // Advertise what is really presented. The nested window reports a
-            // granted resize through `Resized`, the DRM backend a new mode in
-            // `follow_mode`.
-            let mode_size = self.backend.window_size();
-            if let RenderBackend::Drm(_) = &self.backend
-                && let Some(mode) = output.current_mode()
-            {
-                refresh = mode.refresh;
-            }
-            self.state.set_xwayland_scale(scale);
-            output.change_current_state(
-                Some(smithay::output::Mode {
-                    size: mode_size,
-                    refresh,
-                }),
-                None,
-                Some(smithay::output::Scale::Fractional(scale)),
-                Some(smithay::utils::Point::from((
-                    monitor.x.unwrap_or(0),
-                    monitor.y.unwrap_or(0),
-                ))),
-            );
-            {
-                let size = self.backend.window_size();
-                self.state.output_size = smithay::utils::Size::from((
-                    (size.w as f64 / scale).round() as i32,
-                    (size.h as f64 / scale).round() as i32,
-                ));
-            }
-            if self.state.locked {
-                self.state.resize_lock_surfaces();
-            }
-            if let RenderBackend::Drm(drm) = &mut self.backend {
-                drm.scale = scale;
-            }
-            if let RenderBackend::Winit(_) = &self.backend {
-                // winit window resize is handled by the Resized event.
-            }
-        }
+        self.apply_monitors();
 
         if let RenderBackend::Drm(drm) = &mut self.backend {
-            drm.mode_dirty = true;
+            drm.settings_changed();
             if old.input.touchpad != self.state.config.input.touchpad {
                 for device in &mut drm.devices {
                     crate::input::configure_libinput_device(&self.state, device);
@@ -394,6 +348,53 @@ impl App {
         self.state.full_damage = true;
         tracing::info!(gap, workspaces, "config reloaded");
         Ok(())
+    }
+}
+
+impl App {
+    /// Scale, place and, in a nested window, size of the screens. The DRM backend
+    /// changes modes in `follow_mode`.
+    fn apply_monitors(&mut self) {
+        if let RenderBackend::Winit(_) = &self.backend {
+            let name = self.state.output.name();
+            if let Some(monitor) = self.state.config.monitor_for(&name) {
+                // Granted through `Resized`.
+                if let (Some(w), Some(h)) = (monitor.width, monitor.height) {
+                    self.backend.request_inner_size(w, h);
+                }
+                self.fit_window();
+            }
+            return;
+        }
+        let scale_of = |state: &Sora, output: &smithay::output::Output| {
+            let monitor = state.config.monitor_for(&output.name());
+            monitor.and_then(|monitor| monitor.scale)
+        };
+        if let Some(scale) = scale_of(&self.state, &self.state.output) {
+            self.state.set_xwayland_scale(scale);
+        }
+        self.state.each_screen(|state| {
+            if let Some(scale) = scale_of(state, &state.output) {
+                let scale = smithay::output::Scale::Fractional(scale);
+                state
+                    .output
+                    .change_current_state(None, None, Some(scale), None);
+                state.fit_screen();
+            }
+        });
+        self.state.arrange_screens();
+    }
+
+    /// The nested window has another size or scale.
+    pub fn fit_window(&mut self) {
+        let scale = (self.state.config)
+            .monitor_for(&self.state.output.name())
+            .and_then(|monitor| monitor.scale)
+            .unwrap_or_else(|| self.backend.scale_factor());
+        let refresh = crate::render::output_refresh_mhz(&self.state, self.backend.refresh_mhz());
+        self.state.set_xwayland_scale(scale);
+        self.state
+            .split_window(self.backend.window_size(), scale, refresh);
     }
 }
 

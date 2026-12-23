@@ -121,8 +121,9 @@ The last full wlcs conformance run was made on alpha 0.1: **121 tests passed +
 5 expected failures** (allowlisted with written justification). It has not been
 repeated since.
 
-Not implemented yet: multiple monitors, output hotplug, multi-GPU
-and a built-in screen-sharing portal.
+Not implemented yet: multi-GPU and a built-in screen-sharing portal. Several
+screens and plugging them in work nested and in tests, but have not been tried on
+real displays yet.
 
 `HANDOFF.md` records the full decision log, verified behaviour and known
 limitations; `STATUS.md` tracks open work.
@@ -800,6 +801,14 @@ fastest mode at its preferred resolution, a nested one the parent monitor's
 rate. A native mode is chosen by a rule that names the output (`eDP-1`), not by
 `"*"`, and changes live.
 
+**Several screens.** Each one shows a workspace of its own; going to a workspace
+that another screen shows goes to that screen. The pointer crosses where the screens
+touch: `x` and `y` in a rule that names the output say where it is, in logical
+pixels, the others follow to the right. A window that is dragged comes along.
+Unplugged, a screen leaves its windows on their workspace. There can be as many
+screens as workspaces. `SORA_NESTED_SCREENS=2` splits a nested window into two
+screens, to try it.
+
 Hot-reload updates gaps, rounded corners/radius, opacity, blur, border
 colors, workspace count, default layout, XKB layout and monitor
 scale/refresh without a restart; `exec-once` commands run once at startup. Window rules are applied on the first commit (when the client has
@@ -829,6 +838,7 @@ sent its `app_id` and title).
 | `close` | — | Close the focused window |
 | `togglefloating` | — | Float / tile the focused window |
 | `togglepin` | — | Float it and keep it on every workspace |
+| `focusoutput` / `movetooutput` | `output` (`next`, `prev` or a name) | Go to another screen / take the window there |
 | `togglemaximized` | — | Maximize / restore |
 | `togglefullscreen` | — | Fullscreen / restore |
 | `toggleminimized` | — | Minimize / restore |
@@ -945,7 +955,9 @@ verbatim:
 | `sora-cli close` | `ok` | Close focused window |
 | `sora-cli activewindow` | `title WxH` | Focused window info (`none` if none) |
 | `sora-cli lock` | `ok` / `error: ...` | Start or restart the locker (never unlocks) |
-| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | The display, its refresh rates |
+| `sora-cli output [NAME]` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | A display, without a name the current one, and its refresh rates |
+| `sora-cli outputs` | `[{"name":"eDP-1","workspace":0,"focused":true,"x":0,…}]` | All screens as JSON, from left to right |
+| `sora-cli focusoutput [next\|prev\|NAME]` / `movetooutput …` | `ok` / `error: …` | Go to another screen / take the focused window there |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Theme mode and what it is now |
 | `sora-cli reload` | `ok` / `error: …` | Read the configuration now and report mistakes |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |
@@ -993,8 +1005,8 @@ every push.
 
 ## Known limitations (Alpha 0.3)
 
-- **Single monitor**: the native session drives one output on one GPU, chosen
-  at startup; outputs plugged in later are ignored.
+- **One GPU**: displays on a second graphics card stay dark. Several displays on
+  one card are supported but untested on real hardware.
 - **No integrated screen-sharing portal**: screen capture works via
   `zwlr_screencopy_v1`, but PipeWire screen sharing still needs an external
   desktop portal daemon (e.g. `xdg-desktop-portal-wlr`). XWayland requires

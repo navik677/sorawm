@@ -17,12 +17,13 @@ Singleton {
     function toggle() { if (running) stop(); else start(""); }
     // SIGINT lets it finish the file.
     function stop() { process.signal(2); }
-    /// `region`: "x,y WxH", or "" for the whole screen.
+    /// `region`: "x,y WxH" among all screens, or "" for the whole screen.
     function start(region) {
         if (running || !available) return;
         const directory = Quickshell.env("HOME") + "/Videos/Recordings";
         file = directory + "/recording_" + Qt.formatDateTime(new Date(), "yyyyMMdd_HH-mm-ss") + ".mp4";
-        const options = region ? ["-g", region] : [];
+        // Without a name wf-recorder asks which screen, on a terminal nobody sees.
+        const options = region ? ["-g", region] : Sora.outputs.length > 1 && Sora.output ? ["-o", Sora.output.name] : [];
         if (sound === "system" && System.sink) options.push("-a" + System.sink.name + ".monitor");
         else if (sound === "microphone" && System.source) options.push("-a" + System.source.name);
         seconds = 0;

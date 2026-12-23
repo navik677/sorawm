@@ -24,6 +24,8 @@ Singleton {
     /// The picture of the whole screen; another name every time, or it is cached.
     property string picture: ""
     property var windows: []
+    /// The screen in the picture: { name, workspace, x, y, ... }, null when unknown.
+    property var output: null
     property string whole: ""
 
     readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
@@ -57,6 +59,7 @@ Singleton {
             shots.forget();
             take.file = shots.runtime + "/sora-shot-" + Date.now() + ".png";
             shots.windows = [];
+            shots.output = Sora.output;
             list.running = true;
         }
     }
@@ -64,7 +67,7 @@ Singleton {
         id: take
         // Fast, and only for a moment on disk.
         property string file: ""
-        command: ["grim", "-l", "0", file]
+        command: ["grim", "-l", "0"].concat(shots.output ? ["-o", shots.output.name] : [], file)
         onExited: code => {
             if (code) { shots.tell("No screenshot", "grim failed"); return; }
             if (shots.whole === "screen") { shots.finish(file, "copy"); return; }
@@ -80,7 +83,7 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 // Topmost first.
-                try { shots.windows = JSON.parse(text).filter(window => window.visible).reverse(); }
+                try { shots.windows = JSON.parse(text).filter(window => window.visible && (!shots.output || window.workspace === shots.output.workspace)).reverse(); }
                 catch (error) { shots.windows = []; }
             }
         }

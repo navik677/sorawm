@@ -43,7 +43,7 @@ struct Subscriber {
     last: [String; EVENTS],
 }
 
-const EVENTS: usize = 8;
+const EVENTS: usize = 9;
 
 /// One line for each thing that subscribers are told about.
 fn event_lines(state: &Sora) -> [String; EVENTS] {
@@ -56,6 +56,7 @@ fn event_lines(state: &Sora) -> [String; EVENTS] {
         awake_line(state),
         state.night_line(),
         game_line(state),
+        format!("outputs {}", outputs_line(state)),
     ]
 }
 
@@ -112,6 +113,31 @@ fn tags_line(state: &Sora) -> String {
     )
 }
 
+/// All screens as one line of JSON, from left to right.
+fn outputs_line(state: &Sora) -> String {
+    let current = (&state.output, state.active_workspace);
+    let others = (state.screens.iter()).map(|screen| (&screen.output, screen.active_workspace));
+    let mut screens: Vec<_> = std::iter::once(current).chain(others).collect();
+    screens.sort_by_key(|(output, _)| (output.current_location().x, output.current_location().y));
+    let screens = (screens.into_iter())
+        .map(|(output, workspace)| {
+            let place = output.current_location();
+            let size = crate::screens::logical_size(output);
+            format!(
+                "{{\"name\":{},\"workspace\":{workspace},\"focused\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{},\"scale\":{}}}",
+                json(&output.name()),
+                *output == state.output,
+                place.x,
+                place.y,
+                size.w,
+                size.h,
+                output.current_scale().fractional_scale(),
+            )
+        })
+        .collect::<Vec<_>>();
+    format!("[{}]", screens.join(","))
+}
+
 fn active_window_text(state: &Sora) -> String {
     let Some(id) = state.focused_window() else {
         return "none".to_string();
@@ -158,7 +184,7 @@ fn windows_line(state: &Sora) -> String {
                 json(&entry.title),
                 json(&entry.app_id),
                 entry.workspace,
-                entry.workspace == state.active_workspace && !entry.minimized,
+                state.workspace_visible(entry.workspace) && !entry.minimized,
                 state.focused == Some(entry.id),
                 entry.floating,
                 entry.stays(),
@@ -337,8 +363,10 @@ impl IpcConn {
                 },
                 _ => "error: gamemode needs on|off|toggle".to_string(),
             }
-        } else if request == "output" {
-            app.output_line()
+        } else if let Some(name) = request.strip_prefix("output")
+            && (name.is_empty() || name.starts_with(' '))
+        {
+            app.output_line(name.trim())
         } else {
             process(&mut app.state, &request)
         };
@@ -454,6 +482,18 @@ fn process(state: &mut Sora, request: &str) -> String {
             _ => "error: focus needs next|prev".to_string(),
         },
         "windows" => windows_line(state),
+        "outputs" => outputs_line(state),
+        word @ ("focusoutput" | "movetooutput") => {
+            let wanted = parts.next().unwrap_or("next");
+            let done = match word {
+                "focusoutput" => state.go_to_screen(wanted),
+                _ => state.move_to_screen(wanted),
+            };
+            match done {
+                true => "ok".to_string(),
+                false => "error: no such other screen".to_string(),
+            }
+        }
         "overview" => {
             let open = (state.overview.as_ref()).is_some_and(|overview| overview.open());
             match (parts.next(), open) {

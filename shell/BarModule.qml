@@ -27,7 +27,10 @@ Loader {
     Component {
         id: workspaces
         Grid {
+            id: places
             readonly property bool shown: true
+            /// The one on this screen.
+            readonly property int here: Sora.workspaceOn(QsWindow.window?.screen?.name ?? "")
             columns: Look.vertical ? 1 : 99
             spacing: Math.max(2, Look.spacing)
             horizontalItemAlignment: Grid.AlignHCenter
@@ -38,8 +41,8 @@ Loader {
                 model: Sora.count
                 Box {
                     required property int index
-                    readonly property bool active: index === Sora.active
-                    readonly property bool used: Sora.occupied.includes(index)
+                    readonly property bool active: index === places.here
+                    readonly property bool used: Sora.occupied.includes(index) || Sora.outputs.some(output => output.workspace === index)
                     readonly property bool dot: Look.workspaces === "dots"
                     readonly property int thick: Math.max(8, Look.fontSize - 3)
                     readonly property int far: active ? thick * 2.4 : thick
@@ -57,8 +60,8 @@ Loader {
                     Behavior on implicitHeight { NumberAnimation { duration: Motion.quick; easing.type: Easing.OutCubic } }
                     onClicked: Sora.call("workspace", index)
                     onScrolled: step => {
-                        const used = [...new Set(Sora.occupied.concat(Sora.active))].sort((a, b) => a - b);
-                        const next = used[used.indexOf(Sora.active) - step];
+                        const used = [...new Set(Sora.occupied.concat(places.here))].sort((a, b) => a - b);
+                        const next = used[used.indexOf(places.here) - step];
                         if (next !== undefined) Sora.call("workspace", next);
                     }
                 }
