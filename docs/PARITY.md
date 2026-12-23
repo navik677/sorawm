@@ -123,7 +123,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Gamma control protocol (wlsunset, gammastep) | yes | yes | n/a | no: only wanted by programs for a night light, which is built in | | |
 | Global media keys without a config | yes | yes | n/a | done | | |
 | Pin a floating window | yes | yes | n/a | done: `alt+p` | | |
-| Screen sharing (portal) | yes | yes | n/a | partial: through xdg-desktop-portal-wlr | S | 2 |
+| Screen sharing (portal) | yes | yes | n/a | done: xdg-desktop-portal-wlr, with a dialog of the shell | | |
 | ext-image-copy-capture | yes | yes | n/a | missing: zwlr-screencopy only | M | 3 |
 | ext-workspace | yes | yes | used | missing | M | 3 |
 

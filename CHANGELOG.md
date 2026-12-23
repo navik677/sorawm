@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Screen sharing** asks in a dialog of the shell which screen to share, if any; the installer sets xdg-desktop-portal-wlr up for that.
 - **Fingerprint** on the lock screen, beside the password, if `pam_fprintd` is installed (`[lock] fingerprint`).
 - **Dock** with pinned and running programs, always there or when the pointer touches the lower edge (`[shell.dock]`, Settings > BAR,
   `sora-shell dock`); the same icons as the bar module `tasks`.

@@ -51,7 +51,8 @@ units=$destdir$prefix/lib/systemd/user
 
 if [ "$uninstall" = 1 ]; then
     "${as_root[@]}" rm -f "$bin/sora" "$bin/sora-cli" "$bin/sora-lock" "$bin/sora-wallpaper" "$bin/sora-config" "$bin/sora-shell" "$bin/sora-session" "$bin/sora-sleep-lock" \
-        "$destdir/etc/pam.d/sora-lock" \
+        "$destdir/etc/pam.d/sora-lock" "$destdir/etc/pam.d/sora-lock-fingerprint" \
+        "$destdir/etc/xdg/xdg-desktop-portal-wlr/sora" \
         "$share/applications/sora.desktop" "$share/applications/sora-settings.desktop" "$sessions/sora.desktop" \
         "$portals/sora-portals.conf" "$units/sora-session.target" \
         "$share/sora/config.toml" "$share/sora/quickshell/sora-demo/shell.qml" \
@@ -90,6 +91,11 @@ put 755 "$target/sora-wallpaper" "$bin/sora-wallpaper"
 put 755 "$target/sora-config" "$bin/sora-config"
 # PAM only reads the system directories. A changed file is the admin's.
 [ -e "$destdir/etc/pam.d/sora-lock" ] || put 644 "$repo/packaging/sora-lock.pam" "$destdir/etc/pam.d/sora-lock"
+if [ -e "/usr/lib64/security/pam_fprintd.so" ] || [ -e /usr/lib/security/pam_fprintd.so ] || ls /usr/lib/*/security/pam_fprintd.so >/dev/null 2>&1; then
+    [ -e "$destdir/etc/pam.d/sora-lock-fingerprint" ] || put 644 "$repo/packaging/sora-lock-fingerprint.pam" "$destdir/etc/pam.d/sora-lock-fingerprint"
+fi
+sed "s|@BINDIR@|$prefix/bin|g" "$repo/packaging/sora-xdpw.conf" >"$stage/sora-xdpw.conf"
+[ -e "$destdir/etc/xdg/xdg-desktop-portal-wlr/sora" ] || put 644 "$stage/sora-xdpw.conf" "$destdir/etc/xdg/xdg-desktop-portal-wlr/sora"
 put 755 "$repo/packaging/sora-session.sh" "$bin/sora-session"
 put 755 "$repo/packaging/sora-sleep-lock.sh" "$bin/sora-sleep-lock"
 put 644 "$stage/sora.desktop" "$share/applications/sora.desktop"

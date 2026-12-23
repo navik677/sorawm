@@ -6,6 +6,7 @@ import QtQuick
 
 ShellRoot {
     Bar {}
+    Dock {}
     Edge { opens: "dashboard" }
     Edge { opens: "sidebar"; edge: "right" }
     Edge { opens: "top"; edge: "top" }
@@ -14,6 +15,7 @@ ShellRoot {
     Top {}
     Launcher {}
     Session {}
+    Share { id: share }
     Keyboard {}
     Popups {}
     Osd {}
@@ -50,6 +52,11 @@ ShellRoot {
         function clear(): string { Notifications.clear(); return "ok"; }
         function snip(what: string): string { return Shots.begin(what) ? "ok" : "error: " + (Shots.problem || "no such action"); }
         function player(): string { return Media.next() || "error: no player"; }
+        function dock(): string {
+            Panels.dock = !Panels.dock && Look.dock !== "never";
+            return Look.dock === "never" ? "error: no dock; see [shell.dock] show" : Panels.dock ? "on" : "off";
+        }
+        function share(answer: string, choices: string): string { share.ask(answer, choices); return "ok"; }
         function bar(): string { Panels.barFlipped = !Panels.barFlipped; return Panels.bar ? "on" : "off"; }
         function record(): string { Recorder.toggle(); return "ok"; }
     }
