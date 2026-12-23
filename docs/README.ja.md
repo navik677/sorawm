@@ -60,6 +60,7 @@
   反転、疑似タイル、special ワークスペース（オーバーレイ）
 - ウィンドウ状態: クライアントからの maximize / fullscreen / minimize 要求
   （`xdg_toplevel` 要求を尊重し、タスクバーへミラーリング）
+- 全ワークスペースの一覧、固定ウィンドウ、複数の画面、タッチパッドジェスチャー、画面の拡大
 
 ### シェルと統合
 - レイヤーシェル（`zwlr_layer_shell_v1`）と専属ゾーン（バーは領域を確保;
@@ -110,8 +111,8 @@ wlcs の最後の完全な実行はアルファ 0.1 で行ったものです: **
 5 件の期待失敗**（書面による理由付き allowlist 済み）。それ以降は再実行して
 いません。
 
-未実装: 複数モニター、出力のホットプラグ、multi-GPU、タッチパッドジェスチャー、
-内蔵の画面共有ポータル。
+未実装: multi-GPU と内蔵の画面共有ポータル。複数の画面とその抜き差しはネスト環境と
+テストでは動作しますが、実際のディスプレイではまだ試していません。
 
 `HANDOFF.md` に完全な意思決定ログ、検証済みの挙動、既知の制限を、`STATUS.md` に
 未完了の作業を記録しています。
@@ -135,6 +136,12 @@ crates/
     session_lock.rs     ext-session-lock の所有権、ロッカー再起動
     xwayland.rs         Xwayland と X11 ウィンドウ
     screencopy.rs       zwlr-screencopy（grim、wf-recorder）
+    night.rs            ナイトライト
+    idle.rs             [idle]: ロック、画面オフ、サスペンド
+    zoom.rs             ポインター周辺の拡大
+    screens.rs          複数の画面
+    overview.rs         全ワークスペースの一覧
+    gestures.rs         タッチパッドジェスチャー
     idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    zwlr-foreign-toplevel サーバー
     ipc.rs              unix ソケット制御インターフェース
@@ -208,14 +215,15 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | `cliphist`、`wl-clipboard`、`wf-recorder` | `sora-shell` のクリップボード履歴と録画 |
 | `swaylock` | `sora-lock` の代わりのロック画面（または `hyprlock`、`gtklock`、`waylock`） |
 | `kitty` / `foot` | ターミナル、`alt+enter`（または `alacritty`、`wezterm`、`xterm`） |
-| `fuzzel` | ランチャー、`alt+d`（または `wofi`、`rofi`） |
 | `swaybg` | 壁紙（`sora-wallpaper`） |
 | `ffmpeg` | 動画の壁紙 |
 | `grim` | スクリーンショット、`print` |
 | `wpctl` (WirePlumber) | 音量キーとバー |
 | `brightnessctl` | 輝度キー |
 | `wl-clipboard`, `cliphist` | クリップボード履歴 |
-| `mako` | 通知 |
+| `playerctl` | メディアキー |
+| `cava`, `songrec` | 音のバー表示、再生中の曲名 |
+| `translate-shell`, `ddcutil`, `wvkbd` | 翻訳、外部ディスプレイの明るさ、画面キーボード |
 | `nmcli` (NetworkManager) | バーのネットワーク名 |
 | `xdg-desktop-portal-wlr` | 画面共有 |
 
@@ -285,7 +293,7 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 または直接 `command = "sora-session"` を指定します。`ctrl+alt+F1`…`F12` で仮想
 端末を切り替えます。
 
-出力のホットプラグと multi-GPU は未実装で、ネイティブバックエンドの検証は
+multi-GPU は未実装、複数ディスプレイは未検証で、ネイティブバックエンドの検証は
 ノート PC 1 台（2880×1800、120 Hz）のみです。別のセッションも残しておいて
 ください。
 
@@ -303,6 +311,7 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 | `show_input` | パスワード欄（非表示でも入力できます） |
 | `show_layout` | 欄の横の配列表示 |
 | `show_status` | 状態表示 |
+| `fingerprint` | `fprintd` に登録した指でも解除。`/etc/pam.d/sora-lock-fingerprint` が必要 |
 | `language` | `en`、`uk`、`es`、`ja`、`de`、`fr`、`pl`。既定はシステムの言語 |
 | `background` | 画像（PNG、JPEG、WebP）または色。既定は壁紙 |
 | `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` または `"#rrggbbaa"` |
@@ -323,6 +332,41 @@ greetd + tuigreet の場合は `tuigreet --sessions /usr/share/wayland-sessions`
 （この状態ではバインドに無くても常に有効）。別の TTY や SSH から
 `sora-cli lock` を実行することもできます。ロックを解除できるのはロッカーだけ
 です。
+
+### 無操作時のロックとサスペンド
+
+入力がない秒数です。0 または未指定なら何もしません（既定）:
+
+```toml
+[idle]
+lock = 600
+screen_off = 660
+screen_off_locked = 60    # ロック後は screen_off の代わりに使う
+suspend = 1800
+suspend_on_ac = false     # 電源接続中もサスペンドする
+```
+
+sora 自身が行うため、`swayidle` や `hypridle` は不要です。動画の再生中と
+`sora-cli awake on`（右パネルの AWAKE）の間は止まります。設定ウィンドウの
+SLEEP & NIGHT でも変更できます。
+
+ネイティブセッションでは `sora-sleep-lock` が、蓋、電源キー、`systemctl suspend` の
+どれによる場合でも、スリープの**前に**画面をロックします。`loginctl lock-session` も
+使えます。`gdbus`（glib2）が必要です。
+
+### ナイトライト
+
+```toml
+[night_light]
+mode = "auto"             # on, off, auto (from … to)
+temperature = 4000        # 1800 … 6500 K
+from = "21:00"
+to = "7:00"
+```
+
+内蔵機能で `wlsunset` は不要です。滑らかに変化し、スクリーンショットは本来の色の
+ままです。`sora-cli nightlight toggle`、右パネルの NIGHT LIGHT、設定から切り替え
+られます。`auto` のとき、手動の切り替えは次の時刻まで有効です。
 
 ### 壁紙と配色テーマ
 
@@ -364,8 +408,15 @@ on_change = "dunstctl reload"          # 任意。$WALLPAPER は画像
 | `~/.config/sora/theme.toml` | sora と `sora-lock` が `config.toml` の上に重ねて読む色。削除すると元の色に戻ります |
 | `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`。開いているウィンドウにもすぐ反映 |
 | `~/.config/sora/theme/fuzzel.ini` | `fuzzel.ini` の先頭に `include=~/.config/sora/theme/fuzzel.ini`（独自の `[colors]` は不可） |
+| `~/.config/sora/theme/foot.ini`, `alacritty.toml`, `ghostty` | その他のターミナル。開いているウィンドウも即時に変わる |
+| `~/.config/sora/theme/gtk.css` | GTK 3（`adw-gtk3` を推奨）と GTK 4 のプログラム。次の起動から有効 |
+| `~/.config/sora/theme/qt5ct.conf`, `qt6ct.conf` | qt5ct と qt6ct の配色。`QT_QPA_PLATFORMTHEME=qt6ct` が必要 |
 | `~/.config/sora/theme/dunstrc` | `on_change` で `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` |
 | `~/.config/sora/theme/colors.json` | バーやスクリプト用 |
+
+`sora-wallpaper apps` は対応プログラムを一覧表示し、`sora-wallpaper apps on foot` はその設定に
+1 行を追加、`apps off foot` は取り除きます。元のファイルは隣に `.before-sora` として残ります。
+Settings > COLOURS & FONT のボタンも同じ動作です。
 
 ### ライトとダーク
 
@@ -458,13 +509,18 @@ clock = "HH:mm"
 date = "ddd dd MMM"
 left = "workspaces title"
 middle = "date clock"
-right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
-# also: launcher media weather theme settings
+right = "tray recorder privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
+# also: launcher media weather theme settings tasks timer
 
 [shell]
 notifications = "top-right"   # top-left, bottom-left, bottom-right
 osd = "bottom"                # or top
 launcher = "bottom"           # top, center
+
+[shell.dock]             # 固定したプログラムと実行中のプログラム。バーのモジュール `tasks` もある
+show = "never"           # auto: 画面の下端で表示、always: 常に表示
+size = 40
+pinned = "firefox foot"  # desktop id。アイコンの右クリックで固定
 ```
 
 ### プログラムからの設定変更: overrides.toml
@@ -482,7 +538,8 @@ launcher = "bottom"           # top, center
 枠は `[appearance]`、色は壁紙に従います。
 
 **ポインターを画面の端に 0.5 秒置く**とパネルが開き、離れると閉じます。上
-（端の中央 3 分の 1）: 時計、カレンダー、メディア、天気。左: システム負荷、通信量、負荷の高いプログラム、AI。右: Wi-Fi、Bluetooth、おやすみモード、録画、
+（端の中央 3 分の 1）: 時計、カレンダー、メディア、天気。左: システム負荷、通信量、負荷の高いプログラム、AI。右: Wi-Fi、Bluetooth、VPN、
+ナイトライト、電源プロファイル、おやすみモード、スリープ抑止、ゲームモード、機内モード、録画、
 音量、マイク、明るさ、通知。バーのクリックやキーで開いたパネルは、Esc か外側の
 クリックまで開いたままです。
 
@@ -494,8 +551,29 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 edges = true      # 画面の端でパネルを開く
 city = ""         # 天気。都市を設定したときだけ open-meteo.com に問い合わせる
 lyrics = false    # true: 再生中の曲の歌詞を lrclib.net に問い合わせる
+battery_suspend = 3   # バッテリー残量 %、0: サスペンドしない
+calendars = ""    # ics ファイル、フォルダー、https アドレス: "~/.calendars, https://..."
+translate_to = "" # 例: ja。空ならシステムの言語
+desktop_clock = "none"   # 壁紙上の時計: center, top-left, ... bottom-right
+# チャット: OpenAI のプロトコルを話すサーバー。空なら、openrouter_key_file があれば
+# OpenRouter、なければ ai_url のサーバー。
+chat_url = ""     # 例: http://127.0.0.1:11434/v1
+chat_model = ""   # 例: llama3.2。OpenRouter では省略可
+# chat_key_file = "~/.config/chat.key"
 ai_url = ""       # モデルサーバーの稼働中に応答するアドレス（例: .../health）
 # openrouter_key_file = "~/.config/openrouter.key"   # 残高を表示
+```
+
+バーに独自のモジュールを追加できます。コマンドが最後に書いた行が表示されます。名前を
+`[shell.bar]` のグループに入れるか、Settings > BAR で追加してください。`interval` がなければ
+コマンドは動き続け、新しい行がすぐ表示されます。
+
+```toml
+[shell.module.updates]
+command = "dnf -q check-update | grep -c ."
+interval = 3600          # 秒
+word = "UPD"             # アイコン表示のバーでは `icon`
+click = "kitty -e sudo dnf upgrade"
 ```
 
 `lyrics = true` にすると、上のパネルに再生中の曲の同期歌詞が表示されます。行をクリックすると
@@ -516,10 +594,27 @@ animate = false
 サブスクリプションの上限は公開されていません。`python3` と `curl` が必要です。
 
 `sora-shell` は通知デーモンでもあるため、dunst や mako と同時に起動しないでください。
-キー割り当て用: `sora-shell toggle パネル`（`launcher`、`clipboard`、`emoji`、
-`calculator`、`commands`、`top`（上）、`dashboard`（左）、`sidebar`（右）、`session`）。ほかに
-`sora-shell quiet`、`clear`、`record`、`close`。
-ランチャーでは `=` が計算、`;` がクリップボード、`:` が絵文字、`>` がコマンドです。
+閉じていない通知は、本人だけが読める `~/.local/state/sora/notifications.json` に 1 週間残ります。
+`[shell] notification_history = false` なら何も残しません。
+
+キー割り当て用: `sora-shell toggle パネル`。パネルは `launcher`、`clipboard`、`emoji`、`calculator`、`web`、`commands`、`translate`、`top`、`dashboard`、`sidebar`、`session`、`keys`、`chat`、`desk`。
+ほかに `sora-shell bar`、`dock`、`keyboard`、`player`、`quiet`、`clear`、`record`、`close`、`snip`。
+
+`sora-shell snip` は画面を静止させ、範囲をドラッグ、ウィンドウをクリック、または Enter で全体を
+選びます。下の行か Tab で動作を選択します: `copy`（コピーして `~/Pictures/Screenshots` に保存）、
+`edit`（先に描き込む）、`text`（`tesseract` が必要）、`qr`（`zbarimg` が必要）、`record`、`colour`。
+`sora-shell snip colour` のように直接指定もできます。`snip window` と `snip screen` は確認なしで
+撮影します。`[shell] screenshots` は保存先、`record_sound` は `none`、`system`、`microphone` です。
+
+ランチャーはプログラムとその機能（「新しいプライベートウィンドウ」など）、開いているウィンドウ、sora の
+コマンドを探します。`=` は計算、`;` はクリップボード（Delete で項目を削除）、`:` は絵文字、`>` は
+コマンド、`?` は `[shell] search` のアドレスでのウェブ検索、`@` は Enter の後に翻訳します
+（`translate-shell` かチャットのモデルが必要）。
+
+`calendars` は上のパネルを開いたときに読み込まれます。予定のある日には点が付き、クリックすると表示
+されます。`alt+u` は ToDo、メモ、タイマーを開き、`~/.local/state/sora/desk.json` に保存します。外部
+ディスプレイの明るさは右パネルで変えられます（`ddcutil` と `/dev/i2c-*` へのアクセスが必要）。
+`sora-shell keyboard` は画面キーボードを表示します（`wvkbd` が必要）。
 
 ### シェル付き（Quickshell デモバー）
 
@@ -640,6 +735,9 @@ repeat_delay = 600
 natural_scroll = true
 tap_to_click = true
 accel = 1.0
+gestures = true          # 3 本指で横: ワークスペース、上: 一覧
+swipe_fingers = 3        # または 4
+pinch = "sora-shell toggle launcher"   # 3 本指以上。"" で無効
 
 [input.mouse]
 natural_scroll = false
@@ -658,6 +756,7 @@ y = 0
 app_id = "kitty"
 title = "scratch"
 floating = true
+pinned = true       # フローティングにして全ワークスペースに表示
 width = 900
 height = 600
 opacity = 0.95
@@ -679,10 +778,9 @@ show_date = false          # 各要素を非表示にできます
 
 [autostart]
 exec-once = [
-  "quickshell -c sora-demo",
+  "sora-shell",
   "sora-wallpaper restore",
   "wl-paste --watch cliphist store",
-  "mako",
 ]
 
 [[bind]]
@@ -721,6 +819,12 @@ arg = 1             # 0 始まりのワークスペースインデックス
 モードを、ネスト時は親モニターのレートを使います。ネイティブのモードは即時に変わりますが、
 `"*"` ではなく出力名（`eDP-1`）を指定したルールで選ばれます。
 
+**複数の画面。** 画面ごとに 1 つのワークスペースを表示します。別の画面に表示中のワークスペースへ
+移動すると、その画面へ移ります。ポインターは画面が接する場所で行き来します。出力名を指定したルールの
+`x` と `y`（論理ピクセル）が位置を決め、残りは右に並びます。ドラッグ中のウィンドウも一緒に移ります。
+画面を外しても、ウィンドウは元のワークスペースに残ります。画面の数はワークスペースの数までです。
+`SORA_NESTED_SCREENS=2` でネストしたウィンドウを 2 画面に分けて試せます。
+
 ホットリロードで gap、角丸/半径、透過、ブラー、枠線色、ワークスペース数、
 既定レイアウト、XKB レイアウト、モニターの scale/refresh が再起動なしで
 反映されます。`exec-once` は起動時に一度だけ実行され、window rules は最初の
@@ -749,10 +853,14 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | --- | --- | --- |
 | `close` | — | フォーカス中のウィンドウを閉じる |
 | `togglefloating` | — | フォーカス中ウィンドウのフローティング/タイリングを切り替え |
+| `togglepin` | — | フローティングにして全ワークスペースに表示 |
+| `focusoutput` / `movetooutput` | `output` (`next`、`prev` または名前) | 別の画面へ移動 / ウィンドウを移す |
 | `togglemaximized` | — | 最大化/復元 |
 | `togglefullscreen` | — | フルスクリーン/復元 |
 | `toggleminimized` | — | 最小化/復元 |
 | `focusnext` / `focusprev` | — | フォーカス循環 |
+| `overview` | — | 全ワークスペースの一覧 |
+| `zoomin` / `zoomout` | — | ポインター周辺を拡大・縮小 |
 | `switchernext` / `switcherprev` | — | ウィンドウ切り替え: 修飾キーを押している間、全ウィンドウのライブサムネイルを表示。離すと決定、`escape` で取り消し |
 | `swapnext` / `swapprev` | — | フォーカス中ウィンドウと隣を交換 |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | その方向の最も近いウィンドウへフォーカス |
@@ -786,12 +894,26 @@ commit（`app_id` とタイトル送信後）に適用されます。
 | `alt` + `r` | タイリングレイアウトを循環（spiral → master → grid） |
 | `alt` + `1`〜`9` | ワークスペースへ切替 |
 | `alt shift` + `1`〜`9` | ウィンドウをワークスペースへ移動 |
+| `alt` + `o` | ワークスペース一覧: クリック、ウィンドウのドラッグ、矢印、`tab`、`enter`、`1`…`9`、`q` で閉じる |
 | `alt` + `tab` | ウィンドウ切り替え |
 | `alt` + `h` / `j` | 前のウィンドウへフォーカス |
 | `alt` + `k` / `l` | 次のウィンドウへフォーカス |
 | `alt shift` + `h` / `j` | 前の隣と交換 |
 | `alt shift` + `k` / `l` | 次の隣と交換 |
 | `ctrl alt` + `l` | セッションをロック／クラッシュしたロッカーを再起動 |
+| `alt` + `d`, `c`, `period` | ランチャー、クリップボード、絵文字 |
+| `alt` + `a` / `t` / `s` | 左、上、右のパネル |
+| `alt` + `i`, `u` | チャット、ToDo とタイマー |
+| `alt` + `/` | キー一覧 |
+| `alt` + `p` | ウィンドウを全ワークスペースに表示 |
+| `alt` + `n` / `alt shift` + `n` | 次の画面 / ウィンドウを移す |
+| `alt` + `=`, `-` | 画面の拡大、縮小 |
+| `alt` + `b` | バーの表示を切り替え |
+| `alt` + `comma`, `escape` | 設定、セッションメニュー |
+| `alt` + `w` / `alt shift` + `w` | 壁紙を選ぶ、ランダムに変える |
+| `print`, `alt` + `print`, `shift` + `print` | 範囲、ウィンドウ、画面のスクリーンショット |
+| `alt shift` + `c` | 画面から色を取得 |
+| メディアキー | 音量、マイク、明るさ、プレーヤー。ロック画面でも有効 |
 | `alt shift` + `q` | sora を終了 |
 
 親コンポジターは通常 Super を自分で使うため、`nested_modifier` で一つの設定を
@@ -849,13 +971,24 @@ focus_follows_mouse = true # ポインタを重ねるとフォーカス（既定
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | アクティブワークスペースのレイアウトを取得／切替 |
 | `sora-cli focus next` / `prev` | `ok` | フォーカス循環（別名: `r`/`l`、`p`） |
 | `sora-cli togglefloating` | `ok` | フローティング切り替え |
+| `sora-cli togglepin` | `ok` | フォーカス中のウィンドウを全ワークスペースに表示 |
 | `sora-cli close` | `ok` | フォーカス中ウィンドウを閉じる |
 | `sora-cli activewindow` | `title WxH` | フォーカス中ウィンドウ情報（なければ `none`） |
 | `sora-cli lock` | `ok` / `error: ...` | ロッカーを起動／再起動（解除はしない） |
-| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | 画面とリフレッシュレート |
+| `sora-cli output [名前]` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | 画面（名前なしは現在の画面）とリフレッシュレート |
+| `sora-cli zoom [in\|out\|off\|N]` | `zoom 2.00` | ポインター周辺の拡大 |
+| `sora-cli outputs` | `[{"name":"eDP-1","workspace":0,"focused":true,"x":0,…}]` | 全画面の JSON、左から右 |
+| `sora-cli focusoutput [next\|prev\|名前]` / `movetooutput …` | `ok` / `error: …` | 別の画面へ移動 / ウィンドウを移す |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | テーマのモードと現在の状態 |
 | `sora-cli reload` | `ok` / `error: …` | 設定を読み直し、誤りを報告 |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | ロック状態 |
+| `sora-cli overview [on\|off\|toggle]` | `ok` | 全ワークスペースの一覧 |
+| `sora-cli windows` | JSON の一覧 | 全ウィンドウを下から順に: id、タイトル、アプリ、ワークスペース、位置、状態 |
+| `sora-cli focuswindow ID` | `ok` | `windows` のウィンドウへ移動 |
+| `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | `[idle]` をすべて止める |
+| `sora-cli nightlight [on\|off\|auto\|toggle]` | `nightlight mode=… on=… temperature=…` | 暖かい色 |
+| `sora-cli gamemode [on\|off\|toggle]` | `gamemode on\|off` | エフェクトもスリープもなし |
+| `sora-cli screen [on\|off\|toggle]` | `screen on\|off` | ディスプレイ。入力があると点灯する |
 | `sora-cli exit` | `ok` | sora を終了 |
 | `sora-cli version` | `sora X.Y.Z` | バージョン |
 | `subscribe` | イベントストリーム | 状態変化の長時間ストリーム |
@@ -874,6 +1007,7 @@ focus_follows_mouse = true # ポインタを重ねるとフォーカス（既定
 cargo fmt
 cargo clippy --all-targets
 cargo test                     # 単体テスト（レイアウト、設定、IPC、状態、描画）
+node shell/tests/ics.test.mjs
 ```
 
 wlcs 互換性ゲート（事前ビルド済みの [wlcs](https://github.com/canonical/wlcs)
@@ -894,8 +1028,8 @@ CI（GitHub Actions）は push ごとに fmt、`-D warnings` 付き clippy、ビ
 
 ## 既知の制限（アルファ 0.3）
 
-- **単一モニター**: ネイティブセッションは起動時に選んだ 1 つの GPU の 1 出力
-  だけを使います。後から接続した出力は無視されます。
+- **単一 GPU**: 2 枚目のグラフィックカードにつないだ画面は映りません。1 枚のカードでの
+  複数画面には対応していますが、実機では未検証です。
 - **画面共有ポータルは未同梱**: 画面キャプチャは `wlr-screencopy` で動作
   しますが、PipeWire 画面共有には外部ポータル（例:
   `xdg-desktop-portal-wlr`）が必要です。XWayland は実装済みです。

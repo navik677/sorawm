@@ -63,6 +63,7 @@
   поворот поділу, псевдотайлинг і special-воркспейс (шар поверх)
 - Стани вікон: запити maximize / fullscreen / minimize від клієнта
   (`xdg_toplevel` поважаються, прапорці віддзеркалюються в таскбари)
+- Огляд усіх воркспейсів, закріплені вікна, кілька екранів, жести тачпада, збільшення екрана
 
 ### Оболонки та інтеграція
 - Layer-shell (`zwlr_layer_shell_v1`) з ексклюзивними зонами (бари
@@ -117,8 +118,9 @@
 пройдено + 5 очікуваних невдач** (в allowlist-і з письмовим обґрунтуванням).
 Відтоді його не повторювали.
 
-Ще не реалізовано: кілька моніторів, hotplug виходів, multi-GPU, жести
-тачпада та вбудований портал демонстрації екрана.
+Ще не реалізовано: multi-GPU та вбудований портал демонстрації екрана. Кілька
+екранів і їхнє під'єднання працюють у вкладеному режимі й тестах, але на справжніх
+дисплеях ще не перевірені.
 
 `HANDOFF.md` містить повний журнал рішень, перевірену поведінку та відомі
 обмеження; `STATUS.md` — відкриті завдання.
@@ -142,6 +144,12 @@ crates/
     session_lock.rs     володіння ext-session-lock, перезапуск локера
     xwayland.rs         Xwayland і вікна X11
     screencopy.rs       zwlr-screencopy (grim, wf-recorder)
+    night.rs            нічне світло
+    idle.rs             [idle]: блокування, вимкнення екрана, сон
+    zoom.rs             збільшення екрана довкола вказівника
+    screens.rs          кілька екранів
+    overview.rs         огляд усіх воркспейсів
+    gestures.rs         жести тачпада
     idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    сервер zwlr-foreign-toplevel
     ipc.rs              інтерфейс керування через unix-сокет
@@ -214,14 +222,15 @@ sudo pacman -S --needed base-devel rust wayland libxkbcommon libinput seatd \
 | `cliphist`, `wl-clipboard`, `wf-recorder` | історія буфера й запис екрана в `sora-shell` |
 | `swaylock` | інший екран блокування замість `sora-lock` (або `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | термінал, `alt+enter` (або `alacritty`, `wezterm`, `xterm`) |
-| `fuzzel` | лаунчер, `alt+d` (або `wofi`, `rofi`) |
 | `swaybg` | шпалери (`sora-wallpaper`) |
 | `ffmpeg` | відео як шпалери |
 | `grim` | знімки екрана, `print` |
 | `wpctl` (WirePlumber) | клавіші гучності та бар |
 | `brightnessctl` | клавіші яскравості |
 | `wl-clipboard`, `cliphist` | історія буфера обміну |
-| `mako` | сповіщення |
+| `playerctl` | медіаклавіші |
+| `cava`, `songrec` | звук смужками; яка пісня грає |
+| `translate-shell`, `ddcutil`, `wvkbd` | переклад, яскравість інших дисплеїв, екранна клавіатура |
 | `nmcli` (NetworkManager) | назва мережі в барі |
 | `xdg-desktop-portal-wlr` | демонстрація екрана |
 
@@ -289,7 +298,7 @@ greetd із tuigreet: `tuigreet --sessions /usr/share/wayland-sessions` або
 напряму `command = "sora-session"`. `ctrl+alt+F1`…`F12` перемикають віртуальні
 термінали.
 
-Hotplug виходів і multi-GPU ще не реалізовані, а нативний бекенд перевірено
+Multi-GPU ще не реалізовано, кілька дисплеїв не перевірені, а нативний бекенд працював
 лише на одному ноутбуці (2880×1800, 120 Гц): тримайте встановленою іншу сесію.
 
 ### Екран блокування
@@ -306,6 +315,7 @@ Hotplug виходів і multi-GPU ще не реалізовані, а нат�
 | `show_input` | поле пароля; вводити можна й без нього |
 | `show_layout` | розкладка біля поля |
 | `show_status` | рядок стану |
+| `fingerprint` | палець, відомий `fprintd`, теж розблоковує; потрібен `/etc/pam.d/sora-lock-fingerprint` |
 | `language` | `en`, `uk`, `es`, `ja`, `de`, `fr`, `pl`; за замовчуванням мова системи |
 | `background` | картинка (PNG, JPEG, WebP) або колір; за замовчуванням шпалери |
 | `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` або `"#rrggbbaa"` |
@@ -325,6 +335,41 @@ layout`, тож ставте першою ту, якою набираєте па
 як вимагає протокол. Натисніть `ctrl+alt+l`, щоб запустити локер знову (тут ця
 комбінація працює завжди, навіть якщо її немає у ваших біндах), або виконайте
 `sora-cli lock` з іншого TTY чи через SSH. Розблокувати сесію може лише локер.
+
+### Сон і блокування без активності
+
+Секунди без введення, 0 або відсутній ключ — ніколи (так за замовчуванням):
+
+```toml
+[idle]
+lock = 600
+screen_off = 660
+screen_off_locked = 60    # замість screen_off, коли вже заблоковано
+suspend = 1800
+suspend_on_ac = false     # також від мережі
+```
+
+Це робить сама sora, `swayidle` чи `hypridle` не потрібні. Відео, що грає, усе це
+стримує, як і `sora-cli awake on` (AWAKE у правій панелі). Те саме є в налаштуваннях,
+SLEEP & NIGHT.
+
+У нативній сесії `sora-sleep-lock` блокує екран **до** засинання, хай хто його
+попросив: кришка, кнопка живлення чи `systemctl suspend`. `loginctl lock-session` теж
+працює. Потрібен `gdbus` (glib2).
+
+### Нічне світло
+
+```toml
+[night_light]
+mode = "auto"             # on, off, auto (from … to)
+temperature = 4000        # 1800 … 6500 K
+from = "21:00"
+to = "7:00"
+```
+
+Вбудоване, без `wlsunset`; змінюється плавно, а знімки екрана зберігають справжні
+кольори. `sora-cli nightlight toggle`, NIGHT LIGHT у правій панелі або налаштування. З
+`auto` те, що ви перемкнули руками, діє до наступної зміни.
 
 ### Шпалери та кольорова тема
 
@@ -365,8 +410,15 @@ on_change = "dunstctl reload"          # необов'язково; $WALLPAPER �
 | `~/.config/sora/theme.toml` | кольори, які sora і `sora-lock` читають поверх `config.toml`; видаліть, щоб повернути свої |
 | `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`; відкриті вікна міняються одразу |
 | `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` на початку `fuzzel.ini`, без власної секції `[colors]` |
+| `~/.config/sora/theme/foot.ini`, `alacritty.toml`, `ghostty` | інші термінали; відкриті вікна міняються одразу |
+| `~/.config/sora/theme/gtk.css` | програми GTK 3 (найкраще з `adw-gtk3`) і GTK 4, з наступного запуску |
+| `~/.config/sora/theme/qt5ct.conf`, `qt6ct.conf` | кольорові схеми для qt5ct і qt6ct; потрібне `QT_QPA_PLATFORMTHEME=qt6ct` |
 | `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` в `on_change` |
 | `~/.config/sora/theme/colors.json` | для барів і скриптів |
+
+`sora-wallpaper apps` показує програми, які вміють брати ці кольори, `sora-wallpaper apps on foot`
+додає рядок у конфіг однієї з них, `apps off foot` прибирає. Попередній файл лишається поруч як
+`.before-sora`. Те саме роблять кнопки в Settings > COLOURS & FONT.
 
 ### Світла й темна тема
 
@@ -461,13 +513,18 @@ clock = "HH:mm"
 date = "ddd dd MMM"
 left = "workspaces title"
 middle = "date clock"
-right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
-# also: launcher media weather theme settings
+right = "tray recorder privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
+# also: launcher media weather theme settings tasks timer
 
 [shell]
 notifications = "top-right"   # top-left, bottom-left, bottom-right
 osd = "bottom"                # or top
 launcher = "bottom"           # top, center
+
+[shell.dock]             # закріплені й запущені програми; є й модуль бара `tasks`
+show = "never"           # auto: біля нижнього краю; always
+size = 40
+pinned = "firefox foot"  # id програм; правий клік по іконці закріплює
 ```
 
 ### Зміна налаштувань програмами: overrides.toml
@@ -487,7 +544,9 @@ launcher = "bottom"           # top, center
 
 **Затримайте мишку біля краю екрана** на пів секунди, щоб відкрити панель; вона закриється,
 коли мишка її покине. Вгорі, у середній третині краю: годинник, календар, музика,
-погода. Ліворуч: навантаження, трафік, найважчі програми, AI. Праворуч: Wi-Fi, Bluetooth, «не турбувати», запис, гучність, мікрофон, яскравість, сповіщення.
+погода. Ліворуч: навантаження, трафік, найважчі програми, AI. Праворуч: Wi-Fi, Bluetooth, VPN,
+нічне світло, профіль живлення, «не турбувати», «не спати», ігровий режим, режим польоту, запис,
+гучність (і кожної програми), пристрої, мікрофон, яскравість, сповіщення.
 Відкрита кліком на барі чи клавішею панель лишається до Esc або кліку поза нею.
 
 ```toml
@@ -498,8 +557,29 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 edges = true      # відкривати панелі від країв екрана
 city = ""         # погода; запит до open-meteo.com лише коли місто задано
 lyrics = false    # true: запитувати в lrclib.net текст пісні, що грає
+battery_suspend = 3   # відсотки, від батареї; 0: ніколи
+calendars = ""    # файли ics, теки, адреси https: "~/.calendars, https://..."
+translate_to = "" # напр. uk; порожньо: мова системи
+desktop_clock = "none"   # годинник на шпалерах: center, top-left, ... bottom-right
+# Чат: будь-який сервер із протоколом OpenAI. Порожньо: OpenRouter, якщо задано
+# openrouter_key_file, інакше сервер з ai_url.
+chat_url = ""     # напр. http://127.0.0.1:11434/v1
+chat_model = ""   # напр. llama3.2; OpenRouter без неї вибирає сам
+# chat_key_file = "~/.config/chat.key"
 ai_url = ""       # адреса, що відповідає, поки працює сервер моделі, напр. .../health
 # openrouter_key_file = "~/.config/openrouter.key"   # показує баланс
+```
+
+Власний модуль бара: його текст — останній рядок, який пише команда. Додайте його
+ім'я в групу `[shell.bar]` або в Settings > BAR. Без `interval` команда працює постійно, і
+кожен новий рядок видно одразу.
+
+```toml
+[shell.module.updates]
+command = "dnf -q check-update | grep -c ."
+interval = 3600          # секунди
+word = "UPD"             # і `icon` для бара з іконками
+click = "kitty -e sudo dnf upgrade"
 ```
 
 З `lyrics = true` верхня панель показує синхронізований текст пісні; клік по рядку
@@ -520,10 +600,27 @@ Claude Code й opencode за сьогодні з їхніх локальних �
 скидання Claude — оцінка: ліміти підписок сервіси не віддають. Потрібні `python3` і `curl`.
 
 `sora-shell` сама показує сповіщення, тож не запускайте поруч dunst чи mako.
-Для клавіш: `sora-shell toggle ПАНЕЛЬ`, де панель — `launcher`, `clipboard`, `emoji`,
-`calculator`, `commands`, `top` (верхня), `dashboard` (ліва), `sidebar` (права) або `session`; також
-`sora-shell quiet`, `clear`, `record`, `close`.
-У запускачі `=` рахує, `;` шукає в буфері, `:` — емодзі, `>` — команди.
+Незакриті сповіщення зберігаються тиждень у `~/.local/state/sora/notifications.json`, який можете
+читати лише ви; `[shell] notification_history = false` не зберігає нічого.
+
+Для клавіш: `sora-shell toggle ПАНЕЛЬ`, де панель — `launcher`, `clipboard`, `emoji`, `calculator`, `web`, `commands`, `translate`, `top`, `dashboard`, `sidebar`, `session`, `keys`, `chat`, `desk`;
+також `sora-shell bar`, `dock`, `keyboard`, `player`, `quiet`, `clear`, `record`, `close` і `snip`.
+
+`sora-shell snip` заморожує екран, щоб вибрати його частину: обведіть ділянку, клацніть вікно або
+натисніть Enter для всього. Рядок унизу або Tab визначає, що з нею буде: `copy` (копіює і зберігає в
+`~/Pictures/Screenshots`), `edit` (спершу малювати), `text` (потрібен `tesseract`), `qr` (потрібен
+`zbarimg`), `record`, `colour`. Можна й одразу: `sora-shell snip colour`; `snip window` і
+`snip screen` нічого не питають. `[shell] screenshots` — інша тека, `record_sound` — `none`, `system`
+або `microphone`.
+
+Запускач шукає програми, їхні дії («Нове приватне вікно»), відкриті вікна й команди sora. `=` рахує,
+`;` шукає в буфері (Delete прибирає запис), `:` — емодзі, `>` — команди, `?` — пошук в інтернеті за
+адресою з `[shell] search`, `@` перекладає після Enter (потрібен `translate-shell` або модель чату).
+
+`calendars` читаються, коли відкривається верхня панель; крапка позначає дні з подіями, клік по дню
+їх показує. `alt+u` відкриває список справ, нотатки й таймер, вони зберігаються в
+`~/.local/state/sora/desk.json`. Зовнішні дисплеї мають повзунок яскравості в правій панелі (потрібні
+`ddcutil` і доступ до `/dev/i2c-*`). `sora-shell keyboard` показує екранну клавіатуру (потрібен `wvkbd`).
 
 ### Із оболонкою (демо-бар Quickshell)
 
@@ -643,6 +740,9 @@ repeat_delay = 600
 natural_scroll = true
 tap_to_click = true
 accel = 1.0
+gestures = true          # три пальці вбік: воркспейси, вгору: огляд
+swipe_fingers = 3        # або 4
+pinch = "sora-shell toggle launcher"   # три пальці й більше; "" — нічого
 
 [input.mouse]
 natural_scroll = false
@@ -661,6 +761,7 @@ y = 0
 app_id = "kitty"
 title = "scratch"
 floating = true
+pinned = true       # плаваюче й на кожному воркспейсі
 width = 900
 height = 600
 opacity = 0.95
@@ -682,10 +783,9 @@ show_date = false          # кожен елемент можна вимкнут
 
 [autostart]
 exec-once = [
-  "quickshell -c sora-demo",
+  "sora-shell",
   "sora-wallpaper restore",
   "wl-paste --watch cliphist store",
-  "mako",
 ]
 
 [[bind]]
@@ -725,6 +825,13 @@ arg = 1             # 0-базований індекс воркспейсу
 Нативний режим змінюється наживо, але лише правилом із назвою виходу
 (`eDP-1`), а не `"*"`.
 
+**Кілька екранів.** Кожен показує власний воркспейс; перехід на воркспейс, який видно на
+іншому екрані, переводить на той екран. Вказівник переходить там, де екрани торкаються:
+`x` та `y` у правилі з назвою виходу задають його місце в логічних пікселях, решта стає
+праворуч. Вікно, яке тягнуть, переходить разом із вказівником. Від'єднаний екран лишає вікна на
+їхньому воркспейсі. Екранів може бути не більше, ніж воркспейсів. `SORA_NESTED_SCREENS=2`
+ділить вкладене вікно на два екрани, щоб спробувати.
+
 Гаряче перезавантаження оновлює gaps, заокруглення/радіус, прозорість,
 blur, кольори, кількість воркспейсів, схему розкладки, XKB розкладку та
 scale/refresh монітора без перезапуску; `exec-once` виконується один раз при
@@ -754,10 +861,14 @@ scale/refresh монітора без перезапуску; `exec-once` вик
 | --- | --- | --- |
 | `close` | — | Закрити фокусне вікно |
 | `togglefloating` | — | Плаваюче / тайл для фокусного вікна |
+| `togglepin` | — | Зробити плаваючим і тримати на кожному воркспейсі |
+| `focusoutput` / `movetooutput` | `output` (`next`, `prev` або назва) | Перейти на інший екран / забрати туди вікно |
 | `togglemaximized` | — | Розгорнути / відновити |
 | `togglefullscreen` | — | На весь екран / відновити |
 | `toggleminimized` | — | Згорнути / відновити |
 | `focusnext` / `focusprev` | — | Циклічний фокус |
+| `overview` | — | Усі воркспейси одразу |
+| `zoomin` / `zoomout` | — | Збільшити екран довкола вказівника |
 | `switchernext` / `switcherprev` | — | Перемикач вікон: живі мініатюри всіх вікон, поки утримується модифікатор; відпускання вибирає, `escape` скасовує |
 | `swapnext` / `swapprev` | — | Обміняти фокусне вікно із сусідом |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | Фокус на найближче вікно в цьому напрямку |
@@ -791,12 +902,26 @@ scale/refresh монітора без перезапуску; `exec-once` вик
 | `alt` + `r` | перемкнути схему тайлингу (spiral → master → grid) |
 | `alt` + `1`…`9` | перейти на воркспейс |
 | `alt shift` + `1`…`9` | перемістити вікно на воркспейс |
+| `alt` + `o` | огляд воркспейсів: клік, перетягування вікон, стрілки, `tab`, `enter`, `1`…`9`, `q` закриває вікно |
 | `alt` + `tab` | перемикач вікон |
 | `alt` + `h` / `j` | фокус на попереднє |
 | `alt` + `k` / `l` | фокус на наступне |
 | `alt shift` + `h` / `j` | обмін із попереднім сусідом |
 | `alt shift` + `k` / `l` | обмін із наступним сусідом |
 | `ctrl alt` + `l` | заблокувати сесію / перезапустити локер, що впав |
+| `alt` + `d`, `c`, `period` | запускач, буфер, емодзі |
+| `alt` + `a` / `t` / `s` | ліва, верхня, права панель |
+| `alt` + `i`, `u` | чат, справи й таймер |
+| `alt` + `/` | усі клавіші |
+| `alt` + `p` | тримати вікно на кожному воркспейсі |
+| `alt` + `n` / `alt shift` + `n` | наступний екран / забрати туди вікно |
+| `alt` + `=`, `-` | збільшити, зменшити екран |
+| `alt` + `b` | сховати чи показати бар |
+| `alt` + `comma`, `escape` | налаштування, меню сесії |
+| `alt` + `w` / `alt shift` + `w` | вибрати шпалери, взяти випадкові |
+| `print`, `alt` + `print`, `shift` + `print` | знімок частини, вікна, екрана |
+| `alt shift` + `c` | взяти колір з екрана |
+| медіаклавіші | гучність, мікрофон, яскравість, плеєр; і на екрані блокування |
 | `alt shift` + `q` | вийти з sora |
 
 Батьківський композитор зазвичай забирає Super собі, тому `nested_modifier`
@@ -856,13 +981,24 @@ focus_follows_mouse = true # наведення на вікно дає йому 
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | Запитати або змінити розкладку активного воркспейсу |
 | `sora-cli focus next` / `prev` | `ok` | Цикл фокуса (синоніми: `r`/`l`, `p`) |
 | `sora-cli togglefloating` | `ok` | Перемкнути плаваючий режим |
+| `sora-cli togglepin` | `ok` | Тримати фокусне вікно на кожному воркспейсі |
 | `sora-cli close` | `ok` | Закрити фокусне вікно |
 | `sora-cli activewindow` | `title WxH` | Інфо про фокусне вікно (`none`, якщо немає) |
 | `sora-cli lock` | `ok` / `error: ...` | Запустити або перезапустити локер (ніколи не розблоковує) |
-| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | Дисплей і його частоти |
+| `sora-cli output [НАЗВА]` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | Дисплей (без назви — поточний) і його частоти |
+| `sora-cli zoom [in\|out\|off\|N]` | `zoom 2.00` | Збільшення довкола вказівника |
+| `sora-cli outputs` | `[{"name":"eDP-1","workspace":0,"focused":true,"x":0,…}]` | Усі екрани як JSON, зліва направо |
+| `sora-cli focusoutput [next\|prev\|НАЗВА]` / `movetooutput …` | `ok` / `error: …` | Перейти на інший екран / забрати туди вікно |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Режим теми і яка вона зараз |
 | `sora-cli reload` | `ok` / `error: …` | Перечитати налаштування і показати помилку |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Стан блокування |
+| `sora-cli overview [on\|off\|toggle]` | `ok` | Усі воркспейси одразу |
+| `sora-cli windows` | список JSON | Усі вікна від найнижчого: id, назва, програма, воркспейс, місце, стан |
+| `sora-cli focuswindow ID` | `ok` | Перейти до вікна з `windows` |
+| `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | Стримати все з `[idle]` |
+| `sora-cli nightlight [on\|off\|auto\|toggle]` | `nightlight mode=… on=… temperature=…` | Теплі кольори |
+| `sora-cli gamemode [on\|off\|toggle]` | `gamemode on\|off` | Без ефектів і без сну |
+| `sora-cli screen [on\|off\|toggle]` | `screen on\|off` | Дисплей; будь-яке введення його вмикає |
 | `sora-cli exit` | `ok` | Вийти з sora |
 | `sora-cli version` | `sora X.Y.Z` | Версія |
 | `subscribe` | потік подій | Довготривалий потік змін стану |
@@ -880,6 +1016,7 @@ focus_follows_mouse = true # наведення на вікно дає йому 
 cargo fmt
 cargo clippy --all-targets
 cargo test                     # юніт-тести (розкладка, конфіг, IPC, стан, рендеринг)
+node shell/tests/ics.test.mjs
 ```
 
 Гейт конформансу wlcs (потрібен попередньо зібраний
@@ -901,8 +1038,8 @@ CI (GitHub Actions) ганяє fmt, clippy з `-D warnings`, збірку і т�
 
 ## Відомі обмеження (Альфа 0.3)
 
-- **Один монітор**: нативна сесія керує одним виходом на одному GPU, обраним
-  під час запуску; під'єднані пізніше виходи ігноруються.
+- **Один GPU**: дисплеї на другій відеокарті лишаються темними. Кілька дисплеїв на
+  одній карті підтримуються, але на справжньому обладнанні не перевірені.
 - **Без вбудованого порталу демонстрації екрана**: захоплення працює через
   `wlr-screencopy`, але для PipeWire-демонстрації потрібен зовнішній портал
   (наприклад, `xdg-desktop-portal-wlr`). XWayland реалізовано.

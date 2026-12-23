@@ -32,6 +32,7 @@ cargo fmt
 cargo clippy --all-targets        # expect zero warnings
 cargo test                        # layout, config, IPC, state, render tests
 cargo build
+node shell/tests/ics.test.mjs     # calendars of the shell
 
 # Run nested (inside the owner's existing session)
 ./target/debug/sora               # logs: RUST_LOG=sora=debug ./target/debug/sora
@@ -85,7 +86,8 @@ crates/
   sora-wlcs/            conformance gate harness (out-of-process cdylib)
   test-client/          protocol probes: --lock, --toplevels, --inhibit
 packaging/              installer, login session, portal preferences
-shell/                  sora-shell: bar, launcher, hidden panels, notifications, OSD
+shell/                  sora-shell: bar, dock, launcher, panels, notifications, OSD, screenshots, polkit
+                        agent, settings; one file per part, `pragma Singleton` files hold the state
                         (Quickshell; separate program, needs only sora-cli)
 presets/                clyde, gruvbox, ascii-cyber (pictures drawn for sora)
 examples/

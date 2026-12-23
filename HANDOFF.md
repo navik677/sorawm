@@ -1083,6 +1083,28 @@ Four steps asked for by the owner; `config.toml` must never be written.
    **Not checked on hardware**: mode change on DRM, tap-to-click on a real touchpad. The wlcs
    gate was not run (no binary here); fixed-size windows floating is new behaviour for it.
 
+## Parity with other shells (branch `shell-parity`, 2026-12-23)
+
+Goal: nothing missing for people coming from illogical-impulse, Caelestia or Noctalia.
+`docs/PARITY.md` has a row per feature, `STATUS.md` the decisions and what was never tried for real.
+
+- **In the compositor**: `idle.rs`, `night.rs`, `overview.rs`, `zoom.rs`, `gestures.rs`, `screens.rs`, pinned
+  windows, `virtual-keyboard-v1`. They must work without the shell and cost nothing while unused.
+- **Several screens**: the fields of `Sora` are the *current* screen; the others wait in `Sora::screens` and
+  are swapped in by `on_screen`, `each_screen` and `on_output`. New state that belongs to a screen must be
+  added to `Screen` and `swap_screen`. In `drm.rs` a `Head` is a display; `Rescan` waits up to 300 ms for
+  frames on their way before it looks for displays, and no new frames start meanwhile.
+- **Rounded corners** are cut in the shader of the window (`with_corners` in `render.rs`); the old mask over
+  the wallpaper remains for surfaces of one plain colour, which have no texture.
+- **Shell**: one `pragma Singleton` per matter (`Shots`, `Chat`, `Desk`, `Agenda`, `Displays`, `Translator`,
+  ...) and one file per panel. No polling: programs run while somebody looks. What is secret (keys, passwords,
+  private addresses) goes to programs through stdin, never as an argument. `ics.js` is plain JavaScript with
+  a test for node.
+- `Theme.settings` is a flat map (`"shell.dock.show"`). QML here lacks `Object.fromEntries`, `flatMap`,
+  `matchAll` and `??=`; names of our types must not be those of QtQuick (`Translate`).
+- A new default bind goes into `sora-config/src/binds.rs` **and** `examples/config.gruvbox.toml`; a test compares.
+- `client_compositor_state` and `locked()` in `state.rs` never panic: a client must not end the session.
+
 ## File map
 
 - `shell/` — `sora-shell`: `shell.qml` (entry, IPC), one file per part

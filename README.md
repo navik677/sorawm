@@ -149,6 +149,10 @@ crates/
     screencopy.rs       zwlr-screencopy (grim, wf-recorder)
     night.rs            the night light
     idle.rs             [idle]: lock, screen off, suspend
+    zoom.rs             magnifies around the pointer
+    screens.rs          several screens
+    overview.rs         all workspaces at once
+    gestures.rs         touchpad gestures
     idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    zwlr-foreign-toplevel server
     ipc.rs              unix-socket control interface
@@ -284,8 +288,7 @@ sora --drm            # or SORA_BACKEND=drm sora
 ```
 
 This acquires the DRM device and input devices through `libseat`/logind and
-drives the primary connected output directly (single GPU/single output in this
-alpha). It must run from the **active TTY login** (or via a display-manager
+drives the displays of one graphics card directly. It must run from the **active TTY login** (or via a display-manager
 session), not from inside an existing graphical session. The installed
 `sora-session` wrapper is what login managers start: it creates missing user
 configuration, sets the session environment and logs to
@@ -299,7 +302,7 @@ greetd with tuigreet: `tuigreet --sessions /usr/share/wayland-sessions`, or
 set `command = "sora-session"` directly. `ctrl+alt+F1`…`F12` switch virtual
 terminals.
 
-Hot-plugging outputs and multi-GPU are not implemented yet, and the native
+Multi-GPU is not implemented yet, several displays are untested, and the native
 backend has only been tested on one laptop (2880×1800, 120 Hz): keep another
 session installed.
 
@@ -518,7 +521,7 @@ date = "ddd dd MMM"
 left = "workspaces title"
 middle = "date clock"
 right = "tray recorder privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
-# also: launcher media weather theme settings
+# also: launcher media weather theme settings tasks timer
 
 [shell]
 notifications = "top-right"   # top-left, bottom-left, bottom-right
@@ -915,8 +918,11 @@ standalone session via `[[bind]]` entries.
 | `ctrl alt` + `l` | lock the session / restart a crashed locker |
 | `alt` + `d`, `c`, `period` | launcher, clipboard, emoji |
 | `alt` + `a` / `t` / `s` | left, top, right panel |
+| `alt` + `i`, `u` | chat, to-do list and timer |
 | `alt` + `/` | all keys |
 | `alt` + `p` | keep the window on every workspace |
+| `alt` + `n` / `alt shift` + `n` | next screen / take the window there |
+| `alt` + `=`, `-` | magnify the screen, and less |
 | `alt` + `b` | hide or show the bar |
 | `alt` + `comma`, `escape` | settings, session menu |
 | `alt` + `w` / `alt shift` + `w` | choose a wallpaper, take a random one |
@@ -1015,6 +1021,7 @@ polling needed).
 cargo fmt
 cargo clippy --all-targets
 cargo test                     # unit tests (layout, config, IPC, state)
+node shell/tests/ics.test.mjs   # calendars of the shell
 ```
 
 The wlcs conformance gate (needs a prebuilt [wlcs](https://github.com/canonical/wlcs)):

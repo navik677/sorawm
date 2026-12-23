@@ -66,6 +66,7 @@
 - Estados de ventana: maximizar / pantalla completa / minimizar pedidos por
   el cliente (las peticiones `xdg_toplevel` se honran y se reflejan en las
   barras de tareas)
+- Vista de todos los espacios, ventanas fijadas, varias pantallas, gestos del touchpad y ampliación
 
 ### Shells e integración
 - Layer-shell (`zwlr_layer_shell_v1`) con zonas exclusivas (las barras
@@ -123,8 +124,9 @@ La última ejecución completa de wlcs se hizo con la alpha 0.1: **121 tests
 superados + 5 fallos esperados** (en la lista de excepciones con justificación
 escrita). No se ha repetido desde entonces.
 
-Aún sin implementar: varios monitores, conexión en caliente de salidas,
-multi-GPU, gestos del touchpad y un portal integrado para compartir pantalla.
+Aún sin implementar: multi-GPU y un portal integrado para compartir pantalla. Varias
+pantallas y su conexión en caliente funcionan en modo anidado y en los tests, pero no se
+han probado con pantallas reales.
 
 `HANDOFF.md` registra el diario completo de decisiones, el comportamiento
 verificado y las limitaciones conocidas; `STATUS.md`, el trabajo pendiente.
@@ -148,6 +150,12 @@ crates/
     session_lock.rs     propiedad de ext-session-lock, reinicio del bloqueador
     xwayland.rs         Xwayland y ventanas X11
     screencopy.rs       zwlr-screencopy (grim, wf-recorder)
+    night.rs            luz nocturna
+    idle.rs             [idle]: bloqueo, apagado de pantalla, suspensión
+    zoom.rs             amplía la pantalla alrededor del puntero
+    screens.rs          varias pantallas
+    overview.rs         vista de todos los espacios
+    gestures.rs         gestos del touchpad
     idle_notify.rs      ext-idle-notify
     zwlr_toplevel.rs    servidor zwlr-foreign-toplevel
     ipc.rs              interfaz de control por socket unix
@@ -221,14 +229,15 @@ opcional; `packaging/install.sh` indica la mayor parte de lo que falta.
 | `cliphist`, `wl-clipboard`, `wf-recorder` | historial del portapapeles y grabación en `sora-shell` |
 | `swaylock` | otra pantalla de bloqueo en lugar de `sora-lock` (o `hyprlock`, `gtklock`, `waylock`) |
 | `kitty` / `foot` | terminal, `alt+enter` (o `alacritty`, `wezterm`, `xterm`) |
-| `fuzzel` | lanzador, `alt+d` (o `wofi`, `rofi`) |
 | `swaybg` | fondo de pantalla (`sora-wallpaper`) |
 | `ffmpeg` | vídeos como fondo |
 | `grim` | capturas, `print` |
 | `wpctl` (WirePlumber) | teclas de volumen y la barra |
 | `brightnessctl` | teclas de brillo |
 | `wl-clipboard`, `cliphist` | historial del portapapeles |
-| `mako` | notificaciones |
+| `playerctl` | teclas multimedia |
+| `cava`, `songrec` | el sonido en barras; qué canción suena |
+| `translate-shell`, `ddcutil`, `wvkbd` | traducciones, brillo de otras pantallas, teclado en pantalla |
 | `nmcli` (NetworkManager) | nombre de la red en la barra |
 | `xdg-desktop-portal-wlr` | compartir pantalla |
 
@@ -299,7 +308,7 @@ greetd con tuigreet: `tuigreet --sessions /usr/share/wayland-sessions`, o
 directamente `command = "sora-session"`. `ctrl+alt+F1`…`F12` cambian de terminal
 virtual.
 
-La conexión en caliente de salidas y multi-GPU aún no están implementadas, y el
+Multi-GPU aún no está implementado, varias pantallas están sin probar, y el
 backend nativo solo se ha probado en un portátil (2880×1800, 120 Hz): conserva
 otra sesión instalada.
 
@@ -317,6 +326,7 @@ ajustes de `[lock]` se leen en cada bloqueo:
 | `show_input` | el campo de contraseña; sin él también se puede escribir |
 | `show_layout` | la distribución junto al campo |
 | `show_status` | la línea de estado |
+| `fingerprint` | un dedo conocido por `fprintd` también desbloquea; requiere `/etc/pam.d/sora-lock-fingerprint` |
 | `language` | `en`, `uk`, `es`, `ja`, `de`, `fr`, `pl`; por defecto, el idioma del sistema |
 | `background` | una imagen (PNG, JPEG, WebP) o un color; por defecto, el fondo de pantalla |
 | `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` o `"#rrggbbaa"` |
@@ -338,6 +348,41 @@ oscuro, como exige el protocolo. Pulsa `ctrl+alt+l` para iniciarlo de nuevo (ah�
 este atajo funciona siempre, aunque no esté en tus atajos), o ejecuta
 `sora-cli lock` desde otra TTY o por SSH. Solo un bloqueador puede desbloquear
 la sesión.
+
+### Suspensión y bloqueo por inactividad
+
+Segundos sin entrada; 0 o sin la clave, nunca (por defecto):
+
+```toml
+[idle]
+lock = 600
+screen_off = 660
+screen_off_locked = 60    # en lugar de screen_off, ya bloqueada
+suspend = 1800
+suspend_on_ac = false     # también con el cargador conectado
+```
+
+Lo hace sora misma; no hacen falta `swayidle` ni `hypridle`. Un vídeo en marcha lo
+retiene, igual que `sora-cli awake on` (AWAKE en el panel derecho). También está en los
+ajustes, en SLEEP & NIGHT.
+
+En una sesión nativa, `sora-sleep-lock` bloquea la pantalla **antes** de suspender, sea
+quien sea quien lo pida: la tapa, el botón de encendido o `systemctl suspend`. También
+funciona `loginctl lock-session`. Requiere `gdbus` (glib2).
+
+### Luz nocturna
+
+```toml
+[night_light]
+mode = "auto"             # on, off, auto (from … to)
+temperature = 4000        # 1800 … 6500 K
+from = "21:00"
+to = "7:00"
+```
+
+Integrada, sin `wlsunset`; cambia poco a poco y las capturas conservan los colores
+reales. `sora-cli nightlight toggle`, NIGHT LIGHT en el panel derecho o los ajustes. Con
+`auto`, lo que cambies a mano vale hasta el siguiente cambio.
 
 ### Fondo de pantalla y tema de colores
 
@@ -378,8 +423,15 @@ Archivos generados, reescritos en cada cambio:
 | `~/.config/sora/theme.toml` | colores que sora y `sora-lock` leen por encima de `config.toml`; bórralo para recuperar los tuyos |
 | `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`; las ventanas abiertas cambian al instante |
 | `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` al principio de `fuzzel.ini`, sin sección `[colors]` propia |
+| `~/.config/sora/theme/foot.ini`, `alacritty.toml`, `ghostty` | los demás terminales; las ventanas abiertas cambian al momento |
+| `~/.config/sora/theme/gtk.css` | programas GTK 3 (mejor con `adw-gtk3`) y GTK 4, desde su próximo inicio |
+| `~/.config/sora/theme/qt5ct.conf`, `qt6ct.conf` | esquemas de color para qt5ct y qt6ct; requiere `QT_QPA_PLATFORMTHEME=qt6ct` |
 | `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` en `on_change` |
 | `~/.config/sora/theme/colors.json` | para barras y scripts |
+
+`sora-wallpaper apps` muestra los programas que pueden usarlos, `sora-wallpaper apps on foot` añade la
+línea a la configuración de uno y `apps off foot` la quita. El archivo anterior queda al lado como
+`.before-sora`. Los botones de Settings > COLOURS & FONT hacen lo mismo.
 
 ### Claro y oscuro
 
@@ -476,13 +528,18 @@ clock = "HH:mm"
 date = "ddd dd MMM"
 left = "workspaces title"
 middle = "date clock"
-right = "tray recorder keyboard profile ai cpu memory battery brightness volume network messages power"
-# also: launcher media weather theme settings
+right = "tray recorder privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
+# also: launcher media weather theme settings tasks timer
 
 [shell]
 notifications = "top-right"   # top-left, bottom-left, bottom-right
 osd = "bottom"                # or top
 launcher = "bottom"           # top, center
+
+[shell.dock]             # programas fijados y en marcha; también el módulo de barra `tasks`
+show = "never"           # auto: en el borde inferior; always: siempre
+size = 40
+pinned = "firefox foot"  # id de escritorio; clic derecho en un icono lo fija
 ```
 
 ### Cambiar ajustes desde programas: overrides.toml
@@ -502,7 +559,9 @@ ocultos. Los marcos siguen `[appearance]` y los colores, el fondo de pantalla.
 
 **Deja el puntero medio segundo en el borde de la pantalla** para abrir un panel; se cierra al
 salir de él. Arriba, en el tercio central del borde: reloj, calendario, música, tiempo.
-Izquierda: carga del sistema, tráfico de red, programas más activos, AI. Derecha: Wi-Fi, Bluetooth, no molestar, grabación, volumen, micrófono, brillo, notificaciones.
+Izquierda: carga del sistema, tráfico de red, programas más activos, AI. Derecha: Wi-Fi, Bluetooth,
+VPN, luz nocturna, perfil de energía, no molestar, no dormir, modo juego, modo avión, grabación,
+volumen (también de cada programa), dispositivos, micrófono, brillo, notificaciones.
 Abierto con un clic en la barra o una tecla, el panel queda hasta Esc o un clic fuera.
 
 ```toml
@@ -513,8 +572,29 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 edges = true      # abrir los paneles en los bordes de la pantalla
 city = ""         # tiempo; consulta open-meteo.com solo si hay una ciudad
 lyrics = false    # true: pide a lrclib.net la letra de la canción que suena
+battery_suspend = 3   # porcentaje, con batería; 0: nunca
+calendars = ""    # archivos ics, carpetas, direcciones https: "~/.calendars, https://..."
+translate_to = "" # p. ej. es; vacío: el idioma del sistema
+desktop_clock = "none"   # reloj sobre el fondo: center, top-left, ... bottom-right
+# El chat: cualquier servidor con el protocolo de OpenAI. Vacío: OpenRouter si hay
+# openrouter_key_file; si no, el servidor de ai_url.
+chat_url = ""     # p. ej. http://127.0.0.1:11434/v1
+chat_model = ""   # p. ej. llama3.2; OpenRouter elige si falta
+# chat_key_file = "~/.config/chat.key"
 ai_url = ""       # dirección que responde mientras funciona el servidor de modelos, p. ej. .../health
 # openrouter_key_file = "~/.config/openrouter.key"   # muestra el saldo
+```
+
+Un módulo propio para la barra: su texto es la última línea que escribe una orden. Pon su
+nombre en un grupo de `[shell.bar]` o añádelo en Settings > BAR. Sin `interval` la orden sigue
+en marcha y cada línea nueva se muestra al momento.
+
+```toml
+[shell.module.updates]
+command = "dnf -q check-update | grep -c ."
+interval = 3600          # segundos
+word = "UPD"             # e `icon`, para la barra con iconos
+click = "kitty -e sudo dnf upgrade"
 ```
 
 Con `lyrics = true` el panel superior muestra la letra sincronizada de la canción; un
@@ -537,10 +617,29 @@ hora de reinicio de Claude es una estimación: los límites de las suscripciones
 publican. Requiere `python3` y `curl`.
 
 `sora-shell` también es el demonio de notificaciones: no inicies dunst ni mako a la vez.
-Para atajos: `sora-shell toggle PANEL` con `launcher`, `clipboard`, `emoji`,
-`calculator`, `commands`, `top` (arriba), `dashboard` (izquierda), `sidebar` (derecha) o `session`;
-además `sora-shell quiet`, `clear`, `record`, `close`.
-En el lanzador `=` calcula, `;` busca en el portapapeles, `:` emoji, `>` órdenes.
+Las notificaciones sin descartar se guardan una semana en `~/.local/state/sora/notifications.json`, que
+solo tú puedes leer; `[shell] notification_history = false` no guarda nada.
+
+Para atajos: `sora-shell toggle PANEL` con `launcher`, `clipboard`, `emoji`, `calculator`, `web`, `commands`, `translate`, `top`, `dashboard`, `sidebar`, `session`, `keys`, `chat`, `desk`;
+además `sora-shell bar`, `dock`, `keyboard`, `player`, `quiet`, `clear`, `record`, `close` y `snip`.
+
+`sora-shell snip` congela la pantalla para elegir una parte: arrastra una región, haz clic en una ventana
+o pulsa Enter para todo. La fila de abajo, o Tab, dice qué se hace con ella: `copy` (copia y guarda en
+`~/Pictures/Screenshots`), `edit` (dibujar antes), `text` (requiere `tesseract`), `qr` (requiere
+`zbarimg`), `record`, `colour`. También directamente: `sora-shell snip colour`; `snip window` y
+`snip screen` no preguntan nada. `[shell] screenshots` es otra carpeta y `record_sound` es `none`,
+`system` o `microphone`.
+
+El lanzador encuentra programas, lo que ofrecen («Nueva ventana privada»), ventanas abiertas y las
+órdenes de sora. `=` calcula, `;` busca en el portapapeles (Supr borra una entrada), `:` emoji, `>`
+órdenes, `?` la web, con la dirección de `[shell] search`, y `@` traduce tras Enter (requiere
+`translate-shell` o un modelo para el chat).
+
+`calendars` se leen al abrir el panel superior; un punto marca los días con citas y un clic las muestra.
+`alt+u` abre una lista de tareas, notas y un temporizador, guardados en
+`~/.local/state/sora/desk.json`. Las pantallas externas tienen un control de brillo en el panel derecho
+(requiere `ddcutil` y acceso a `/dev/i2c-*`). `sora-shell keyboard` muestra un teclado en pantalla
+(requiere `wvkbd`).
 
 ### Con un shell (barra de demostración Quickshell)
 
@@ -663,6 +762,9 @@ repeat_delay = 600
 natural_scroll = true
 tap_to_click = true
 accel = 1.0
+gestures = true          # tres dedos a un lado: espacios; arriba: vista general
+swipe_fingers = 3        # o 4
+pinch = "sora-shell toggle launcher"   # tres dedos o más; "" para nada
 
 [input.mouse]
 natural_scroll = false
@@ -681,6 +783,7 @@ y = 0
 app_id = "kitty"
 title = "scratch"
 floating = true
+pinned = true       # flotante y en todos los espacios
 width = 900
 height = 600
 opacity = 0.95
@@ -702,10 +805,9 @@ show_date = false          # cada elemento se puede ocultar
 
 [autostart]
 exec-once = [
-  "quickshell -c sora-demo",
+  "sora-shell",
   "sora-wallpaper restore",
   "wl-paste --watch cliphist store",
-  "mako",
 ]
 
 [[bind]]
@@ -745,6 +847,13 @@ rápido del panel en su resolución preferida y una anidada la frecuencia del
 monitor padre. El modo nativo cambia al momento, pero solo
 con una regla que nombre la salida (`eDP-1`), no con `"*"`.
 
+**Varias pantallas.** Cada una muestra su propio espacio; ir a un espacio que muestra otra
+pantalla lleva a esa pantalla. El puntero cruza donde se tocan: `x` e `y` en una regla que nombre la
+salida dicen dónde está, en píxeles lógicos, y las demás siguen a la derecha. Una ventana arrastrada
+va con él. Al desconectar una pantalla, sus ventanas quedan en su espacio. Puede haber tantas
+pantallas como espacios. `SORA_NESTED_SCREENS=2` divide una ventana anidada en dos pantallas, para
+probarlo.
+
 La recarga en caliente actualiza gaps, radio de esquinas, opacidad,
 desenfoque, colores, número de espacios, disposición por defecto, diseño XKB
 y scale/refresh del monitor sin reiniciar; `exec-once` se ejecuta una vez al
@@ -774,10 +883,14 @@ envió `app_id` y título).
 | --- | --- | --- |
 | `close` | — | Cierra la ventana enfocada |
 | `togglefloating` | — | Flotante / mosaico de la ventana enfocada |
+| `togglepin` | — | La hace flotar y la mantiene en todos los espacios |
+| `focusoutput` / `movetooutput` | `output` (`next`, `prev` o un nombre) | Ir a otra pantalla / llevar allí la ventana |
 | `togglemaximized` | — | Maximizar / restaurar |
 | `togglefullscreen` | — | Pantalla completa / restaurar |
 | `toggleminimized` | — | Minimizar / restaurar |
 | `focusnext` / `focusprev` | — | Ciclo de foco |
+| `overview` | — | Todos los espacios a la vez |
+| `zoomin` / `zoomout` | — | Ampliar la pantalla alrededor del puntero |
 | `switchernext` / `switcherprev` | — | Selector de ventanas: miniaturas en vivo de todas mientras se mantiene el modificador; al soltarlo se elige, `escape` cancela |
 | `swapnext` / `swapprev` | — | Intercambia la ventana enfocada con su vecina |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | Enfoca la ventana más cercana en esa dirección |
@@ -811,12 +924,26 @@ una sesión independiente mediante entradas `[[bind]]`.
 | `alt` + `r` | cicla la disposición (spiral → master → grid) |
 | `alt` + `1`…`9` | cambia de espacio de trabajo |
 | `alt shift` + `1`…`9` | mueve la ventana a un espacio de trabajo |
+| `alt` + `o` | vista de los espacios: clic, arrastrar ventanas, flechas, `tab`, `enter`, `1`…`9`, `q` cierra una ventana |
 | `alt` + `tab` | selector de ventanas |
 | `alt` + `h` / `j` | foco en la anterior |
 | `alt` + `k` / `l` | foco en la siguiente |
 | `alt shift` + `h` / `j` | intercambia con la vecina anterior |
 | `alt shift` + `k` / `l` | intercambia con la vecina siguiente |
 | `ctrl alt` + `l` | bloquea la sesión / reinicia un bloqueador caído |
+| `alt` + `d`, `c`, `period` | lanzador, portapapeles, emoji |
+| `alt` + `a` / `t` / `s` | panel izquierdo, superior, derecho |
+| `alt` + `i`, `u` | chat, tareas y temporizador |
+| `alt` + `/` | todas las teclas |
+| `alt` + `p` | mantiene la ventana en todos los espacios |
+| `alt` + `n` / `alt shift` + `n` | siguiente pantalla / lleva allí la ventana |
+| `alt` + `=`, `-` | amplía, reduce la pantalla |
+| `alt` + `b` | oculta o muestra la barra |
+| `alt` + `comma`, `escape` | ajustes, menú de sesión |
+| `alt` + `w` / `alt shift` + `w` | elige un fondo, toma uno al azar |
+| `print`, `alt` + `print`, `shift` + `print` | captura de una parte, la ventana, la pantalla |
+| `alt shift` + `c` | toma un color de la pantalla |
+| teclas multimedia | volumen, micrófono, brillo, reproductor; también en la pantalla de bloqueo |
 | `alt shift` + `q` | sale de sora |
 
 El compositor padre suele reservarse Super, así que `nested_modifier` permite usar
@@ -878,13 +1005,24 @@ reenvía sus argumentos tal cual:
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | Consulta o cambia la disposición del espacio activo |
 | `sora-cli focus next` / `prev` | `ok` | Ciclo de foco (alias: `r`/`l`, `p`) |
 | `sora-cli togglefloating` | `ok` | Alterna flotante |
+| `sora-cli togglepin` | `ok` | Mantiene la ventana enfocada en todos los espacios |
 | `sora-cli close` | `ok` | Cierra la ventana enfocada |
 | `sora-cli activewindow` | `title WxH` | Información de la ventana enfocada (`none` si no hay) |
 | `sora-cli lock` | `ok` / `error: ...` | Inicia o reinicia el bloqueador (nunca desbloquea) |
-| `sora-cli output` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | La pantalla y sus frecuencias |
+| `sora-cli output [NOMBRE]` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | Una pantalla (sin nombre, la actual) y sus frecuencias |
+| `sora-cli zoom [in\|out\|off\|N]` | `zoom 2.00` | Amplía alrededor del puntero |
+| `sora-cli outputs` | `[{"name":"eDP-1","workspace":0,"focused":true,"x":0,…}]` | Todas las pantallas como JSON, de izquierda a derecha |
+| `sora-cli focusoutput [next\|prev\|NOMBRE]` / `movetooutput …` | `ok` / `error: …` | Ir a otra pantalla / llevar allí la ventana |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Modo del tema y cuál es ahora |
 | `sora-cli reload` | `ok` / `error: …` | Lee la configuración ahora e informa de errores |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Estado del bloqueo |
+| `sora-cli overview [on\|off\|toggle]` | `ok` | Todos los espacios a la vez |
+| `sora-cli windows` | lista JSON | Todas las ventanas desde la más baja: id, título, programa, espacio, lugar, estado |
+| `sora-cli focuswindow ID` | `ok` | Ir a una ventana de `windows` |
+| `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | Retiene todo lo de `[idle]` |
+| `sora-cli nightlight [on\|off\|auto\|toggle]` | `nightlight mode=… on=… temperature=…` | Colores cálidos |
+| `sora-cli gamemode [on\|off\|toggle]` | `gamemode on\|off` | Sin efectos ni suspensión |
+| `sora-cli screen [on\|off\|toggle]` | `screen on\|off` | La pantalla; cualquier entrada la enciende |
 | `sora-cli exit` | `ok` | Sale de sora |
 | `sora-cli version` | `sora X.Y.Z` | Versión |
 | `subscribe` | flujo de eventos | Flujo duradero de cambios de estado |
@@ -902,6 +1040,7 @@ conexión en un flujo de eventos: recibe de inmediato las líneas actuales
 cargo fmt
 cargo clippy --all-targets
 cargo test                     # tests unitarios (disposición, config, IPC, estado, render)
+node shell/tests/ics.test.mjs
 ```
 
 El gate de conformidad wlcs (necesita un wlcs ya compilado:
@@ -924,8 +1063,8 @@ y tests en cada push.
 
 ## Limitaciones conocidas (Alpha 0.3)
 
-- **Un solo monitor**: la sesión nativa maneja una salida en una GPU, elegida al
-  arrancar; las salidas conectadas después se ignoran.
+- **Una sola GPU**: las pantallas de una segunda tarjeta gráfica quedan apagadas. Varias
+  pantallas en una tarjeta funcionan, pero no se han probado con hardware real.
 - **Sin portal de compartición de pantalla integrado**: la captura funciona
   con `wlr-screencopy`, pero compartir por PipeWire requiere un portal
   externo (p. ej. `xdg-desktop-portal-wlr`). XWayland está implementado.

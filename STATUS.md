@@ -8,7 +8,7 @@ fully closed as of **2026-12-22**. Current version: **0.3.0** (alpha).
 - `cargo fmt --all --check` — pass
 - `cargo clippy --all-targets -- -D warnings` — pass (0 warnings)
 - `cargo build` — pass
-- `cargo test` — 192 passed, 1 ignored (the `frame_time` benchmark) (layout, config, anim, state, ipc, xwayland,
+- `cargo test` — 230 passed, 1 ignored (the `frame_time` benchmark) (layout, config, anim, state, ipc, xwayland,
   session lock, and render pixel tests on a surfaceless EGL context; the
   latter skip themselves where EGL is unavailable)
 - `cargo build --release` — pass
@@ -20,8 +20,8 @@ fully closed as of **2026-12-22**. Current version: **0.3.0** (alpha).
 ## Parity work (branch `shell-parity`, from 2026-12-23)
 
 Goal: nothing missing for someone coming from illogical-impulse, Caelestia or
-Noctalia. **To resume: take the next row of `docs/PARITY.md`** (priority, then
-size). One commit per feature; no push, no merge.
+Noctalia. Every row of `docs/PARITY.md` is done or decided; what is
+left is below. One commit per feature; not pushed, not merged.
 
 ### Decisions
 
@@ -52,8 +52,6 @@ size). One commit per feature; no push, no merge.
   a display that is unplugged while it is the only one, VT switches): the rule was never to use `--drm`. Try it with a cable before a release.
 - **Chat**: `Chat.qml` talks through `curl -K -` (key and words on stdin, never in arguments) and turns Markdown into escaped `StyledText`
   itself: Qt's own importer would load pictures from the network. Checked with a made-up server; not with a real one.
-- `README.md` is updated with each feature, the three translations in one step
-  at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend
   a running setup. New users get it from `examples/config.gruvbox.toml`.
 - The screen is turned off through KMS only in a native session; nested it turns
@@ -65,6 +63,28 @@ size). One commit per feature; no push, no merge.
 |---|---|
 | `tesseract` + `tesseract-langpack-*` | text recognition in screenshots |
 | `zbar` | QR codes in screenshots |
+| `songrec` | which song is playing |
+| `translate-shell` | translations without a chat model |
+| `wvkbd` | on-screen keyboard |
+| `adw-gtk3-theme` | GTK 3 programs in the colours of the wallpaper |
+
+### Never tried for real
+
+- **Everything in `drm.rs` for several displays**: a second CRTC, plugging in and out, unplugging the only
+  one, VT switches, the screen going off through KMS. Read twice; that found a search for displays that could
+  wait forever for a frame. The first thing to try, with a cable, before a release.
+- A touchpad, a touch screen, a fingerprint, a real password question of polkit, a real suspend.
+- Screen sharing from a browser through xdg-desktop-portal-wlr.
+- `ddcutil`, `songrec`, `trans`, `wvkbd`, `tesseract`, `zbarimg` and a model server: stand-ins only.
+- https calendars; the GPU load on AMD; the wlcs gate (no binary here).
+
+### Known and left
+
+- The overview has no workspace numbers (the compositor draws no text).
+- The lists in the right panel (networks, devices, VPN) need the pointer.
+- Qt warns of a "polish loop" when the sound mixer unfolds; nothing is seen of it.
+- Surfaces of one plain colour are still rounded with the wallpaper behind them.
+- ext-workspace and ext-image-copy-capture: decided for later, see `docs/PARITY.md`.
 
 ## Audit fixes (2026-12-20 findings, resolved 2026-12-22)
 
@@ -283,7 +303,7 @@ size). One commit per feature; no push, no merge.
   special workspace, wheel binds, repeating and lock-screen binds,
   `nested_modifier`, `drag_modifier`. Exercised with real key and wheel events
   in a headless cage; 77 tests.
-- [ ] Touchpad workspace-swipe gestures.
+- [x] Touchpad gestures (`gestures.rs`), with made-up events only.
 
 ## Built-in lock screen (2026-12-22)
 
@@ -299,15 +319,8 @@ size). One commit per feature; no push, no merge.
 
 ## Remaining / future work
 
-- [ ] Per-element rounded clipping so floating corners show the window below.
-
 - (Nested, sora cannot apply hardware tap-to-click or per-device accel.)
 - [ ] External PipeWire screen-sharing portal (deliberate backlog;
   XWayland, `wlr-screencopy`, blur and rounded corners are implemented).
 - [ ] wlcs conformance gate re-run on a machine with the wlcs binary (last run:
   alpha 0.1, 121 passed + 5 expected failures).
-
-### Where to go on (2026-12-23)
-
-- The other rows of priority 3 in `docs/PARITY.md`, README and its translations for
-  the desk panel and `desktop_clock`, HANDOFF, and phase 3 (every panel in every preset).
