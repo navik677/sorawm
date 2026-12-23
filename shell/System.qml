@@ -91,7 +91,7 @@ Singleton {
         if (adapter) adapter.enabled = !on && radios.bluetooth;
     }
 
-    function tell(title, text) { Quickshell.execDetached(["notify-send", "-a", "sora", title, text]); }
+    function tell(title, text) { Quickshell.execDetached(["notify-send", "-a", "sora", "--", title, text]); }
 
     // ---- VPN: what NetworkManager has saved. It tells nobody about changes from
     // outside, so the list is read when somebody looks at it.

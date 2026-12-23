@@ -23,7 +23,8 @@ Singleton {
         if (!possible || !text) return;
         source = text;
         answer = problem = "";
-        worker.running = false;
+        // The one before must be gone first: its answer would count for this.
+        if (worker.running) { worker.again = true; worker.signal(15); return; }
         worker.modelled = !shell;
         if (shell) {
             worker.input = text;
@@ -42,10 +43,12 @@ Singleton {
         id: worker
         property string input: ""
         property bool modelled: false
+        property bool again: false
         onStarted: { write(input); input = ""; stdinEnabled = false; }
         stdout: StdioCollector { id: said }
         stderr: StdioCollector { id: complaint }
         onExited: code => {
+            if (again) { again = false; Qt.callLater(translator.ask, translator.source); return; }
             let text = said.text.trim();
             if (modelled && text) {
                 try {

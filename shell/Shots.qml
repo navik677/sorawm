@@ -94,7 +94,7 @@ Singleton {
         if (picture) Quickshell.execDetached(["rm", "-f", picture]);
         picture = "";
     }
-    function tell(title, text) { Quickshell.execDetached(["notify-send", "-a", "sora", title, text]); }
+    function tell(title, text) { Quickshell.execDetached(["notify-send", "-a", "sora", "--", title, text]); }
 
     /// `file` is the part that was chosen; it is moved away or deleted.
     function finish(file, action) {
@@ -102,14 +102,14 @@ Singleton {
         if (action === "text") run(`
 langs=$(tesseract --list-langs 2>/dev/null | sed 1d | grep -vx osd | paste -sd+)
 text=$(tesseract "$1" - -l "\${langs:-eng}" 2>/dev/null | sed '/^[[:space:]]*$/d'); rm -f "$1"
-if [ -n "$text" ]; then printf %s "$text" | wl-copy; notify-send -a sora "Text copied" "$text"; else notify-send -a sora "No text found"; fi`);
+if [ -n "$text" ]; then printf %s "$text" | wl-copy; notify-send -a sora -- "Text copied" "$text"; else notify-send -a sora "No text found"; fi`);
         else if (action === "qr") run(`
 text=$(zbarimg -q --raw "$1"); rm -f "$1"
-if [ -n "$text" ]; then printf %s "$text" | wl-copy; notify-send -a sora "Code copied" "$text"; else notify-send -a sora "No code found"; fi`);
+if [ -n "$text" ]; then printf %s "$text" | wl-copy; notify-send -a sora -- "Code copied" "$text"; else notify-send -a sora "No code found"; fi`);
         else run(`
 mkdir -p "$2" && to="$2/$(date +%Y-%m-%d_%H-%M-%S).png" && cp "$1" "$to" || { notify-send -a sora "Screenshot not saved" "$2"; to=$1; }
 wl-copy -t image/png <"$to"
-answer=$(notify-send -a sora -i "$to" -A default=Open -A folder=Folder "Screenshot copied" "$(basename "$to")")
+answer=$(notify-send -a sora -i "$to" -A default=Open -A folder=Folder -- "Screenshot copied" "$(basename "$to")")
 case $answer in default) xdg-open "$to" ;; folder) xdg-open "$2" ;; esac
 [ "$to" = "$1" ] || rm -f "$1"`);
     }
