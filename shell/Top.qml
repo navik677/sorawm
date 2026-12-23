@@ -111,6 +111,23 @@ Drawer {
             Layout.fillHeight: true
             title: panel.player ? panel.player.identity.toUpperCase() : "MEDIA"
             Label { visible: !panel.player; text: "Nothing is playing"; color: Theme.muted }
+            Flow {
+                visible: Media.players.length > 1
+                Layout.fillWidth: true
+                spacing: 4
+                Repeater {
+                    model: ScriptModel { values: Media.players }
+                    Box {
+                        required property var modelData
+                        text: modelData.identity || "Player"
+                        maximumWidth: 118
+                        on: modelData === Media.player
+                        // The one that plays on its own stays the one that is shown.
+                        tint: modelData.dbusName === Media.chosen ? Theme.accent : Theme.accentDim
+                        onClicked: Media.choose(modelData)
+                    }
+                }
+            }
             ClippingRectangle {
                 visible: art.status === Image.Ready
                 Layout.alignment: Qt.AlignHCenter

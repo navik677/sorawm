@@ -20,7 +20,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Bar: workspaces, title, clock, media, tray, load, network, battery | yes | yes | yes | done | | |
 | Bar: privacy (microphone, camera or screen in use) | yes | no | yes | missing | M | 2 |
 | Bar: user-defined module (command) | no | no | yes | missing | S | 3 |
-| Bar: hide and show by key | yes | yes | yes | missing | S | 2 |
+| Bar: hide and show by key | yes | yes | yes | done: `alt+b` | | |
 | Taskbar / dock with pinned programs | yes | no | yes | missing | M | 2 |
 | Launcher: programs by use, calculator, clipboard, emoji, commands | yes | yes | yes | done | | |
 | Launcher: open windows | no | no | yes | done | | |
@@ -35,7 +35,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Notifications: inline reply | no | no | yes | missing | S | 3 |
 | OSD: volume, brightness, layout, Caps Lock | yes | yes | yes | done | | |
 | Media: cover, seek, controls | yes | yes | yes | done | | |
-| Media: choose between players | yes | yes | yes | missing | S | 2 |
+| Media: choose between players | yes | yes | yes | done | | |
 | Lyrics, synchronised | yes | yes | no | done | | |
 | Audio visualiser | yes | yes | yes | missing | S | 3 |
 | Song recognition | yes | no | no | missing; needs `songrec` | S | 3 |

@@ -12,6 +12,9 @@ Singleton {
     /// Opened on purpose: stays until it is closed. A panel opened by touching
     /// the edge closes when the pointer leaves it.
     property bool pinned: false
+    /// The bar by key: the other way round than the settings say.
+    property bool barFlipped: false
+    readonly property bool bar: Look.bar !== barFlipped
     /// What the launcher starts with.
     property string query: ""
     /// The settings window is open; it is a window and no panel.

@@ -868,6 +868,7 @@ standalone session via `[[bind]]` entries.
 | `ctrl alt` + `l` | lock the session / restart a crashed locker |
 | `alt` + `d`, `c`, `period` | launcher, clipboard, emoji |
 | `alt` + `a` / `t` / `s` | left, top, right panel |
+| `alt` + `b` | hide or show the bar |
 | `alt` + `comma`, `escape` | settings, session menu |
 | `alt` + `w` / `alt shift` + `w` | choose a wallpaper, take a random one |
 | `print`, `alt` + `print`, `shift` + `print` | screenshot of a part, the window, the screen |

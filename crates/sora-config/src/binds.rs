@@ -119,6 +119,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("alt", "a", "Left panel", "sora-shell toggle dashboard"),
     ("alt", "s", "Right panel", "sora-shell toggle sidebar"),
     ("alt", "t", "Top panel", "sora-shell toggle top"),
+    ("alt", "b", "Hide or show the bar", "sora-shell bar"),
     ("alt", "c", "Clipboard", "sora-shell toggle clipboard"),
     ("alt", "period", "Emoji", "sora-shell toggle emoji"),
     ("alt", "comma", "Settings", "sora-shell toggle settings"),

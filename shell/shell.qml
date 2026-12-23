@@ -39,6 +39,8 @@ ShellRoot {
         }
         function clear(): string { Notifications.clear(); return "ok"; }
         function snip(what: string): string { return Shots.begin(what) ? "ok" : "error: " + (Shots.problem || "no such action"); }
+        function player(): string { return Media.next() || "error: no player"; }
+        function bar(): string { Panels.barFlipped = !Panels.barFlipped; return Panels.bar ? "on" : "off"; }
         function record(): string { Recorder.toggle(); return "ok"; }
     }
 }

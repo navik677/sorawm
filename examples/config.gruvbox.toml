@@ -281,6 +281,13 @@ does = "Top panel"
 
 [[bind]]
 keys = "alt"
+key = "b"
+action = "spawn"
+command = "sora-shell bar"
+does = "Hide or show the bar"
+
+[[bind]]
+keys = "alt"
 key = "c"
 action = "spawn"
 command = "sora-shell toggle clipboard"

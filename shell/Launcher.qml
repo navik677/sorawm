@@ -38,6 +38,7 @@ Drawer {
         { text: "colour", detail: "Pick a colour from the screen", act: () => Shots.begin("colour") },
         { text: "text", detail: "Copy text out of a picture on the screen", act: () => Shots.begin("text") },
         { text: "record region", detail: "Record a part of the screen", act: () => Shots.begin("record") },
+        { text: "bar", detail: "Hide or show the bar", act: () => Panels.barFlipped = !Panels.barFlipped },
         { text: "record", detail: "Start or stop recording the screen", act: () => Recorder.toggle() },
         { text: "wipe clipboard", detail: "Forget everything copied", run: ["sh", "-c", 'cliphist wipe; rm -rf -- "$1"', "sh", pictures] },
         { text: "lock", detail: "Lock the session", run: [Sora.cli, "lock"] },

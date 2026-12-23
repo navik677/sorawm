@@ -4,6 +4,8 @@
 
 ### Added
 
+- `alt+b` or `sora-shell bar` hides the bar and shows it again.
+- **Media**: with more than one player the top panel lets you choose; `sora-shell player` goes to the next.
 - **Hibernate** in the session menu, where the computer can do it.
 - **Networks**: a wrong Wi-Fi password is told and asked for again, saved networks and Bluetooth devices can be forgotten, hidden networks
   joined, and the VPNs of NetworkManager (also WireGuard) switched in the right panel.

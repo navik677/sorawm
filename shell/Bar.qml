@@ -5,7 +5,7 @@ import QtQuick
 
 PanelWindow {
     id: bar
-    visible: Look.bar
+    visible: Panels.bar
     anchors {
         top: Look.position !== "bottom"
         bottom: Look.position !== "top"
