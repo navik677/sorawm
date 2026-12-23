@@ -26,7 +26,9 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "sora-shell-notifications"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    /// The card that is being answered.
+    property var answering: null
+    WlrLayershell.keyboardFocus: answering ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Item { id: nothing }
     Item { id: area; x: list.x; y: window.low ? list.y + list.height - height : list.y; width: list.width; height: window.count ? list.contentHeight : 0 }
@@ -51,12 +53,15 @@ PanelWindow {
             width: ListView.view.width
             // A card on its way out does nothing any more.
             enabled: Notifications.popups.includes(modelData)
+            readonly property bool writes: replying && enabled
+            onWritesChanged: if (writes) window.answering = card; else if (window.answering === card) window.answering = null
+            Component.onDestruction: if (window.answering === card) window.answering = null
             onDismissed: { Notifications.hide(modelData); modelData?.dismiss(); }
 
             HoverHandler { id: hover }
             Timer {
                 // Critical ones stay until they are seen.
-                running: card.enabled && !hover.hovered && !card.critical
+                running: card.enabled && !hover.hovered && !card.critical && !card.replying
                 interval: card.modelData?.expireTimeout > 0 ? Math.max(2000, Math.min(20000, card.modelData.expireTimeout * 1000)) : 6000
                 onTriggered: Notifications.hide(card.modelData)
             }

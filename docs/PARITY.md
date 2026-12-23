@@ -32,7 +32,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Control center: night light, keep awake, power profile, microphone, screenshot, colour picker, airplane, game mode | yes | yes | yes | done | | |
 | Notifications: popups, actions, list, quiet, critical | yes | yes | yes | done | | |
 | Notifications: grouped by program, time, history over a restart | yes | yes | yes | done | | |
-| Notifications: inline reply | no | no | yes | missing | S | 3 |
+| Notifications: inline reply | no | no | yes | done | | |
 | OSD: volume, brightness, layout, Caps Lock | yes | yes | yes | done | | |
 | Media: cover, seek, controls | yes | yes | yes | done | | |
 | Media: choose between players | yes | yes | yes | done | | |

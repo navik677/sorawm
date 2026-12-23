@@ -56,6 +56,7 @@ Singleton {
         id: server
         keepOnReload: true
         actionsSupported: true
+        inlineReplySupported: true
         imageSupported: true
         persistenceSupported: true
         // Text comes from anywhere, web pages included: no markup, no links.

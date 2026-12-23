@@ -14,6 +14,9 @@ Rectangle {
     signal clearGroup
     readonly property bool critical: notification?.urgency === NotificationUrgency.Critical
     signal dismissed
+    /// An answer is being written.
+    property bool replying: false
+    readonly property bool answerable: card.notification?.hasInlineReply ?? false
 
     implicitHeight: column.implicitHeight + 20
     radius: Theme.radius
@@ -80,10 +83,11 @@ Rectangle {
         }
         Flow {
             id: actions
-            readonly property var list: (card.notification?.actions ?? []).filter(action => action.identifier !== "default")
+            readonly property var list: (card.notification?.actions ?? []).filter(action => action.identifier !== "default" && action.identifier !== "inline-reply")
             Layout.fillWidth: true
-            visible: list.length > 0
+            visible: list.length > 0 || card.answerable && !card.replying
             spacing: 6
+            Box { visible: card.answerable && !card.replying; text: "REPLY"; onClicked: { card.replying = true; answer.forceActiveFocus(); } }
             Repeater {
                 model: actions.list
                 Box {
@@ -91,6 +95,44 @@ Rectangle {
                     maximumWidth: 200
                     text: modelData.text
                     onClicked: { modelData.invoke(); card.dismissed(); }
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: card.replying
+            spacing: 6
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 28
+                radius: Math.min(Theme.radius, 8)
+                color: "transparent"
+                border { width: 1; color: answer.activeFocus ? Theme.accent : Theme.outline }
+                TextInput {
+                    id: answer
+                    anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                    verticalAlignment: TextInput.AlignVCenter
+                    clip: true
+                    selectByMouse: true
+                    color: Theme.foreground
+                    selectionColor: Theme.accentDim
+                    font { family: Theme.font; pixelSize: 13 }
+                    Keys.onEscapePressed: { card.replying = false; clear(); }
+                    onAccepted: send.clicked(null)
+                    Label { visible: !answer.text; anchors.verticalCenter: parent.verticalCenter; text: card.notification?.inlineReplyPlaceholder || "Reply"; color: Theme.muted; font.bold: false }
+                }
+            }
+            Box {
+                id: send
+                implicitHeight: 28
+                text: "SEND"
+                onClicked: {
+                    const text = answer.text.trim();
+                    if (!text) return;
+                    card.notification.sendInlineReply(text);
+                    card.replying = false;
+                    // That closes it, too.
+                    answer.clear();
                 }
             }
         }
