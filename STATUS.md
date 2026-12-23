@@ -50,6 +50,8 @@ size). One commit per feature; no push, no merge.
 - **Several screens** (`screens.rs`): the fields of `Sora` are the current screen, the others wait in `Sora::screens` and are swapped in to be
   laid out and drawn. Checked nested with `SORA_NESTED_SCREENS=2` and unit tests. **Not checked: everything in `drm.rs`** (a second CRTC, hotplug,
   a display that is unplugged while it is the only one, VT switches): the rule was never to use `--drm`. Try it with a cable before a release.
+- **Chat**: `Chat.qml` talks through `curl -K -` (key and words on stdin, never in arguments) and turns Markdown into escaped `StyledText`
+  itself: Qt's own importer would load pictures from the network. Checked with a made-up server; not with a real one.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

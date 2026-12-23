@@ -560,6 +560,11 @@ edges = true      # open the panels at the screen edges
 city = ""         # weather; asks open-meteo.com only when a city is set
 battery_suspend = 3   # percent, on battery; 0: never
 lyrics = false    # true: asks lrclib.net for the lyrics of the song that plays
+# The chat: any server that speaks OpenAI's protocol. Empty: OpenRouter if
+# openrouter_key_file is set, else the server of ai_url.
+chat_url = ""     # e.g. http://127.0.0.1:11434/v1
+chat_model = ""   # e.g. llama3.2; OpenRouter chooses without one
+# chat_key_file = "~/.config/chat.key"
 ai_url = ""       # address that answers while your model server runs, e.g. .../health
 # openrouter_key_file = "~/.config/openrouter.key"   # shows the balance
 ```
@@ -588,7 +593,7 @@ only for you; `[shell] notification_history = false` keeps nothing.
 
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
-`calculator`, `web`, `commands`, `top`, `dashboard` (left), `sidebar` (right), `session` or `keys`; also
+`calculator`, `web`, `commands`, `top`, `dashboard` (left), `sidebar` (right), `session`, `keys` or `chat`; also
 `sora-shell bar`, `player`, `quiet`, `clear`, `record`, `close` and `snip`.
 
 `sora-shell snip` freezes the screen to choose a part of it: drag a region, click a window

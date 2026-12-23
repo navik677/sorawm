@@ -295,6 +295,13 @@ does = "All keys"
 
 [[bind]]
 keys = "alt"
+key = "i"
+action = "spawn"
+command = "sora-shell toggle chat"
+does = "Chat with a model"
+
+[[bind]]
+keys = "alt"
 key = "p"
 action = "togglepin"
 

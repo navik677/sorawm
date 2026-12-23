@@ -21,6 +21,7 @@ ShellRoot {
     Dashboard {}
     Sidebar {}
     Top {}
+    ChatPanel {}
     Launcher {}
     Session {}
     Share { id: share }

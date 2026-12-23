@@ -47,7 +47,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | To-do list, timer, notes | yes | no | plugin | missing | M | 3 |
 | Weather | yes | yes | yes | done | | |
 | Tray with menus | yes | yes | yes | done | | |
-| AI chat | yes | no | plugin | missing (limits and status only) | M | 2 |
+| AI chat | yes | no | plugin | done: OpenAI's protocol, local or OpenRouter; no attachments or tools | | |
 | Translator | yes | no | plugin | missing | S | 3 |
 | Cheat sheet of the keys | yes | no | no | done: `alt+/` | | |
 | On-screen keyboard | yes | no | no | missing; needs virtual-keyboard-v1 | L | 3 |

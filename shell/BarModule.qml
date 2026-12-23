@@ -182,7 +182,7 @@ Loader {
             onClicked: System.nextProfile()
         }
     }
-    Component { id: ai; BarItem { shown: Ai.url !== ""; word: "AI"; icon: "\uf0eb"; value: Ai.status === "up" ? "●" : "○"; tint: Ai.tint; onClicked: Panels.toggle("dashboard") } }
+    Component { id: ai; BarItem { shown: Chat.url !== ""; word: "AI"; icon: "\uf0eb"; value: !Ai.url ? "" : Ai.status === "up" ? "●" : "○"; tint: Ai.url ? Ai.tint : Theme.accent; onClicked: Panels.toggle("chat") } }
     Component { id: cpu; BarItem { word: "CPU"; icon: "\uf2db"; value: System.cpu + "%"; onClicked: Panels.toggle("dashboard") } }
     Component { id: memory; BarItem { word: "MEM"; icon: "\uf1c0"; value: System.memoryUsed.toFixed(1) + (Look.vertical ? "" : "G"); onClicked: Panels.toggle("dashboard") } }
     Component {

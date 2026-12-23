@@ -25,6 +25,9 @@ ColumnLayout {
         title: "AI"
         Setting { name: "Local model"; detail: "Address that answers while it runs"; keys: ["shell.ai_url"]; Field { value: Config.value("shell.ai_url", ""); hint: "http://127.0.0.1:8080/health"; pattern: /^(https?:\/\/\S+)?$/; onAccepted: text => Config.set("shell.ai_url", text) } }
         Setting { name: "Its name"; keys: ["shell.ai_name"]; Field { value: Config.value("shell.ai_name", ""); hint: "As the server says"; onAccepted: text => Config.set("shell.ai_name", text) } }
+        Setting { name: "Chat server"; detail: "OpenAI's protocol. Empty: OpenRouter with a key, else the local model"; keys: ["shell.chat_url"]; Field { value: Config.value("shell.chat_url", ""); hint: Chat.url || "http://127.0.0.1:11434/v1"; pattern: /^(https?:\/\/\S+)?$/; onAccepted: text => Config.set("shell.chat_url", text) } }
+        Setting { name: "Chat model"; keys: ["shell.chat_model"]; Field { value: Config.value("shell.chat_model", ""); hint: Chat.model || "What the server has"; onAccepted: text => Config.set("shell.chat_model", text) } }
+        Setting { name: "Key file"; detail: "Only the path is kept in the settings"; keys: ["shell.chat_key_file"]; Field { value: Config.value("shell.chat_key_file", ""); hint: "None: the one for OpenRouter"; onAccepted: text => Config.set("shell.chat_key_file", text) } }
         Setting {
             name: "Ask the local model"
             keys: ["shell.ai_interval"]

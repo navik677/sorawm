@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Chat with a language model** (`alt+i`, `sora-shell toggle chat`): a server on this computer that speaks OpenAI's protocol (llama.cpp,
+  Ollama, LM Studio) or OpenRouter. `[shell] chat_url`, `chat_model`, `chat_key_file`, in Settings > SHELL & AI. Nothing is kept on disk.
 - **Several screens**: every screen has a workspace, a bar and a dock of its own; the pointer goes from one to the next and takes a
   dragged window along. Plugged in and out while running. `alt+n` goes to the next screen, `alt+shift+n` takes the window there
   (`focusoutput`, `movetooutput`, `sora-cli outputs`); places in Settings > DISPLAY & INPUT or `[[monitor]] x`.
