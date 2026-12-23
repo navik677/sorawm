@@ -153,7 +153,7 @@ fn windows_line(state: &Sora) -> String {
         .map(|entry| {
             let rect = entry.rect;
             format!(
-                "{{\"id\":{},\"title\":{},\"app\":{},\"workspace\":{},\"visible\":{},\"focused\":{},\"floating\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{}}}",
+                "{{\"id\":{},\"title\":{},\"app\":{},\"workspace\":{},\"visible\":{},\"focused\":{},\"floating\":{},\"pinned\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{}}}",
                 entry.id,
                 json(&entry.title),
                 json(&entry.app_id),
@@ -161,6 +161,7 @@ fn windows_line(state: &Sora) -> String {
                 entry.workspace == state.active_workspace && !entry.minimized,
                 state.focused == Some(entry.id),
                 entry.floating,
+                entry.stays(),
                 rect.loc.x,
                 rect.loc.y,
                 rect.size.w,
@@ -473,6 +474,11 @@ fn process(state: &mut Sora, request: &str) -> String {
         "togglefloating" => {
             let area = state.tiling_zone();
             state.toggle_floating(area);
+            "ok".to_string()
+        }
+        "togglepin" => {
+            let area = state.tiling_zone();
+            state.toggle_pinned(area);
             "ok".to_string()
         }
         "lock" => match state.start_locker() {

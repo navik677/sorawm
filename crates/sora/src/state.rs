@@ -396,6 +396,8 @@ pub struct WindowEntry {
     pub workspace: usize,
     /// True when the window bypasses the tiling layout.
     pub floating: bool,
+    /// Follows to every workspace, as long as it floats.
+    pub pinned: bool,
     /// Client-requested maximized state (fills the tiling zone).
     pub maximized: bool,
     /// Client-requested fullscreen state (fills the whole output).
@@ -424,6 +426,13 @@ pub struct WindowEntry {
     /// Pseudotiled: wanted size inside the tile.
     pub pseudo: Option<Size<i32, Logical>>,
     pub dirty: bool,
+}
+
+impl WindowEntry {
+    /// Stays on the screen when the workspace changes.
+    pub fn stays(&self) -> bool {
+        self.pinned && self.floating && !self.fullscreen && self.special.is_none()
+    }
 }
 
 /// Client/compositor-requested xdg toplevel states.
@@ -1331,6 +1340,14 @@ impl Sora {
             self.workspace_focus[self.active_workspace] = Some(id);
         }
         self.active_workspace = index;
+        for entry in &mut self.windows {
+            if entry.workspace == old && entry.stays() {
+                entry.workspace = index;
+                if self.workspace_focus[old] == Some(entry.id) {
+                    self.workspace_focus[old] = None;
+                }
+            }
+        }
         // Hyprland-style carousel: the incoming workspace slides in from
         // the direction of travel while the outgoing one slides out.
         let animation = &self.config.animations.workspace;
@@ -1352,16 +1369,10 @@ impl Sora {
         // Restore the last focused window of the target workspace, if alive.
         let focus = self.workspace_focus[index];
         if let Some(id) = focus
-            && self.windows.iter().any(|entry| {
+            && let Some(idx) = self.windows.iter().position(|entry| {
                 entry.id == id && entry.workspace == index && !entry.minimized && !entry.utility
             })
         {
-            self.focused = Some(id);
-            let idx = self
-                .windows
-                .iter()
-                .position(|entry| entry.id == id)
-                .expect("checked above");
             self.focus_window(idx, serial);
             return;
         }
@@ -1408,6 +1419,7 @@ impl Sora {
             let focus = self.layouts[workspace].focus();
             self.layouts[workspace].insert(id, focus, orientation);
             entry.floating = false;
+            entry.pinned = false;
             entry.restore_rect = None;
         } else {
             self.layouts[workspace].remove(id);
@@ -1431,6 +1443,25 @@ impl Sora {
         entry.dirty = true;
         self.layout_dirty = true;
         self.full_damage = true;
+    }
+
+    /// Keeps the focused window on the screen when the workspace changes. A tile
+    /// has to float for that.
+    pub fn toggle_pinned(&mut self, area: Rectangle<i32, Logical>) {
+        let of = |state: &Self, id| state.windows.iter().position(|entry| entry.id == id);
+        let Some(id) = self.focused_window() else {
+            return;
+        };
+        let Some(at) = of(self, id) else { return };
+        let pinned = !self.windows[at].stays();
+        if pinned && !self.windows[at].floating {
+            self.toggle_floating(area);
+        }
+        // Floating may have put it somewhere else in the order.
+        if let Some(at) = of(self, id) {
+            self.windows[at].pinned = pinned;
+            self.windows[at].special = None;
+        }
     }
 
     /// Tiling algorithm used by the active workspace.
@@ -1715,6 +1746,8 @@ impl Sora {
         if from == index {
             return;
         }
+        // Somebody wants it there and not everywhere.
+        self.windows[pos].pinned = false;
         let floating = self.windows[pos].floating;
         if !floating {
             self.layouts[from].remove(id);
@@ -1978,6 +2011,9 @@ impl Sora {
         }
         if target_workspace != self.windows[index].workspace {
             self.move_window_to_workspace(id, target_workspace);
+        }
+        if rules.iter().rev().find_map(|rule| rule.pinned) == Some(true) {
+            self.windows[index].pinned = true;
         }
         self.windows[index].dirty = true;
         self.full_damage = true;
@@ -2246,6 +2282,7 @@ impl XdgShellHandler for Sora {
             rect: Rectangle::from_size(Size::from((0, 0))),
             workspace,
             floating: false,
+            pinned: false,
             maximized: false,
             fullscreen: false,
             minimized: false,
@@ -2961,6 +2998,38 @@ mod tests {
         let serial = server.state.next_serial();
         server.state.cycle_focus(1, serial);
         assert_eq!(server.state.focused, Some(ids[0]));
+    }
+
+    #[test]
+    fn a_pinned_window_follows_the_workspaces() {
+        let mut server = TestServer::new();
+        server.toplevel("A", "app-a");
+        server.toplevel("B", "app-b");
+        server.state.apply_layout(area());
+        let b = server.state.focused.unwrap();
+        let of = |server: &TestServer| {
+            let entry = server.state.windows.iter().find(|e| e.id == b).unwrap();
+            (entry.workspace, entry.floating, entry.stays())
+        };
+        server.state.toggle_pinned(area());
+        assert_eq!(of(&server), (0, true, true));
+        for workspace in [2, 1, 0, 1] {
+            let serial = server.state.next_serial();
+            server.state.switch_workspace(workspace, serial);
+            assert_eq!(of(&server), (workspace, true, true));
+        }
+        assert_eq!(server.state.focused, Some(b));
+        // Sent to a workspace it stays there, and so does a tile.
+        server.state.move_focused_to_workspace(2);
+        assert_eq!(of(&server), (2, true, false));
+        let serial = server.state.next_serial();
+        server.state.switch_workspace(2, serial);
+        server.state.toggle_pinned(area());
+        server.state.toggle_floating(area());
+        assert_eq!(of(&server), (2, false, false));
+        let serial = server.state.next_serial();
+        server.state.switch_workspace(0, serial);
+        assert_eq!(of(&server).0, 2);
     }
 
     #[test]

@@ -728,6 +728,7 @@ y = 0
 app_id = "kitty"    # case-insensitive exact match
 title = "scratch"   # case-insensitive substring
 floating = true
+pinned = true       # floating, and on every workspace
 width = 900
 height = 600
 opacity = 0.95
@@ -821,6 +822,7 @@ sent its `app_id` and title).
 | --- | --- | --- |
 | `close` | — | Close the focused window |
 | `togglefloating` | — | Float / tile the focused window |
+| `togglepin` | — | Float it and keep it on every workspace |
 | `togglemaximized` | — | Maximize / restore |
 | `togglefullscreen` | — | Fullscreen / restore |
 | `toggleminimized` | — | Minimize / restore |
@@ -931,6 +933,7 @@ verbatim:
 | `sora-cli layout [spiral\|master\|grid\|next]` | `layout <name>` | Query or switch the active workspace layout |
 | `sora-cli focus next` / `prev` | `ok` | Cycle focus (aliases: `r`/`l`, `p`) |
 | `sora-cli togglefloating` | `ok` | Toggle floating on focused window |
+| `sora-cli togglepin` | `ok` | Keep the focused window on every workspace |
 | `sora-cli close` | `ok` | Close focused window |
 | `sora-cli activewindow` | `title WxH` | Focused window info (`none` if none) |
 | `sora-cli lock` | `ok` / `error: ...` | Start or restart the locker (never unlocks) |

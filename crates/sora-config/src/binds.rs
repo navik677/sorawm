@@ -88,6 +88,7 @@ const TERMINAL: &str =
 const ACTIONS: &[(&str, &str, &str)] = &[
     ("alt", "q", "close"),
     ("alt", "v", "togglefloating"),
+    ("alt", "p", "togglepin"),
     ("alt", "f", "togglefullscreen"),
     ("alt", "m", "toggleminimized"),
     ("alt shift", "m", "togglemaximized"),
@@ -122,6 +123,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("alt", "b", "Hide or show the bar", "sora-shell bar"),
     ("alt", "c", "Clipboard", "sora-shell toggle clipboard"),
     ("alt", "period", "Emoji", "sora-shell toggle emoji"),
+    ("alt", "slash", "All keys", "sora-shell toggle keys"),
     ("alt", "comma", "Settings", "sora-shell toggle settings"),
     ("alt", "escape", "Session menu", "sora-shell toggle session"),
     ("alt", "w", "Choose a wallpaper", "sora-wallpaper pick"),

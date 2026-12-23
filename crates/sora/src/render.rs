@@ -970,7 +970,11 @@ pub fn build_scene(
         };
         let rect = Rectangle::new(tile_loc, geom_size);
         let own = entry.fx.appear.pose(entry.alpha.value, rect, size);
-        let mut pose = in_workspace(own, entry.workspace);
+        let mut pose = if entry.stays() {
+            own
+        } else {
+            in_workspace(own, entry.workspace)
+        };
         let pulse = entry.fx.pulse(&animations);
         if pulse != 1.0 {
             pose.map = Affine::scaled((pulse, pulse), center(rect)).then(pose.map);

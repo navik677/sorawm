@@ -165,6 +165,7 @@ impl Sora {
             restore_rect: None,
             override_redirect,
             special: None,
+            pinned: false,
             pseudo: None,
             dirty: true,
         });

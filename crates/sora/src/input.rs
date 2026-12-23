@@ -153,6 +153,10 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
             let area = state.tiling_zone();
             state.toggle_floating(area);
         }
+        config::Action::TogglePin => {
+            let area = state.tiling_zone();
+            state.toggle_pinned(area);
+        }
         config::Action::ToggleMaximized => state.toggle_maximized(),
         config::Action::ToggleFullscreen => state.toggle_fullscreen(),
         config::Action::ToggleMinimized => state.toggle_minimized(),

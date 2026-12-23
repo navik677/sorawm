@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Pinned windows**: `alt+p`, `sora-cli togglepin` or `pinned = true` in a `[[window_rule]]` keep a floating window on the screen on every workspace.
 - `alt+b` or `sora-shell bar` hides the bar and shows it again.
 - **Media**: with more than one player the top panel lets you choose; `sora-shell player` goes to the next.
 - **Hibernate** in the session menu, where the computer can do it.

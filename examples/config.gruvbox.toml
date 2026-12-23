@@ -288,6 +288,18 @@ does = "Hide or show the bar"
 
 [[bind]]
 keys = "alt"
+key = "slash"
+action = "spawn"
+command = "sora-shell toggle keys"
+does = "All keys"
+
+[[bind]]
+keys = "alt"
+key = "p"
+action = "togglepin"
+
+[[bind]]
+keys = "alt"
 key = "c"
 action = "spawn"
 command = "sora-shell toggle clipboard"

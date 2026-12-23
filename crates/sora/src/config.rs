@@ -94,6 +94,8 @@ pub enum Action {
     /// All workspaces at once.
     Overview,
     ToggleFloating,
+    /// Keep the window on the screen on every workspace.
+    TogglePin,
     ToggleMaximized,
     ToggleFullscreen,
     ToggleMinimized,
@@ -346,6 +348,8 @@ pub struct WindowRule {
     /// Case-insensitive title substring match.
     pub title: Option<String>,
     pub floating: Option<bool>,
+    /// On every workspace, if it floats.
+    pub pinned: Option<bool>,
     pub workspace: Option<usize>,
     pub opacity: Option<f32>,
     pub width: Option<i32>,
@@ -894,6 +898,7 @@ fn parse_bind(table: &toml_edit::Table) -> Option<Bind> {
     let action = match action {
         "close" => Action::Close,
         "togglefloating" => Action::ToggleFloating,
+        "togglepin" => Action::TogglePin,
         "togglemaximized" => Action::ToggleMaximized,
         "togglefullscreen" => Action::ToggleFullscreen,
         "toggleminimized" => Action::ToggleMinimized,
@@ -1013,6 +1018,7 @@ fn parse_window_rule(table: &toml_edit::Table) -> Option<WindowRule> {
         app_id: string("app_id"),
         title: string("title"),
         floating: table.get("floating").and_then(|v| v.as_bool()),
+        pinned: table.get("pinned").and_then(|v| v.as_bool()),
         workspace: table
             .get("workspace")
             .and_then(|v| v.as_integer())
