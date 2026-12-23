@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Colours for other programs**: `sora-wallpaper apps on NAME`, or Settings > COLOURS & FONT, for GTK 3/4, Qt (qt5ct, qt6ct),
+  kitty, foot, alacritty, ghostty and fuzzel. Open terminals change at once.
 - **Notifications** are grouped by program, show when they came, and are kept over a restart for a week
   (`[shell] notification_history = false` turns that off).
 - **First login**: a new user gets `sora-shell` instead of the demo bar and mako, and a welcome page with the first keys, the

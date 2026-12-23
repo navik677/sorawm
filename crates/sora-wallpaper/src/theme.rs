@@ -35,6 +35,12 @@ pub fn files(palette: &Palette, wallpaper: &Path, pieces: &Pieces) -> Vec<(&'sta
             kitty(palette) + pieces.kitty.as_deref().unwrap_or_default(),
         ),
         ("theme/fuzzel.ini", fuzzel(palette)),
+        ("theme/foot.ini", foot(palette)),
+        ("theme/alacritty.toml", alacritty(palette)),
+        ("theme/ghostty", ghostty(palette)),
+        ("theme/gtk.css", gtk(palette)),
+        ("theme/qt5ct.conf", qt(palette, 21)),
+        ("theme/qt6ct.conf", qt(palette, 22)),
         ("theme/dunstrc", dunst(palette)),
         ("theme/btop.theme", or(&pieces.btop, btop)),
         ("theme/fastfetch.jsonc", or(&pieces.fastfetch, fastfetch)),
@@ -169,6 +175,170 @@ fn kitty(p: &Palette) -> String {
         text += &format!("color{index} #{}\n", colour.hex());
     }
     text
+}
+
+fn foot(p: &Palette) -> String {
+    let mut text = format!("# {NOTE}\n[colors-dark]\n");
+    for (key, colour) in [
+        ("background", p.background),
+        ("foreground", p.foreground),
+        ("selection-background", p.outline),
+        ("selection-foreground", p.foreground),
+        ("urls", p.accent),
+    ] {
+        text += &format!("{key}={}\n", colour.hex());
+    }
+    text += &format!("cursor={} {}\n", p.background.hex(), p.accent.hex());
+    for (index, colour) in p.ansi.iter().enumerate() {
+        let (kind, index) = if index < 8 {
+            ("regular", index)
+        } else {
+            ("bright", index - 8)
+        };
+        text += &format!("{kind}{index}={}\n", colour.hex());
+    }
+    text
+}
+
+/// Tells a terminal that is open: OSC 4, 10, 11, 12, 17 and 19.
+pub fn escapes(p: &Palette) -> String {
+    let mut text = String::new();
+    for (index, colour) in p.ansi.iter().enumerate() {
+        text += &format!("\x1b]4;{index};#{}\x1b\\", colour.hex());
+    }
+    for (code, colour) in [
+        (10, p.foreground),
+        (11, p.background),
+        (12, p.accent),
+        (17, p.outline),
+        (19, p.foreground),
+    ] {
+        text += &format!("\x1b]{code};#{}\x1b\\", colour.hex());
+    }
+    text
+}
+
+fn alacritty(p: &Palette) -> String {
+    const NAMES: [&str; 8] = [
+        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    ];
+    let mut text = format!(
+        "# {NOTE}\n[colors.primary]\nbackground = \"#{0}\"\nforeground = \"#{1}\"\n\
+         [colors.cursor]\ntext = \"#{0}\"\ncursor = \"#{2}\"\n\
+         [colors.selection]\ntext = \"#{1}\"\nbackground = \"#{3}\"\n",
+        p.background.hex(),
+        p.foreground.hex(),
+        p.accent.hex(),
+        p.outline.hex()
+    );
+    for (kind, colours) in ["normal", "bright"].iter().zip(p.ansi.chunks(8)) {
+        text += &format!("[colors.{kind}]\n");
+        for (name, colour) in NAMES.iter().zip(colours) {
+            text += &format!("{name} = \"#{}\"\n", colour.hex());
+        }
+    }
+    text
+}
+
+fn ghostty(p: &Palette) -> String {
+    let mut text = format!("# {NOTE}\n");
+    for (key, colour) in [
+        ("background", p.background),
+        ("foreground", p.foreground),
+        ("cursor-color", p.accent),
+        ("cursor-text", p.background),
+        ("selection-background", p.outline),
+        ("selection-foreground", p.foreground),
+    ] {
+        text += &format!("{key} = {}\n", colour.hex());
+    }
+    for (index, colour) in p.ansi.iter().enumerate() {
+        text += &format!("palette = {index}=#{}\n", colour.hex());
+    }
+    text
+}
+
+/// Names of libadwaita, which adw-gtk3 knows for GTK 3 too, and those of the
+/// old GTK 3 themes.
+fn gtk(p: &Palette) -> String {
+    let mut text = format!("/* {NOTE} */\n");
+    for (names, colour) in [
+        (
+            "accent_color accent_bg_color theme_selected_bg_color",
+            p.accent,
+        ),
+        ("accent_fg_color theme_selected_fg_color", p.background),
+        (
+            "destructive_color destructive_bg_color error_color error_bg_color",
+            p.alert,
+        ),
+        ("destructive_fg_color error_fg_color", p.background),
+        (
+            "window_bg_color view_bg_color theme_bg_color theme_base_color",
+            p.background,
+        ),
+        (
+            "window_fg_color view_fg_color headerbar_fg_color sidebar_fg_color \
+             secondary_sidebar_fg_color card_fg_color popover_fg_color dialog_fg_color \
+             theme_fg_color theme_text_color",
+            p.foreground,
+        ),
+        (
+            "headerbar_bg_color sidebar_bg_color secondary_sidebar_bg_color card_bg_color \
+             popover_bg_color dialog_bg_color thumbnail_bg_color",
+            p.surface,
+        ),
+        (
+            "headerbar_backdrop_color sidebar_backdrop_color secondary_sidebar_backdrop_color",
+            p.background,
+        ),
+        ("borders", p.outline),
+    ] {
+        for name in names.split_whitespace() {
+            text += &format!("@define-color {name} #{};\n", colour.hex());
+        }
+    }
+    text
+}
+
+/// A colour scheme for qt5ct and qt6ct, which insist on their number of roles.
+fn qt(p: &Palette, roles: usize) -> String {
+    let line = |text, button_text, highlight| {
+        [
+            text,         // WindowText
+            p.surface,    // Button
+            p.outline,    // Light
+            p.surface,    // Midlight
+            p.background, // Dark
+            p.outline,    // Mid
+            text,         // Text
+            p.alert,      // BrightText
+            button_text,  // ButtonText
+            p.background, // Base
+            p.background, // Window
+            p.background, // Shadow
+            highlight,    // Highlight
+            p.background, // HighlightedText
+            p.accent,     // Link
+            p.accent_dim, // LinkVisited
+            p.surface,    // AlternateBase
+            text,         // NoRole
+            p.surface,    // ToolTipBase
+            text,         // ToolTipText
+            p.muted,      // PlaceholderText
+            highlight,    // Accent
+        ][..roles]
+            .iter()
+            .map(|colour| format!("#ff{}", colour.hex()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "; {NOTE}\n[ColorScheme]\nactive_colors={}\ndisabled_colors={}\ninactive_colors={}\n",
+        line(p.foreground, p.foreground, p.accent),
+        line(p.muted, p.muted, p.outline),
+        line(p.foreground, p.foreground, p.accent_dim),
+    )
 }
 
 fn fuzzel(p: &Palette) -> String {
@@ -328,6 +498,27 @@ mod tests {
         assert!(read("theme.toml").unwrap().contains("chosen"));
         assert!(read("theme/colors.json").is_some());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_program_gets_its_own_format() {
+        let files = files(&palette(), Path::new("/w/a.png"), &Pieces::default());
+        let text = |name| &files.iter().find(|(file, _)| *file == name).unwrap().1;
+        let doc: DocumentMut = text("theme/alacritty.toml").parse().unwrap();
+        assert!(
+            doc["colors"]["bright"]["white"]
+                .as_str()
+                .unwrap()
+                .starts_with('#')
+        );
+        for (name, roles) in [("theme/qt5ct.conf", 21), ("theme/qt6ct.conf", 22)] {
+            let lines = text(name).lines().filter(|line| line.contains("_colors="));
+            assert!(lines.clone().count() == 3);
+            assert!(lines.clone().all(|line| line.split(", ").count() == roles));
+        }
+        assert!(text("theme/foot.ini").contains("\nbright7="));
+        assert!(text("theme/ghostty").contains("palette = 15=#"));
+        assert_eq!(escapes(&palette()).matches("\x1b\\").count(), 21);
     }
 
     #[test]

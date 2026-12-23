@@ -4,6 +4,7 @@
 //! compositor only sees `theme.toml`, a file with colours that it reads on top of
 //! its own config. It starts `restore` when light turns into dark.
 
+mod apps;
 mod library;
 mod palette;
 mod scheme;
@@ -34,6 +35,8 @@ const USAGE: &str = "usage: sora-wallpaper COMMAND
              the one for that
   preview    for the picker: show the colours of the pictures named on stdin,
              put the old ones back on an empty line and at the end
+  apps       which programs use the colours; `apps on NAME` and `apps off NAME`
+             change the configuration of that program
   list       print all pictures: current (0/1), path, thumbnail";
 
 /// swaybg does not tell when the picture is on the screen.
@@ -66,6 +69,18 @@ fn main() -> ExitCode {
             }
             (Some("preview"), None, _) => setup.preview(),
             (Some("list"), None, _) => setup.list(),
+            (Some("apps"), change, _) => {
+                let change = change.and_then(|word| word.to_str());
+                let name = args.get(2).and_then(|name| name.to_str());
+                match (change, name, args.len()) {
+                    (None, None, 1) => {}
+                    (Some("on"), Some(name), 3) => apps::set(&setup.config, name, true)?,
+                    (Some("off"), Some(name), 3) => apps::set(&setup.config, name, false)?,
+                    _ => return Err(USAGE.to_string()),
+                }
+                print!("{}", apps::list(&setup.config));
+                Ok(())
+            }
             _ => Err(USAGE.to_string()),
         }
     });
@@ -389,6 +404,12 @@ impl Setup {
         if changed {
             for kitty in session_processes("kitty", None) {
                 signal(kitty, libc::SIGUSR1);
+            }
+            for ghostty in session_processes("ghostty", None) {
+                signal(ghostty, libc::SIGUSR2);
+            }
+            if apps::is_on(&self.config, "foot") {
+                apps::tell_foot(&theme::escapes(palette));
             }
         }
         // Only for those who asked for a mode: it is a setting of all sessions.

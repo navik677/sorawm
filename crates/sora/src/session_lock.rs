@@ -399,7 +399,15 @@ mod tests {
         assert_eq!(server.state.start_locker(), Err("already locked"));
 
         drop(first);
-        server.pump();
+        // A program that another test is just starting may hold a copy of the
+        // connection for a moment.
+        for _ in 0..1000 {
+            server.pump();
+            if server.state.locker_lost() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         assert!(server.state.locked, "a crash must not unlock the session");
         assert!(server.state.locker_lost());
         assert!(server.state.lock_surfaces.is_empty());

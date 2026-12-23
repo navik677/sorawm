@@ -407,8 +407,15 @@ Generated files, rewritten on every change:
 | `~/.config/sora/theme.toml` | colours that sora and `sora-lock` read on top of `config.toml`; delete it to get your own back |
 | `~/.config/sora/theme/kitty.conf` | `include ~/.config/sora/theme/kitty.conf`; open windows change at once |
 | `~/.config/sora/theme/fuzzel.ini` | `include=~/.config/sora/theme/fuzzel.ini` at the top of `fuzzel.ini`, without a `[colors]` section of its own |
+| `~/.config/sora/theme/foot.ini`, `alacritty.toml`, `ghostty` | the other terminals; open windows change at once |
+| `~/.config/sora/theme/gtk.css` | GTK 3 (best with `adw-gtk3`) and GTK 4 programs, from their next start |
+| `~/.config/sora/theme/qt5ct.conf`, `qt6ct.conf` | colour schemes for qt5ct and qt6ct; needs `QT_QPA_PLATFORMTHEME=qt6ct` |
 | `~/.config/sora/theme/dunstrc` | `dunstctl reload ~/.config/dunst/dunstrc ~/.config/sora/theme/dunstrc` in `on_change` |
 | `~/.config/sora/theme/colors.json` | for bars and scripts |
+
+`sora-wallpaper apps` lists the programs that can use them, `sora-wallpaper apps on foot` adds the line to
+the configuration of one, `apps off foot` takes it out. The file as it was is kept beside it
+as `.before-sora`. The buttons in Settings > COLOURS & FONT do the same.
 
 ### Light and dark
 

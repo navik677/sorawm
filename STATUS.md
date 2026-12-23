@@ -36,6 +36,8 @@ size). One commit per feature; no push, no merge.
   and colour need no further program. Text recognition is untested here: `tesseract` is not installed.
 - The primary key of the shipped binds stays Alt, although people from the other three are used to
   Super: the documentation in four languages and everybody's habits build on it. Settings > KEYBINDS changes it.
+- Configurations of other programs are only changed on request (`sora-wallpaper apps on NAME`), never by
+  a theme change. KDE's own `kdeglobals` is left alone. foot before 1.26 is refused: other section names.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

@@ -80,9 +80,9 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Wallpaper: picker, video, restore | yes | yes | yes | done | | |
 | Wallpaper: random, change by time | yes | yes | yes | missing | S | 2 |
 | Colours from the wallpaper: borders, shell, lock, kitty, fuzzel, btop, dunst | yes | yes | yes | done | | |
-| Colours for GTK 3/4 | yes | yes | yes | missing (light/dark only) | S | 1 |
-| Colours for Qt 5/6 (KDE, qt6ct) | yes | yes | yes | missing | S | 1 |
-| Colours for foot, alacritty, ghostty and running terminals | yes | yes | yes | missing | S | 1 |
+| Colours for GTK 3/4 | yes | yes | yes | done: `sora-wallpaper apps on gtk`; programs that run keep the old ones | | |
+| Colours for Qt 5/6 (KDE, qt6ct) | yes | yes | yes | done with qt5ct and qt6ct | | |
+| Colours for foot, alacritty, ghostty and running terminals | yes | yes | yes | done | | |
 | Light, dark, automatic | yes | yes | yes | done | | |
 | Presets of a whole look | no | schemes | schemes | done | | |
 

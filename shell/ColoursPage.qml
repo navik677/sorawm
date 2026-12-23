@@ -1,4 +1,6 @@
 // Settings: single colours and the font.
+import Quickshell
+import Quickshell.Io
 import QtQuick
 import QtQuick.Layouts
 
@@ -67,6 +69,33 @@ ColumnLayout {
             Item { Layout.fillWidth: true }
             Box { implicitHeight: 26; text: "ALL FROM THE WALLPAPER"; onClicked: { page.mixing = null; Config.unset("palette." + Sora.scheme); } }
         }
+    }
+    Card {
+        id: others
+        title: "OTHER PROGRAMS WITH THESE COLOURS"
+        /// [name, on, installed]
+        property var list: []
+        function ask(...change) {
+            if (apps.running) return;
+            apps.command = [Quickshell.env("SORA_WALLPAPER") || "sora-wallpaper", "apps"].concat(change);
+            apps.running = true;
+        }
+        Component.onCompleted: ask()
+        Process {
+            id: apps
+            stdout: StdioCollector { onStreamFinished: if (text) others.list = text.trim().split("\n").map(line => line.split(" ")).filter(([, state]) => state !== "missing") }
+            stderr: StdioCollector { id: refused }
+            onExited: code => Config.problem = code ? refused.text.trim() : ""
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: others.list
+                Box { required property var modelData; implicitHeight: 28; text: modelData[0].toUpperCase(); on: modelData[1] === "on"; onClicked: others.ask(on ? "off" : "on", modelData[0]) }
+            }
+        }
+        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 4; text: "Adds one line to the configuration of the program; the old file is kept as .before-sora. GTK and Qt programs change when they start anew."; color: Theme.muted; font { pixelSize: 11; bold: false } }
     }
     Card {
         title: "FONT"
