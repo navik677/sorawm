@@ -39,7 +39,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Lyrics, synchronised | yes | yes | no | done | | |
 | Audio visualiser | yes | yes | yes | missing | S | 3 |
 | Song recognition | yes | no | no | missing; needs `songrec` | S | 3 |
-| Session menu: lock, suspend, log out, reboot, power off | yes | yes | yes | partial: no hibernate | S | 2 |
+| Session menu: lock, suspend, log out, reboot, power off | yes | yes | yes | done | | |
 | Clipboard history, text | yes | yes | yes | done | | |
 | Clipboard history: pictures, delete, wipe | yes | yes | yes | done | | |
 | Calendar | yes | yes | yes | done | | |

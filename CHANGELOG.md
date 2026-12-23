@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Hibernate** in the session menu, where the computer can do it.
 - **Networks**: a wrong Wi-Fi password is told and asked for again, saved networks and Bluetooth devices can be forgotten, hidden networks
   joined, and the VPNs of NetworkManager (also WireGuard) switched in the right panel.
 - **Launcher**: open windows, what programs offer ("New private window"), sums, commands and a web search in one list;

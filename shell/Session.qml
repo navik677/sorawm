@@ -1,4 +1,5 @@
 import Quickshell
+import Quickshell.Io
 import QtQuick
 
 Drawer {
@@ -8,14 +9,23 @@ Drawer {
     panelHeight: 92
     property int index: 0
 
+    /// The kernel, the swap and the rights allow it.
+    property bool hibernates: false
+    Process {
+        running: true
+        command: ["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "CanHibernate"]
+        stdout: StdioCollector { onStreamFinished: session.hibernates = text.includes('"yes"') }
+    }
+
     readonly property var entries: [
         { key: "L", text: "Lock", run: [Sora.cli, "lock"] },
         // Asleep only behind a lock screen.
         { key: "S", text: "Suspend", run: ["sh", "-c", '"$1" lock; sleep 1; exec systemctl suspend', "sh", Sora.cli] },
+        { key: "H", text: "Hibernate", hidden: !hibernates, run: ["sh", "-c", '"$1" lock; sleep 1; exec systemctl hibernate', "sh", Sora.cli] },
         { key: "O", text: "Log out", run: [Sora.cli, "exit"] },
-        { key: "R", text: "Reboot", run: ["systemctl", "reboot"] },
-        { key: "P", text: "Power off", run: ["systemctl", "poweroff"] }
-    ]
+        { key: "R", text: "Reboot", danger: true, run: ["systemctl", "reboot"] },
+        { key: "P", text: "Power off", danger: true, run: ["systemctl", "poweroff"] }
+    ].filter(entry => !entry.hidden)
     function use(entry) {
         Panels.close();
         Quickshell.execDetached(entry.run);
@@ -30,7 +40,7 @@ Drawer {
         height: 64
         radius: Theme.radius
         color: Theme.surface
-        border { width: Theme.border; color: session.index > 2 ? Theme.alert : Theme.accent }
+        border { width: Theme.border; color: session.entries[session.index]?.danger ? Theme.alert : Theme.accent }
         Behavior on border.color { Tint {} }
         Spring { id: place; target: session.index * (104 + row.spacing); settle: Motion.leave; precision: 0.3; still: session.shown === 0 }
     }
@@ -60,7 +70,7 @@ Drawer {
                 required property var modelData
                 required property int index
                 readonly property bool selected: index === session.index
-                readonly property color tint: index > 2 ? Theme.alert : Theme.accent
+                readonly property color tint: modelData.danger ? Theme.alert : Theme.accent
                 width: 104
                 height: 64
                 radius: Theme.radius
