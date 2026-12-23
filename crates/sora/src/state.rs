@@ -429,6 +429,16 @@ pub struct WindowEntry {
 }
 
 impl WindowEntry {
+    /// The part of the surface that counts as the window.
+    pub fn geometry(&self) -> Rectangle<i32, Logical> {
+        let mut geometry = self.window.geometry();
+        // What smithay says about new menus is wrong, see `created_geometry`.
+        if self.override_redirect && !geometry.is_empty() {
+            geometry.size = self.rect.size;
+        }
+        geometry
+    }
+
     /// Stays on the screen when the workspace changes.
     pub fn stays(&self) -> bool {
         self.pinned && self.floating && !self.fullscreen && self.special.is_none()

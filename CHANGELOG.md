@@ -5,6 +5,8 @@
 ### Fixed
 
 - A fullscreen window has no frame and no round corners.
+- Menus of X11 programs have no frame, shadow or blur around them, and are where they
+  belong when the scale is not a whole number. So are new dialogs.
 
 ### Changed
 

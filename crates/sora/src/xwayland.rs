@@ -31,6 +31,17 @@ use crate::{
     state::{Sora, WindowEntry, WindowStates},
 };
 
+/// Marks windows whose geometry smithay has right.
+struct Measured;
+
+/// Smithay cuts the scale down to a whole number when it measures a window that was just
+/// created, so at 1.5 the window is half as large again, and as far away. Later
+/// notifications are right, but menus are often mapped without any.
+fn created_geometry(geometry: Rectangle<i32, Logical>, scale: f64) -> Rectangle<i32, Logical> {
+    let pixels = geometry.to_f64().upscale(scale.trunc());
+    pixels.downscale(scale).to_i32_round()
+}
+
 pub fn start(app: &mut App, handle: &LoopHandle<'static, App>) {
     let (xwayland, client) = match XWayland::spawn(
         &app.state.display_handle,
@@ -83,6 +94,8 @@ impl Sora {
             return;
         };
         let current = self.client_compositor_state(&client);
+        // Below 1 smithay would divide by zero, see `created_geometry`.
+        let scale = scale.max(1.0);
         if current.client_scale() == scale {
             return;
         }
@@ -95,6 +108,19 @@ impl Sora {
             {
                 let _ = x11.configure(Some(x11.geometry()));
             }
+        }
+    }
+
+    /// Where a window is that was only just created, or moved since.
+    fn x11_geometry(&self, surface: &X11Surface) -> Rectangle<i32, Logical> {
+        use smithay::wayland::compositor::CompositorHandler;
+        let geometry = surface.geometry();
+        match &self.xwayland_client {
+            Some(client) if surface.user_data().get::<Measured>().is_none() => {
+                let scale = self.client_compositor_state(client).client_scale();
+                created_geometry(geometry, scale)
+            }
+            _ => geometry,
         }
     }
 
@@ -115,7 +141,7 @@ impl Sora {
         if app_id.is_empty() {
             app_id = surface.instance().to_lowercase();
         }
-        let geometry = surface.geometry();
+        let geometry = self.x11_geometry(&surface);
         tracing::info!(
             title = %title,
             app_id = %app_id,
@@ -305,7 +331,12 @@ impl XwmHandler for Sora {
         self.xwm.as_mut().expect("XWM not started")
     }
 
-    fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+    fn new_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        let geometry = self.x11_geometry(&window);
+        if geometry == window.geometry() || window.configure(Some(geometry)).is_ok() {
+            window.user_data().insert_if_missing(|| Measured);
+        }
+    }
 
     fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
 
@@ -376,6 +407,7 @@ impl XwmHandler for Sora {
         geometry: Rectangle<i32, Logical>,
         _above: Option<u32>,
     ) {
+        window.user_data().insert_if_missing(|| Measured);
         let Some(index) = self.x11_window_index(&window) else {
             return;
         };
@@ -648,3 +680,25 @@ pub fn send_wayland_selection_to_x11(
 /// bridge helpers without importing this module's internals.
 #[allow(dead_code)]
 pub fn _selection_source_ty(_: Option<SelectionSource>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_windows_are_measured_with_the_whole_scale() {
+        let rect = |x, y, w, h| Rectangle::new((x, y).into(), Size::from((w, h)));
+        // 150 x 300 pixels at (30, 60), as smithay reports them.
+        let pixels = rect(30, 60, 150, 300);
+        assert_eq!(created_geometry(pixels, 1.0), pixels);
+        assert_eq!(created_geometry(pixels, 1.5), rect(20, 40, 100, 200));
+        assert_eq!(
+            created_geometry(rect(15, 30, 75, 150), 2.0),
+            rect(15, 30, 75, 150)
+        );
+        assert_eq!(
+            created_geometry(rect(15, 30, 75, 150), 2.5),
+            rect(12, 24, 60, 120)
+        );
+    }
+}

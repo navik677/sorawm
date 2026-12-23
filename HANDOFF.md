@@ -1137,3 +1137,13 @@ Goal: nothing missing for people coming from illogical-impulse, Caelestia or Noc
 - `examples/config.gruvbox.toml` — default config installed for users (warm Gruvbox/amber)
 - `HANDOFF.md` — this file
 - `PLAN.md` — pointer to roadmap + handoff
+## X11 menus (2026-12-23)
+
+- smithay 0.7.1 measures an X11 window on `CreateNotify` with the scale cut to an integer
+  (`client_scale as i32`), so at 1.5 it is 1.5 times too large and too far away until the
+  first `ConfigureNotify`, which menus often never get. `xwayland.rs::created_geometry`
+  undoes it; the `Measured` mark says that smithay has it right. Ask
+  `WindowEntry::geometry`, not `window.geometry()`, for the size of a menu.
+- Override-redirect windows are drawn as they are (`WindowGroup::menu`): no frame, shadow,
+  round corners or blur, as Chromium leaves transparent margins around its menus.
+- Checked with Xwayland in a headless cage at scale 1.0 and 1.5, before and after.

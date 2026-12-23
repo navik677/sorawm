@@ -164,6 +164,8 @@ impl WindowSnapshot {
             clip: self.clip,
             dim: self.dim,
             bare: self.bare,
+            // They close without a picture.
+            menu: false,
         }
     }
 }
@@ -206,6 +208,8 @@ pub struct WindowGroup {
     pub dim: f32,
     /// Fullscreen: neither a frame nor round corners.
     pub bare: bool,
+    /// An X11 menu or tooltip, which brings its own shape and shadow.
+    pub menu: bool,
 }
 
 /// Renderer-side resources cached between frames.
@@ -762,7 +766,7 @@ pub fn build_scene(
     // the surface tree at `entry.loc` without compensating for it shifted
     // the content up and left an uncovered strip inside the SDF frame.
     let placement = |entry: &crate::state::WindowEntry| {
-        let geometry = entry.window.geometry();
+        let geometry = entry.geometry();
         let mut geom_size: Size<i32, Physical> = geometry.size.to_physical_precise_round(scale);
         if geom_size.w <= 0 || geom_size.h <= 0 {
             return None;
@@ -1078,6 +1082,7 @@ pub fn build_scene(
                 clip,
                 dim,
                 bare: entry.fullscreen,
+                menu: entry.override_redirect,
             },
         ));
     }
@@ -1160,6 +1165,7 @@ fn switcher_panel(
                 clip: true,
                 dim: 0.0,
                 bare: false,
+                menu: false,
             },
         ));
     }
@@ -1220,6 +1226,7 @@ fn overview_panel(
                 clip: true,
                 dim: 0.0,
                 bare: false,
+                menu: false,
             },
             mini.cell,
         ));
@@ -1906,7 +1913,7 @@ pub fn draw_prepared(
     };
 
     for group in &prepared.scene.windows {
-        let (radius, border_width) = match group.bare {
+        let (radius, border_width) = match group.bare || group.menu {
             true => (0.0, 0.0),
             false => (prepared.scene.border_radius, prepared.scene.border_width),
         };
@@ -1921,6 +1928,7 @@ pub fn draw_prepared(
         let damage = [Rectangle::from_size(rect.size)];
 
         if group.floating
+            && !group.menu
             && let Some(programs) = &prepared.programs
         {
             let pad = (10.0 * scale.x).round().max(1.0) as f32;
@@ -1947,7 +1955,9 @@ pub fn draw_prepared(
         // Behind translucent window content show the blurred background,
         // clipped to the rounded window shape. Outside windows the sharp
         // background stays visible.
-        if let (Some(programs), Some(blurred)) = (&prepared.programs, &prepared.blurred) {
+        if !group.menu
+            && let (Some(programs), Some(blurred)) = (&prepared.programs, &prepared.blurred)
+        {
             frame.render_texture_from_to(
                 blurred,
                 src,
@@ -2268,6 +2278,7 @@ mod tests {
                 clip: false,
                 dim: 0.0,
                 bare: false,
+                menu: false,
             }],
             overlay: Vec::new(),
             in_front: 0,
@@ -2350,6 +2361,25 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_brings_its_own_frame_and_shadow() {
+        let Some(mut renderer) = test_renderer() else {
+            return;
+        };
+        let mut draw = |menu| {
+            composite_with(&mut renderer, true, 20.0, |window| {
+                window.border_color = Color32F::new(0.0, 1.0, 0.0, 1.0);
+                window.menu = menu;
+            })
+        };
+        // Just outside the window, where the shadow falls.
+        assert_ne!(pixel(&draw(false), 110, 38), [0, 0, 255]);
+        let menu = draw(true);
+        assert_eq!(pixel(&menu, 110, 38), [0, 0, 255]);
+        assert_eq!(pixel(&menu, 110, 41), [255, 0, 0]);
+        assert_eq!(pixel(&menu, 61, 41), [255, 0, 0]);
+    }
+
+    #[test]
     fn corners_show_the_window_below_whatever_way_the_output_is_turned() {
         let Some(mut renderer) = test_renderer() else {
             return;
@@ -2383,6 +2413,7 @@ mod tests {
                 clip: false,
                 dim: 0.0,
                 bare: false,
+                menu: false,
             }
         };
         let green = Color32F::new(0.0, 1.0, 0.0, 1.0);
