@@ -3900,6 +3900,7 @@ mod tests {
 delegate_xdg_shell!(Sora);
 delegate_xdg_decoration!(Sora);
 delegate_xwayland_shell!(Sora);
+smithay::delegate_virtual_keyboard_manager!(Sora);
 delegate_cursor_shape!(Sora);
 delegate_xdg_activation!(Sora);
 delegate_fractional_scale!(Sora);

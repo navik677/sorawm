@@ -209,6 +209,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let output_globals = vec![(output.clone(), output.create_global::<Sora>(&dh))];
     let _output_manager = OutputManagerState::new_with_xdg_output::<Sora>(&dh);
     let _idle_inhibit = IdleInhibitManagerState::new::<Sora>(&dh);
+    // On-screen keyboards and `wtype`.
+    smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Sora, _>(&dh, |_| true);
     let _gestures = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Sora>(&dh);
 
     let listener = ListeningSocket::bind_auto("sora", 0..10)?;

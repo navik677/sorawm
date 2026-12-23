@@ -62,6 +62,7 @@ ShellRoot {
         }
         function clear(): string { Notifications.clear(); return "ok"; }
         function snip(what: string): string { return Shots.begin(what) ? "ok" : "error: " + (Shots.problem || "no such action"); }
+        function keyboard(): string { return Osk.toggle() ? "ok" : "error: needs wvkbd"; }
         function player(): string { return Media.next() || "error: no player"; }
         function dock(): string {
             Panels.dock = !Panels.dock && Look.dock !== "never";

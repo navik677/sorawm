@@ -1,11 +1,12 @@
 #!/bin/sh
 # sora-shell                 start the shell
-# sora-shell toggle PANEL    launcher, clipboard, emoji, calculator, web, commands,
+# sora-shell toggle PANEL    launcher, clipboard, emoji, calculator, web, translate, commands,
 #                            dashboard, sidebar, top, session, keys, chat, desk, settings; or theme: light/dark
 # sora-shell snip [WHAT]     choose a part of the screen: copy, edit, text, qr, record,
 #                            colour; or at once: window, screen
 # sora-shell bar             hide the bar, or show it again
 # sora-shell dock            show the hidden dock, or hide it again
+# sora-shell keyboard        show or hide the on-screen keyboard
 # sora-shell player          show and control the next media player
 # sora-shell close | quiet | clear | record
 here=$(dirname "$(readlink -f "$0")")
@@ -31,7 +32,7 @@ share)
     fi
     exit 0
     ;;
-bar | dock | player | close | quiet | clear | record) [ $# = 1 ] && exec quickshell ipc -p "$dir" call shell "$1" ;;
+bar | dock | keyboard | player | close | quiet | clear | record) [ $# = 1 ] && exec quickshell ipc -p "$dir" call shell "$1" ;;
 esac
-sed -n '2,10s/^# //p' "$0" >&2
+sed -n '2,12s/^# //p' "$0" >&2
 exit 2
