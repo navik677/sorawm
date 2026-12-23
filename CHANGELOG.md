@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Suspend on an empty battery**, a minute after a warning, at 3 % (`[shell] battery_suspend`, 0 for never).
 - **Overview** (`alt+o`, `sora-cli overview`): all workspaces with their windows, live. Drag a window to another workspace, click
   to go there, middle click to close; arrows, Tab, Enter, 1 to 9, with shift to take the window along.
 - **Touchpad gestures**: three fingers sideways pull the next workspace in, up opens the overview, a pinch

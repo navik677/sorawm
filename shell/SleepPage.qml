@@ -44,6 +44,12 @@ ColumnLayout {
         After { name: "Suspend"; key: "idle.suspend"; minutes: [0, 15, 30, 60, 120] }
         Setting { name: "Suspend while plugged in"; keys: ["idle.suspend_on_ac"]; Toggle { key: "idle.suspend_on_ac"; fallback: false } }
         Setting {
+            name: "Battery empty"
+            detail: "Suspends at this charge"
+            keys: ["shell.battery_suspend"]
+            Choice { options: [{ text: "NEVER", value: 0 }].concat([3, 5, 10].map(percent => ({ text: percent + " %", value: percent }))); value: Config.value("shell.battery_suspend", 3); onChosen: value => Config.set("shell.battery_suspend", value) }
+        }
+        Setting {
             name: "Stay awake"
             detail: "Until switched off"
             Choice { options: [{ text: "ON", value: true }, { text: "OFF", value: false }]; value: Sora.awake; onChosen: value => Sora.call("awake", value ? "on" : "off") }

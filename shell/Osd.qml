@@ -98,6 +98,13 @@ Scope {
             "Battery low", charge + "% left"]);
     }
 
+    /// Percent at which the computer suspends before the battery is empty; 0: never.
+    readonly property int empty: Math.max(0, Math.min(20, Theme.number("shell", "battery_suspend", 3)))
+    readonly property bool dying: armed && onBattery && charge >= 0 && charge <= empty
+    onDyingChanged: if (dying) Quickshell.execDetached(["notify-send", "-a", "sora", "-u", "critical", "Battery empty", "Suspending in a minute. Plug in the charger."])
+    // Runs on after waking up: a minute to find the charger, then again.
+    Timer { interval: 60000; repeat: true; running: osd.dying; onTriggered: Quickshell.execDetached(["systemctl", "suspend"]) }
+
     // ---- Network
     readonly property string network: System.network
     // Roaming drops the network for a moment.

@@ -551,6 +551,7 @@ exec-once = ["sora-shell", "wl-paste --watch cliphist store"]
 [shell]
 edges = true      # open the panels at the screen edges
 city = ""         # weather; asks open-meteo.com only when a city is set
+battery_suspend = 3   # percent, on battery; 0: never
 lyrics = false    # true: asks lrclib.net for the lyrics of the song that plays
 ai_url = ""       # address that answers while your model server runs, e.g. .../health
 # openrouter_key_file = "~/.config/openrouter.key"   # shows the balance
