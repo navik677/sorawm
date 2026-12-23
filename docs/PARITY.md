@@ -23,8 +23,8 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Bar: hide and show by key | yes | yes | yes | missing | S | 2 |
 | Taskbar / dock with pinned programs | yes | no | yes | missing | M | 2 |
 | Launcher: programs by use, calculator, clipboard, emoji, commands | yes | yes | yes | done | | |
-| Launcher: open windows | no | no | yes | missing | S | 2 |
-| Launcher: web search, actions of the desktop entry, shell actions | yes | partly | yes | partial: none of the three | S | 2 |
+| Launcher: open windows | no | no | yes | done | | |
+| Launcher: web search, actions of the desktop entry, shell actions | yes | partly | yes | done | | |
 | Overview of all workspaces with live windows, drag between them | yes | no | yes (window switcher) | done: `overview.rs` | | |
 | Dashboard: load, traffic, processes | yes | yes | yes | done | | |
 | Dashboard: GPU | no | yes | yes | missing | S | 3 |
@@ -41,7 +41,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Song recognition | yes | no | no | missing; needs `songrec` | S | 3 |
 | Session menu: lock, suspend, log out, reboot, power off | yes | yes | yes | partial: no hibernate | S | 2 |
 | Clipboard history, text | yes | yes | yes | done | | |
-| Clipboard history: pictures, delete, wipe | yes | yes | yes | missing | S | 2 |
+| Clipboard history: pictures, delete, wipe | yes | yes | yes | done | | |
 | Calendar | yes | yes | yes | done | | |
 | Calendar: events (ics) | no | no | yes | missing | M | 3 |
 | To-do list, timer, notes | yes | no | plugin | missing | M | 3 |

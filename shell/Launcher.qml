@@ -1,7 +1,8 @@
 // Programs, and behind a prefix: `=` calculator, `;` clipboard, `:` emoji,
-// `>` commands.
+// `>` commands, `?` web search.
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import Quickshell.Widgets
 import QtQuick
 
@@ -10,12 +11,15 @@ Drawer {
     name: "launcher"
     edge: Look.launcher
     panelWidth: 560
-    panelHeight: 28 + searchBar.height + (results.length ? Math.min(rows, results.length) * list.rowHeight + 10 : note.visible ? 40 : 0)
+    panelHeight: 28 + searchBar.height + (results.length ? results.slice(0, rows).reduce((sum, result) => sum + (result.picture ? list.pictureHeight : list.rowHeight), 0) + 10 : note.visible ? 40 : 0)
 
     /// The panel grows with the results up to this many.
     readonly property int rows: 8
     readonly property string mode: Object.values(Panels.modes).includes(search.text[0]) ? search.text[0] : ""
-    readonly property string words: (mode ? search.text.slice(1) : search.text).trim().toLowerCase()
+    readonly property string typed: (mode ? search.text.slice(1) : search.text).trim()
+    readonly property string words: typed.toLowerCase()
+    /// Pictures of the clipboard history, only for this session.
+    readonly property string pictures: Shots.runtime + "/sora-clips"
     property var clipboard: []
     property var emoji: []
     /// Desktop entry id -> number of starts; the most used come first.
@@ -35,6 +39,7 @@ Drawer {
         { text: "text", detail: "Copy text out of a picture on the screen", act: () => Shots.begin("text") },
         { text: "record region", detail: "Record a part of the screen", act: () => Shots.begin("record") },
         { text: "record", detail: "Start or stop recording the screen", act: () => Recorder.toggle() },
+        { text: "wipe clipboard", detail: "Forget everything copied", run: ["sh", "-c", 'cliphist wipe; rm -rf -- "$1"', "sh", pictures] },
         { text: "lock", detail: "Lock the session", run: [Sora.cli, "lock"] },
         { text: "session", detail: "Log out, reboot, power off", panel: "session" }
     ]
@@ -80,16 +85,48 @@ Drawer {
             const value = calculate(words);
             return value ? [{ text: value, detail: "Enter copies", copy: value }] : [];
         }
-        if (mode === ";") return clipboard.filter(line => line.toLowerCase().includes(words)).slice(0, 60)
-            .map(line => ({ text: line.slice(line.indexOf("\t") + 1), entry: line }));
+        if (mode === ";") return clipboard.filter(line => line.toLowerCase().includes(words)).slice(0, 60).map(line => {
+            const at = line.indexOf("\t"), text = line.slice(at + 1);
+            const picture = text.match(/^\[\[ binary data (.+) (png|jpe?g|webp|bmp|gif) (\d+)x(\d+) \]\]$/);
+            return { text: picture ? picture[3] + " × " + picture[4] : text, detail: picture ? picture[1] : "", entry: line, picture: picture ? line.slice(0, at) : "" };
+        });
+        if (mode === "?") return words ? [web(typed)] : [];
         if (mode === ":") return emoji.filter(line => words.split(/\s+/).every(word => line.includes(word))).slice(0, 60)
             .map(line => { const at = line.indexOf(" "); return { text: line.slice(at + 1), symbol: line.slice(0, at), copy: line.slice(0, at) }; });
         if (mode === ">") return rank(commands, words, command => [command.text, command.detail]).map(found => found.item);
-        return rank(DesktopEntries.applications.values.filter(app => !app.noDisplay), words,
-                    app => [app.name, app.genericName ?? "", (app.keywords ?? []).join(" ")])
+        const apps = DesktopEntries.applications.values.filter(app => !app.noDisplay);
+        const found = rank(apps, words, app => [app.name, app.genericName ?? "", (app.keywords ?? []).join(" ")])
             .sort((a, b) => b.score - a.score || (used[b.item.id] ?? 0) - (used[a.item.id] ?? 0) || a.item.name.localeCompare(b.item.name))
             .slice(0, 60)
-            .map(found => ({ text: found.item.name, detail: found.item.genericName || found.item.comment, icon: found.item.icon, app: found.item }));
+            .map(found => ({ text: found.item.name, detail: found.item.genericName || found.item.comment, icon: found.item.icon, app: found.item, score: found.score }));
+        if (!words) return found;
+        const sum = /\d\s*[-+*\/^%]\s*[\d(.]/.test(words) ? calculate(words) : "";
+        const windows = rank(ToplevelManager.toplevels.values, words, window => [window.title, window.appId]).sort((a, b) => b.score - a.score).slice(0, 5)
+            .map(found => ({ text: found.item.title || found.item.appId, detail: "Open window", icon: DesktopEntries.heuristicLookup(found.item.appId)?.icon ?? found.item.appId, window: found.item, score: found.score }));
+        // What a program offers besides starting it: "New private window".
+        const extras = apps.reduce((all, app) => all.concat((app.actions ?? []).map(action => ({ action: action, app: app }))), []);
+        const actions = rank(extras, words, extra => [extra.action.name, extra.app.name]).sort((a, b) => b.score - a.score).slice(0, 6)
+            .map(found => ({ text: found.item.action.name, detail: found.item.app.name, icon: found.item.action.icon || found.item.app.icon, act: () => found.item.action.execute(), score: found.score - 5 }));
+        const own = rank(commands, words, command => [command.text]).filter(found => found.score >= 80).map(found => Object.assign({ score: 10 }, found.item));
+        return (sum ? [{ text: sum, detail: "Enter copies", copy: sum }] : [])
+            // Stable: programs before windows before actions with the same score.
+            .concat(found.concat(windows, actions, own).sort((a, b) => b.score - a.score).slice(0, 60), web(typed));
+    }
+
+    /// The address with %s for the words; empty: no web search.
+    readonly property string engine: Theme.settings["shell.search"] ?? "https://duckduckgo.com/?q=%s"
+    function web(text) {
+        if (/^https?:\/\/\S+$/i.test(text) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(text))
+            return [{ text: text, detail: "Open in the browser", icon: "web-browser", run: ["xdg-open", /^https?:/i.test(text) ? text : "https://" + text] }];
+        return engine.includes("%s") ? [{ text: text, detail: "Search the web", icon: "web-browser", run: ["xdg-open", engine.replace("%s", () => encodeURIComponent(text))] }] : [];
+    }
+    /// Takes an entry out of the clipboard history.
+    function forget(result) {
+        if (!result?.entry) return;
+        Quickshell.execDetached(["sh", "-c", 'printf "%s\n" "$1" | cliphist delete; [ -z "$2" ] || rm -f -- "$2"', "sh", result.entry, result.picture ? pictures + "/" + result.picture : ""]);
+        const at = list.currentIndex;
+        clipboard = clipboard.filter(line => line !== result.entry);
+        list.currentIndex = Math.min(at, list.count - 1);
     }
 
     function use(result) {
@@ -105,6 +142,8 @@ Drawer {
                     workingDirectory: result.app.workingDirectory
                 });
             else result.app.execute();
+        } else if (result.window) {
+            result.window.activate();
         } else if (result.entry) {
             Quickshell.execDetached(["sh", "-c", 'printf "%s" "$1" | cliphist decode | wl-copy', "sh", result.entry]);
         } else if (result.copy) {
@@ -147,6 +186,7 @@ Drawer {
         clip: true
         model: launcher.results
         readonly property int rowHeight: 38
+        readonly property int pictureHeight: 96
         boundsBehavior: Flickable.StopAtBounds
         highlightMoveDuration: Motion.quick
         highlightMoveVelocity: -1
@@ -159,10 +199,29 @@ Drawer {
             required property int index
             readonly property bool selected: ListView.isCurrentItem
             width: list.width
-            height: list.rowHeight
+            height: modelData.picture ? list.pictureHeight : list.rowHeight
+            /// The picture of a clipboard entry, written to a file of our own.
+            Image {
+                id: picture
+                readonly property string file: row.modelData.picture ? launcher.pictures + "/" + row.modelData.picture : ""
+                visible: file !== ""
+                anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                width: 200
+                height: parent.height - 12
+                fillMode: Image.PreserveAspectFit
+                horizontalAlignment: Image.AlignLeft
+                sourceSize: Qt.size(400, 200)
+                asynchronous: true
+                cache: false
+                Process {
+                    running: picture.visible
+                    command: ["sh", "-c", 'umask 077; mkdir -p "$1" && { [ -s "$1/$2" ] || cliphist decode "$2" >"$1/$2"; }', "sh", launcher.pictures, row.modelData.picture ?? ""]
+                    onExited: code => { if (!code) picture.source = "file://" + picture.file; }
+                }
+            }
             IconImage {
                 id: icon
-                visible: !!row.modelData.app
+                visible: !!row.modelData.icon || !!row.modelData.app
                 anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
                 implicitSize: 22
                 source: visible ? Quickshell.iconPath(row.modelData.icon ?? "", true) || Quickshell.iconPath("application-x-executable", true) : ""
@@ -176,7 +235,7 @@ Drawer {
             }
             Label {
                 id: name
-                anchors { left: parent.left; leftMargin: icon.visible || row.modelData.symbol ? 40 : 10; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; leftMargin: picture.visible ? 222 : icon.visible || row.modelData.symbol ? 40 : 10; verticalCenter: parent.verticalCenter }
                 width: Math.min(implicitWidth, row.width - anchors.leftMargin - 10)
                 text: row.modelData.text
                 maximumLineCount: 1
@@ -203,7 +262,7 @@ Drawer {
         id: note
         anchors { horizontalCenter: parent.horizontalCenter; bottom: searchBar.top; bottomMargin: 18 }
         visible: launcher.results.length === 0
-        text: launcher.mode === "=" ? "Type a calculation, like 2^10 / 3" : "Nothing found"
+        text: launcher.mode === "=" ? "Type a calculation, like 2^10 / 3" : launcher.mode === "?" ? "Type what to search for" : "Nothing found"
         color: Theme.muted
     }
     Rectangle {
@@ -229,11 +288,12 @@ Drawer {
                 else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) launcher.use(launcher.results[list.currentIndex]);
                 else if ([Qt.Key_Up, Qt.Key_Backtab].includes(event.key)) step(-1);
                 else if ([Qt.Key_Down, Qt.Key_Tab].includes(event.key)) step(1);
+                else if (event.key === Qt.Key_Delete && launcher.mode === ";" && search.cursorPosition === search.text.length) launcher.forget(launcher.results[list.currentIndex]);
                 else if (event.key === Qt.Key_PageUp) list.currentIndex = Math.max(0, list.currentIndex - launcher.rows);
                 else if (event.key === Qt.Key_PageDown) list.currentIndex = Math.min(list.count - 1, list.currentIndex + launcher.rows);
                 else event.accepted = false;
             }
-            Label { visible: !search.text; text: "Search   = calc   ; clipboard   : emoji   > commands"; color: Theme.muted; width: parent.width; font { pixelSize: 14; bold: false } }
+            Label { visible: !search.text; text: "Search   = calc   ; clipboard   : emoji   > commands   ? web"; color: Theme.muted; width: parent.width; font { pixelSize: 14; bold: false } }
         }
     }
 }

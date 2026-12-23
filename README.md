@@ -581,7 +581,7 @@ only for you; `[shell] notification_history = false` keeps nothing.
 
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
-`calculator`, `commands`, `top`, `dashboard` (left), `sidebar` (right) or `session`; also
+`calculator`, `web`, `commands`, `top`, `dashboard` (left), `sidebar` (right) or `session`; also
 `sora-shell quiet`, `clear`, `record`, `close` and `snip`.
 
 `sora-shell snip` freezes the screen to choose a part of it: drag a region, click a window
@@ -591,7 +591,9 @@ arrow, box, marker, text, cover; keys 1 to 6, Ctrl+Z), `text` (needs `tesseract`
 `zbarimg`), `record`, `colour`. Each can be given directly, as in `sora-shell snip colour`; `snip window`
 and `snip screen` ask nothing. `[shell] screenshots` is another folder, `record_sound` is `none`,
 `system` or `microphone`.
-In the launcher `=` calculates, `;` searches the clipboard, `:` emoji, `>` commands.
+The launcher finds programs, what they offer ("New private window"), open windows and sora's own
+commands. `=` calculates, `;` searches the clipboard (Delete forgets an entry), `:` emoji, `>`
+commands, `?` the web, with the address in `[shell] search` (`%s` is what was typed).
 
 ### With a shell (Quickshell demo bar)
 

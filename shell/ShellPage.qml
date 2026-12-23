@@ -9,6 +9,7 @@ ColumnLayout {
         Setting { name: "Hidden panels"; detail: "Open at the edges of the screen"; keys: ["shell.edges"]; Toggle { key: "shell.edges" } }
         Setting { name: "Lyrics"; detail: "Asks lrclib.net for the song"; keys: ["shell.lyrics"]; Toggle { key: "shell.lyrics"; fallback: false } }
         Setting { name: "Keep notifications"; detail: "Over a restart, for a week"; keys: ["shell.notification_history"]; Toggle { key: "shell.notification_history" } }
+        Setting { name: "Web search"; detail: "%s: what was typed. Empty: none"; keys: ["shell.search"]; Field { value: Config.value("shell.search", "https://duckduckgo.com/?q=%s"); pattern: /^(https?:\/\/\S*%s\S*)?$/; onAccepted: text => Config.set("shell.search", text) } }
         Setting { name: "City"; detail: "For the weather"; keys: ["shell.city"]; Field { value: Config.value("shell.city", ""); hint: "None: no weather"; onAccepted: text => Config.set("shell.city", text) } }
     }
     Card {

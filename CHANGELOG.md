@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Launcher**: open windows, what programs offer ("New private window"), sums, commands and a web search in one list;
+  `?` searches the web at once, an address opens in the browser.
+- **Clipboard history** shows pictures; Delete forgets an entry, `> wipe clipboard` all.
 - **Suspend on an empty battery**, a minute after a warning, at 3 % (`[shell] battery_suspend`, 0 for never).
 - **Overview** (`alt+o`, `sora-cli overview`): all workspaces with their windows, live. Drag a window to another workspace, click
   to go there, middle click to close; arrows, Tab, Enter, 1 to 9, with shift to take the window along.
