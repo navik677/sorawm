@@ -9,16 +9,17 @@ use std::{
 use smithay::{
     backend::{
         input::{
-            AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event as _, InputEvent, KeyState,
-            KeyboardKeyEvent, MouseButton, PointerAxisEvent, PointerButtonEvent,
-            PointerMotionEvent, TouchEvent as _,
+            AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event as _,
+            GestureBeginEvent as _, GestureEndEvent as _, GesturePinchUpdateEvent as _,
+            GestureSwipeUpdateEvent as _, InputEvent, KeyState, KeyboardKeyEvent, MouseButton,
+            PointerAxisEvent, PointerButtonEvent, PointerMotionEvent, TouchEvent as _,
         },
         libinput::LibinputInputBackend,
         winit::WinitEvent,
     },
     input::{
         keyboard::{Keycode, ModifiersState},
-        pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
+        pointer::{self, AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
     },
     output::Mode,
     reexports::input::DeviceCapability,
@@ -180,6 +181,7 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
             let serial = state.next_serial();
             state.cycle_focus(delta, serial);
         }
+        config::Action::Overview => state.toggle_overview(),
         config::Action::SwitcherNext => state.switcher_step(1),
         config::Action::SwitcherPrev => state.switcher_step(-1),
         config::Action::SwapNext | config::Action::SwapPrev => {
@@ -257,6 +259,8 @@ pub fn pointer_motion(
     state.full_damage = true;
     if state.switcher.is_some() {
         state.switcher_hover(logical);
+    } else if state.overview_takes(logical) {
+        state.overview_hover(logical);
     } else if let Some(grab) = state.drag.clone() {
         state.apply_drag(&grab, logical);
     } else {
@@ -317,6 +321,13 @@ pub fn pointer_button(
         if state.switcher.is_some() {
             state.switcher_click(state.pointer_pos);
             swallow = true;
+        } else if state.overview_takes(state.pointer_pos) {
+            match button {
+                Some(MouseButton::Left) => state.overview_press(state.pointer_pos),
+                Some(MouseButton::Middle) => state.overview_close_window(state.pointer_pos),
+                _ => state.close_overview(),
+            }
+            swallow = true;
         } else if state.drag.is_some() {
             // The pointer belongs to the drag until its button is released.
             swallow = true;
@@ -344,6 +355,9 @@ pub fn pointer_button(
             .is_some_and(|grab| grab.button == button_code)
         {
             state.end_drag();
+        }
+        if button == Some(MouseButton::Left) {
+            state.overview_release(state.pointer_pos);
         }
         // Clients get a release exactly when they got the press.
         let held = state.swallowed_buttons.len();
@@ -395,7 +409,7 @@ pub struct AxisInput {
 /// Pointer scroll input; natural-scroll is applied per device kind.
 pub fn pointer_axis(state: &mut Sora, pointer: &PointerHandle<Sora>, input: AxisInput) {
     state.mark_activity();
-    if state.switcher.is_some() {
+    if state.switcher.is_some() || state.overview_takes(state.pointer_pos) {
         return;
     }
     let AxisInput {
@@ -518,6 +532,19 @@ pub fn keyboard_input(
                         handle_keybind(state, code);
                     } else {
                         state.switcher_key(code);
+                    }
+                    consumed_keys.insert(code);
+                    return true;
+                }
+                let over = (state.overview.as_ref()).is_some_and(|overview| overview.open());
+                // A launcher above it gets what is typed.
+                let typing = state.layer_has_keyboard();
+                if over && !typing && !MODIFIER_KEYS.contains(&code) {
+                    // Binds with a modifier, and keys like the volume, still work.
+                    let plain = state.held_mods & !config::MOD_SHIFT == 0;
+                    let own = plain && !find_bind(state, code).is_some_and(|b| b.locked);
+                    if own || !handle_keybind(state, code) {
+                        state.overview_key(code);
                     }
                     consumed_keys.insert(code);
                     return true;
@@ -792,6 +819,68 @@ pub fn handle_libinput_event(app: &mut App, event: InputEvent<LibinputInputBacke
                     time,
                 },
             );
+        }
+        InputEvent::GestureSwipeBegin { event } => {
+            let event = pointer::GestureSwipeBeginEvent {
+                serial: app.state.next_serial(),
+                time: event.time_msec(),
+                fingers: event.fingers(),
+            };
+            app.state.swipe_begin(&event);
+        }
+        InputEvent::GestureSwipeUpdate { event } => {
+            app.state.swipe_update(&pointer::GestureSwipeUpdateEvent {
+                time: event.time_msec(),
+                delta: event.delta(),
+            });
+        }
+        InputEvent::GestureSwipeEnd { event } => {
+            let event = pointer::GestureSwipeEndEvent {
+                serial: app.state.next_serial(),
+                time: event.time_msec(),
+                cancelled: event.cancelled(),
+            };
+            app.state.swipe_end(&event);
+        }
+        InputEvent::GesturePinchBegin { event } => {
+            let event = pointer::GesturePinchBeginEvent {
+                serial: app.state.next_serial(),
+                time: event.time_msec(),
+                fingers: event.fingers(),
+            };
+            app.state.pinch_begin(&event);
+        }
+        InputEvent::GesturePinchUpdate { event } => {
+            app.state.pinch_update(&pointer::GesturePinchUpdateEvent {
+                time: event.time_msec(),
+                delta: event.delta(),
+                scale: event.scale(),
+                rotation: event.rotation(),
+            });
+        }
+        InputEvent::GesturePinchEnd { event } => {
+            let event = pointer::GesturePinchEndEvent {
+                serial: app.state.next_serial(),
+                time: event.time_msec(),
+                cancelled: event.cancelled(),
+            };
+            app.state.pinch_end(&event);
+        }
+        InputEvent::GestureHoldBegin { event } => {
+            let event = pointer::GestureHoldBeginEvent {
+                serial: app.state.next_serial(),
+                time: event.time_msec(),
+                fingers: event.fingers(),
+            };
+            app.state.hold_begin(&event);
+        }
+        InputEvent::GestureHoldEnd { event } => {
+            let event = pointer::GestureHoldEndEvent {
+                serial: app.state.next_serial(),
+                time: event.time_msec(),
+                cancelled: event.cancelled(),
+            };
+            app.state.hold_end(&event);
         }
         InputEvent::TouchDown { event } => {
             let pos = app

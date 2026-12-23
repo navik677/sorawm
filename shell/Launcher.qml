@@ -28,6 +28,7 @@ Drawer {
         { text: "theme", detail: "Light or dark", act: () => Config.toggleTheme() },
         { text: "layout", detail: "Next tiling layout", run: [Sora.cli, "layout", "next"] },
         { text: "quiet", detail: "Do not disturb on/off", act: () => Notifications.silent = !Notifications.silent },
+        { text: "overview", detail: "All workspaces and windows", run: [Sora.cli, "overview"] },
         { text: "screenshot", detail: "Choose a region or a window", act: () => Shots.begin("copy") },
         { text: "draw", detail: "Screenshot to draw on", act: () => Shots.begin("edit") },
         { text: "colour", detail: "Pick a colour from the screen", act: () => Shots.begin("colour") },

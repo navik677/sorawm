@@ -441,6 +441,8 @@ pub struct WsAnim {
     /// +1 when moving to a higher index (incoming enters from the right).
     pub dir: f64,
     pub spring: crate::anim::Spring,
+    /// Fingers on the touchpad hold it where it is.
+    pub held: bool,
 }
 
 /// Global compositor state.
@@ -570,8 +572,14 @@ pub struct Sora {
     pub pointer_hidden: bool,
     /// Fingers on the screen, where they were last.
     pub touch_points: HashMap<TouchSlot, Point<f64, Logical>>,
+    /// The finger that uses the overview, and where it is.
+    pub overview_touch: Option<(smithay::backend::input::TouchSlot, Point<f64, Logical>)>,
     /// The open window switcher.
     pub switcher: Option<crate::switcher::Switcher>,
+    /// What the fingers on the touchpad are doing.
+    pub gesture: Option<crate::gestures::Gesture>,
+    /// The open overview.
+    pub overview: Option<crate::overview::Overview>,
     /// Windows in the order they last had the focus, the latest at the end.
     pub focus_history: Vec<WindowId>,
     /// Number of touch screens plugged in.
@@ -718,6 +726,7 @@ impl Sora {
         }
         if self.windows.len() != before {
             self.prune_switcher();
+            self.prune_overview();
             let live: Vec<WindowId> = self.windows.iter().map(|entry| entry.id).collect();
             self.solid_cache.retain(|(id, _), _| live.contains(id));
             for layout in &mut self.layouts {
@@ -812,7 +821,7 @@ impl Sora {
     /// layers come, go and move under a resting pointer; without this, scroll
     /// events keep going to the old surface until the pointer is moved.
     pub fn refresh_pointer_focus(&mut self) {
-        if self.drag.is_some() || self.switcher.is_some() {
+        if self.drag.is_some() || self.switcher.is_some() || self.overview_takes(self.pointer_pos) {
             return;
         }
         let focus = self.pointer_focus(self.pointer_pos);
@@ -920,6 +929,15 @@ impl Sora {
             );
         }
         true
+    }
+
+    pub fn layer_has_keyboard(&self) -> bool {
+        let Some(FocusTarget::Surface(surface)) = self.keyboard.current_focus() else {
+            return false;
+        };
+        layer_map_for_output(&self.output)
+            .layer_for_surface(&surface, WindowSurfaceType::ALL)
+            .is_some()
     }
 
     /// Restores keyboard focus to the active window (used after a layer
@@ -1327,6 +1345,7 @@ impl Sora {
             prev: old,
             dir: if index > old { 1.0 } else { -1.0 },
             spring,
+            held: false,
         });
         self.layout_dirty = true;
         self.full_damage = true;
@@ -1685,7 +1704,7 @@ impl Sora {
 
     /// Moves `id` to workspace `index`, preserving floating state and keeping
     /// focus + `workspace_focus` consistent (also used by window rules).
-    fn move_window_to_workspace(&mut self, id: WindowId, index: usize) {
+    pub fn move_window_to_workspace(&mut self, id: WindowId, index: usize) {
         if index >= self.layouts.len() {
             return;
         }
@@ -1775,9 +1794,12 @@ impl Sora {
     /// The client may refuse or ask to save first, so the window stays as it
     /// is; it fades out once the toplevel actually dies (`prune_dead`).
     pub fn close_focused(&mut self) {
-        let Some(id) = self.focused_window() else {
-            return;
-        };
+        if let Some(id) = self.focused_window() {
+            self.close_window(id);
+        }
+    }
+
+    pub fn close_window(&mut self, id: WindowId) {
         if let Some(entry) = self.windows.iter().find(|entry| entry.id == id) {
             if let Some(toplevel) = entry.window.toplevel() {
                 toplevel.send_close();
@@ -3761,6 +3783,7 @@ delegate_keyboard_shortcuts_inhibit!(Sora);
 delegate_compositor!(Sora);
 delegate_shm!(Sora);
 delegate_seat!(Sora);
+smithay::delegate_pointer_gestures!(Sora);
 delegate_data_device!(Sora);
 delegate_output!(Sora);
 

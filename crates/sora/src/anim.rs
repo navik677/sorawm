@@ -64,8 +64,13 @@ impl Spring {
         self.from = self.value;
     }
 
-    fn settled(&self) -> bool {
+    pub fn settled(&self) -> bool {
         self.value == self.target && self.velocity == 0.0
+    }
+
+    /// `head_for` for everybody else.
+    pub fn turn(&mut self, target: f64, animation: &Animation) {
+        self.head_for(target, animation);
     }
 
     /// Heads for `target`, or jumps there if `animation` is off.
@@ -505,6 +510,7 @@ impl Sora {
     pub fn step_animations(&mut self, dt: f64) {
         self.step_night(dt);
         let mut changed = self.step_switcher(dt);
+        changed |= self.step_overview(dt);
         let animations = self.config.animations;
         let focused = self.focused;
         for entry in &mut self.windows {
@@ -531,7 +537,7 @@ impl Sora {
         }
         if let Some(anim) = &mut self.ws_anim {
             changed = true;
-            if !anim.spring.step(dt) {
+            if !anim.held && !anim.spring.step(dt) {
                 self.ws_anim = None;
             }
         }
@@ -563,6 +569,7 @@ impl Sora {
             || self.night_fading()
             || self.ws_anim.is_some()
             || self.switcher.as_ref().is_some_and(|s| s.visibility() < 1.0)
+            || (self.overview.as_ref()).is_some_and(|o| !o.zoom.settled() || !o.open())
             || !self.closing.is_empty()
             || !self.closing_layers.is_empty()
             || self.layer_fx.iter().any(|layer| !layer.progress.settled())

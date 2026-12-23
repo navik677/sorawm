@@ -25,7 +25,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Launcher: programs by use, calculator, clipboard, emoji, commands | yes | yes | yes | done | | |
 | Launcher: open windows | no | no | yes | missing | S | 2 |
 | Launcher: web search, actions of the desktop entry, shell actions | yes | partly | yes | partial: none of the three | S | 2 |
-| Overview of all workspaces with live windows, drag between them | yes | no | yes (window switcher) | missing (alt+tab only) | L | 1 |
+| Overview of all workspaces with live windows, drag between them | yes | no | yes (window switcher) | done: `overview.rs` | | |
 | Dashboard: load, traffic, processes | yes | yes | yes | done | | |
 | Dashboard: GPU | no | yes | yes | missing | S | 3 |
 | Control center: Wi-Fi, Bluetooth, sliders, quiet, record, theme | yes | yes | yes | done | | |
@@ -119,7 +119,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 |---|---|---|---|---|---|---|
 | Tiling, floating, scratchpad, rules, animations, blur | yes | yes | n/a | done | | |
 | Several monitors, hotplug | yes | yes | yes | missing: one output | XL | 1 |
-| Touchpad: swipe between workspaces, pinch for programs | yes | yes | n/a | missing: no gestures at all | M | 1 |
+| Touchpad: swipe between workspaces, pinch for programs | yes | yes | n/a | done: `gestures.rs`; untested on a real touchpad | | |
 | Gamma control protocol (wlsunset, gammastep) | yes | yes | n/a | no: only wanted by programs for a night light, which is built in | | |
 | Global media keys without a config | yes | yes | n/a | done | | |
 | Pin a floating window | yes | yes | n/a | missing | S | 2 |

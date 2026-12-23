@@ -39,6 +39,12 @@ ColumnLayout {
         Setting { name: "Speed"; keys: ["input.touchpad.accel"]; Slide { key: "input.touchpad.accel"; from: 0.2; to: 3; step: 0.1; fallback: 1; unit: "×" } }
         Setting { name: "Natural scrolling"; detail: "The page follows the fingers"; keys: ["input.touchpad.natural_scroll"]; Toggle { key: "input.touchpad.natural_scroll" } }
         Setting { name: "Tap to click"; keys: ["input.touchpad.tap_to_click"]; Toggle { key: "input.touchpad.tap_to_click" } }
+        Setting { name: "Gestures"; detail: "Swipe: workspaces, up: overview, pinch: launcher"; keys: ["input.touchpad.gestures"]; Toggle { key: "input.touchpad.gestures" } }
+        Setting {
+            name: "Fingers for a swipe"
+            keys: ["input.touchpad.swipe_fingers"]
+            Choice { options: [{ text: "3", value: 3 }, { text: "4", value: 4 }]; value: Config.value("input.touchpad.swipe_fingers", 3); onChosen: value => Config.set("input.touchpad.swipe_fingers", value) }
+        }
     }
     Card {
         title: "MOUSE"

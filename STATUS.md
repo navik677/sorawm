@@ -38,6 +38,8 @@ size). One commit per feature; no push, no merge.
   Super: the documentation in four languages and everybody's habits build on it. Settings > KEYBINDS changes it.
 - Configurations of other programs are only changed on request (`sora-wallpaper apps on NAME`), never by
   a theme change. KDE's own `kdeglobals` is left alone. foot before 1.26 is refused: other section names.
+- Overview: windows have square corners in it, workspaces no numbers (the compositor draws no text).
+- Gestures: only tested with made-up events. `pinch` is a command of the user's config, never of a preset.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

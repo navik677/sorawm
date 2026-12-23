@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Overview** (`alt+o`, `sora-cli overview`): all workspaces with their windows, live. Drag a window to another workspace, click
+  to go there, middle click to close; arrows, Tab, Enter, 1 to 9, with shift to take the window along.
+- **Touchpad gestures**: three fingers sideways pull the next workspace in, up opens the overview, a pinch
+  the launcher. Two-finger pinches and other swipes reach the programs (`pointer-gestures`).
 - **Colours for other programs**: `sora-wallpaper apps on NAME`, or Settings > COLOURS & FONT, for GTK 3/4, Qt (qt5ct, qt6ct),
   kitty, foot, alacritty, ghostty and fuzzel. Open terminals change at once.
 - **Notifications** are grouped by program, show when they came, and are kept over a restart for a week

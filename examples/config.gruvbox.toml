@@ -44,6 +44,9 @@ repeat_delay = 600
 natural_scroll = true
 tap_to_click = true
 accel = 1.0
+gestures = true          # three fingers sideways: workspaces, up: overview
+swipe_fingers = 3        # or 4
+pinch = "sora-shell toggle launcher"   # three fingers or more; "" for nothing
 
 [input.mouse]
 # Hovering a window focuses it; false = click to focus.
@@ -185,6 +188,11 @@ action = "exit"
 keys = "ctrl alt"
 key = "l"
 action = "lock"
+
+[[bind]]
+keys = "alt"
+key = "o"
+action = "overview"
 
 [[bind]]
 keys = "alt"

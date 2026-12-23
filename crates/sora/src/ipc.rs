@@ -453,6 +453,16 @@ fn process(state: &mut Sora, request: &str) -> String {
             _ => "error: focus needs next|prev".to_string(),
         },
         "windows" => windows_line(state),
+        "overview" => {
+            let open = (state.overview.as_ref()).is_some_and(|overview| overview.open());
+            match (parts.next(), open) {
+                (None | Some("toggle"), _) => state.toggle_overview(),
+                (Some("on"), _) => state.set_overview(true),
+                (Some("off"), _) => state.set_overview(false),
+                _ => return "error: overview needs on|off|toggle".to_string(),
+            }
+            "ok".to_string()
+        }
         "focuswindow" => match parts.next().and_then(|id| id.parse().ok()) {
             Some(id) if state.windows.iter().any(|entry| entry.id == id) => {
                 state.zwlr_activate_window(id);

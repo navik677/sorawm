@@ -121,8 +121,8 @@ The last full wlcs conformance run was made on alpha 0.1: **121 tests passed +
 5 expected failures** (allowlisted with written justification). It has not been
 repeated since.
 
-Not implemented yet: multiple monitors, output hotplug, multi-GPU, touchpad
-gestures and a built-in screen-sharing portal.
+Not implemented yet: multiple monitors, output hotplug, multi-GPU
+and a built-in screen-sharing portal.
 
 `HANDOFF.md` records the full decision log, verified behaviour and known
 limitations; `STATUS.md` tracks open work.
@@ -704,6 +704,9 @@ repeat_delay = 600
 natural_scroll = true
 tap_to_click = true
 accel = 1.0
+gestures = true          # three fingers sideways: workspaces, up: overview
+swipe_fingers = 3        # or 4
+pinch = "sora-shell toggle launcher"   # three fingers or more; "" for nothing
 
 [input.mouse]
 natural_scroll = false
@@ -819,6 +822,7 @@ sent its `app_id` and title).
 | `togglefullscreen` | — | Fullscreen / restore |
 | `toggleminimized` | — | Minimize / restore |
 | `focusnext` / `focusprev` | — | Cycle keyboard focus |
+| `overview` | — | All workspaces at once |
 | `switchernext` / `switcherprev` | — | Window switcher: live thumbnails of all windows while the modifier is held; release picks, `escape` cancels |
 | `swapnext` / `swapprev` | — | Swap the focused window with its neighbour |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | Focus the nearest window in that direction |
@@ -852,6 +856,7 @@ standalone session via `[[bind]]` entries.
 | `alt` + `r` | cycle tiling layout (spiral → master → grid) |
 | `alt` + `1`…`9` | switch to workspace |
 | `alt shift` + `1`…`9` | move window to workspace |
+| `alt` + `o` | overview of all workspaces: click, drag windows, arrows, `tab`, `enter`, `1`…`9`, `q` closes |
 | `alt` + `tab` | window switcher |
 | `alt` + `h` / `j` | focus previous |
 | `alt` + `k` / `l` | focus next |
@@ -929,6 +934,7 @@ verbatim:
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Theme mode and what it is now |
 | `sora-cli reload` | `ok` / `error: …` | Read the configuration now and report mistakes |
 | `sora-cli lockstatus` | `unlocked` / `locked` / `locked no-locker` | Lock state |
+| `sora-cli overview [on\|off\|toggle]` | `ok` | All workspaces at once |
 | `sora-cli windows` | JSON list | All windows, lowest first: id, title, app, workspace, place, state |
 | `sora-cli focuswindow ID` | `ok` | Go to a window from `windows` |
 | `sora-cli awake [on\|off\|toggle]` | `awake on\|off` | Hold back everything in `[idle]` |

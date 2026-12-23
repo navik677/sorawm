@@ -91,6 +91,14 @@ impl Sora {
             self.switcher_click(location);
             return;
         }
+        if self.overview_takes(location) {
+            // One finger; the others only wait.
+            if self.overview_touch.is_none() {
+                self.overview_touch = Some((slot, location));
+                self.overview_press(location);
+            }
+            return;
+        }
         let serial = self.next_serial();
         let mut focus = self.touch_focus(location);
         let popup = self.popup_grab.as_ref().filter(|grab| !grab.has_ended());
@@ -133,6 +141,13 @@ impl Sora {
         let Some(touch) = self.seat.get_touch() else {
             return;
         };
+        if let Some((finger, at)) = &mut self.overview_touch
+            && *finger == slot
+        {
+            *at = location;
+            self.overview_hover(location);
+            return;
+        }
         if let Some(point) = self.touch_points.get_mut(&slot) {
             *point = location;
         } else {
@@ -150,6 +165,10 @@ impl Sora {
 
     pub fn touch_up(&mut self, slot: TouchSlot, time: u32) {
         self.mark_activity();
+        if let Some((_, at)) = self.overview_touch.take_if(|(finger, _)| *finger == slot) {
+            self.overview_release(at);
+            return;
+        }
         if self.touch_points.remove(&slot).is_some()
             && let Some(touch) = self.seat.get_touch()
         {
@@ -165,6 +184,7 @@ impl Sora {
     }
 
     pub fn touch_cancel(&mut self) {
+        self.overview_touch = None;
         let points = std::mem::take(&mut self.touch_points);
         let Some(touch) = self.seat.get_touch() else {
             return;

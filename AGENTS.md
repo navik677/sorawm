@@ -68,6 +68,8 @@ crates/
     night.rs              night light: schedule, colour temperature, fade
     idle.rs               [idle]: lock, screen off, suspend, `awake`
     idle_notify.rs        ext-idle-notify
+    overview.rs           all workspaces at once, zoom, dragging windows between them
+    gestures.rs           touchpad: swipe, pinch; the rest goes to the programs
     zwlr_toplevel.rs      zwlr-foreign-toplevel-manager server
     ipc.rs                unix-socket control interface (one line in, one line out)
     config.rs             TOML config + defaults (~/.config/sora/config.toml)
@@ -161,7 +163,7 @@ in another compositor. Check with `pgrep -a sora` before touching processes.
 - **Scale** defaults to the parent window's when nested and to 1.0 on DRM.
   Refresh rate, scale and touchpad settings change live (`DrmBackend::follow_mode`).
   Both backends drive a single output; no hotplug or multi-GPU.
-- Backlog: multi-monitor, a built-in screen-sharing portal, touchpad gestures,
+- Backlog: multi-monitor, a built-in screen-sharing portal,
   input injection for wlcs pointer tests.
 
 ## Docs map

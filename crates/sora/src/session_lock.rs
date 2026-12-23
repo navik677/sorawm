@@ -80,6 +80,8 @@ impl Sora {
         self.dismiss_popup_grab();
         self.touch_cancel();
         self.switcher_cancel();
+        self.overview = None;
+        self.cancel_gesture();
         let serial = self.next_serial();
         let keyboard = self.keyboard.clone();
         if keyboard.is_grabbed() {

@@ -94,6 +94,7 @@ const ACTIONS: &[(&str, &str, &str)] = &[
     ("alt", "r", "layoutnext"),
     ("alt shift", "q", "exit"),
     ("ctrl alt", "l", "lock"),
+    ("alt", "o", "overview"),
     ("alt", "tab", "switchernext"),
     ("alt shift", "tab", "switcherprev"),
     ("alt", "h", "focusprev"),

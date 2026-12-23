@@ -91,6 +91,8 @@ pub enum Action {
     /// The window switcher, open while the modifier is held.
     SwitcherNext,
     SwitcherPrev,
+    /// All workspaces at once.
+    Overview,
     ToggleFloating,
     ToggleMaximized,
     ToggleFullscreen,
@@ -254,6 +256,12 @@ pub struct TouchpadConfig {
     pub tap_to_click: bool,
     /// Pointer acceleration multiplier (1.0 = neutral).
     pub accel: f64,
+    /// Swipes for workspaces and the overview, and `pinch`.
+    pub gestures: bool,
+    /// 3 or 4; the other number is left to the programs.
+    pub swipe_fingers: u32,
+    /// Command for a pinch with three fingers or more.
+    pub pinch: String,
 }
 
 impl Default for TouchpadConfig {
@@ -262,6 +270,9 @@ impl Default for TouchpadConfig {
             natural_scroll: false,
             tap_to_click: true,
             accel: 1.0,
+            gestures: true,
+            swipe_fingers: 3,
+            pinch: "sora-shell toggle launcher".to_string(),
         }
     }
 }
@@ -713,6 +724,15 @@ pub fn load(path: &Path) -> Result<Config, String> {
             if let Some(natural) = touchpad.get("natural_scroll").and_then(|v| v.as_bool()) {
                 config.input.touchpad.natural_scroll = natural;
             }
+            if let Some(on) = touchpad.get("gestures").and_then(|v| v.as_bool()) {
+                config.input.touchpad.gestures = on;
+            }
+            if let Some(fingers) = touchpad.get("swipe_fingers").and_then(|v| v.as_integer()) {
+                config.input.touchpad.swipe_fingers = fingers.clamp(3, 4) as u32;
+            }
+            if let Some(command) = touchpad.get("pinch").and_then(|v| v.as_str()) {
+                config.input.touchpad.pinch = command.to_string();
+            }
             if let Some(tap) = touchpad.get("tap_to_click").and_then(|v| v.as_bool()) {
                 config.input.touchpad.tap_to_click = tap;
             }
@@ -904,6 +924,7 @@ fn parse_bind(table: &toml_edit::Table) -> Option<Bind> {
         "workspacenext" => Action::WorkspaceNext,
         "workspaceprev" => Action::WorkspacePrev,
         "exit" => Action::Exit,
+        "overview" => Action::Overview,
         "switchernext" => Action::SwitcherNext,
         "switcherprev" => Action::SwitcherPrev,
         "focusnext" => Action::FocusNext,

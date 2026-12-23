@@ -113,6 +113,7 @@ impl Sora {
             return;
         }
         self.end_drag();
+        self.close_overview();
         self.full_damage = true;
         if let Some(switcher) = &mut self.switcher {
             let count = switcher.windows.len() as isize;

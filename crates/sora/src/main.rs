@@ -11,12 +11,14 @@ mod config;
 mod drag;
 mod drm;
 mod effects;
+mod gestures;
 mod idle;
 mod idle_notify;
 mod input;
 mod ipc;
 mod layout;
 mod night;
+mod overview;
 mod render;
 mod screencopy;
 mod session_lock;
@@ -205,6 +207,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let _output_manager = OutputManagerState::new_with_xdg_output::<Sora>(&dh);
     let _idle_inhibit = IdleInhibitManagerState::new::<Sora>(&dh);
+    let _gestures = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Sora>(&dh);
 
     let listener = ListeningSocket::bind_auto("sora", 0..10)?;
     let wayland_display = listener
@@ -314,8 +317,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         popup_manager: PopupManager::default(),
         pointer_hidden: false,
         touch_points: Default::default(),
+        overview_touch: None,
         touch_screens: 0,
         switcher: None,
+        overview: None,
+        gesture: None,
         focus_history: Vec::new(),
         pointer_pos: smithay::utils::Point::from((0.0, 0.0)),
         last_pointer_focus: None,
