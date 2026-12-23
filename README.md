@@ -569,6 +569,18 @@ ai_url = ""       # address that answers while your model server runs, e.g. .../
 # openrouter_key_file = "~/.config/openrouter.key"   # shows the balance
 ```
 
+An own module for the bar: its text is the last line that a command writes. Then
+put its name into a group of `[shell.bar]`, or add it in Settings > BAR. Without
+`interval` the command keeps running and each new line is shown at once.
+
+```toml
+[shell.module.updates]
+command = "dnf -q check-update | grep -c ."
+interval = 3600          # seconds
+word = "UPD"             # and `icon`, for the bar with icons
+click = "kitty -e sudo dnf upgrade"
+```
+
 With `lyrics = true` the top panel shows synchronised lyrics of the current song; a
 click on a line jumps there. A `.lrc` file beside a local song is used without asking
 anybody.

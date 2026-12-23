@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Own modules on the bar**: `[shell.module.NAME]` shows what a command says, every so many seconds or whenever it says something.
 - **Answer in the notification**, for programs that offer it (chat programs, KDE Connect).
 - **Chat with a language model** (`alt+i`, `sora-shell toggle chat`): a server on this computer that speaks OpenAI's protocol (llama.cpp,
   Ollama, LM Studio) or OpenRouter. `[shell] chat_url`, `chat_model`, `chat_key_file`, in Settings > SHELL & AI. Nothing is kept on disk.

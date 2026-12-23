@@ -19,7 +19,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Bar: four sides, styles, modules by choice | yes | left only | yes | done | | |
 | Bar: workspaces, title, clock, media, tray, load, network, battery | yes | yes | yes | done | | |
 | Bar: privacy (microphone, camera or screen in use) | yes | no | yes | done | | |
-| Bar: user-defined module (command) | no | no | yes | missing | S | 3 |
+| Bar: user-defined module (command) | no | no | yes | done | | |
 | Bar: hide and show by key | yes | yes | yes | done: `alt+b` | | |
 | Taskbar / dock with pinned programs | yes | no | yes | done: `[shell.dock]`, and `tasks` for the bar | | |
 | Launcher: programs by use, calculator, clipboard, emoji, commands | yes | yes | yes | done | | |

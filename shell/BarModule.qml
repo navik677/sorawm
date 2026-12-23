@@ -14,7 +14,19 @@ Loader {
         cpu, memory, battery, brightness, volume, network, messages, theme, settings, power
     })
     visible: item?.shown ?? false
-    sourceComponent: all[modelData] ?? null
+    sourceComponent: all[modelData] ?? own
+    Component {
+        id: own
+        BarItem {
+            shown: value !== ""
+            word: Custom.option(module.modelData, "word")
+            icon: Custom.option(module.modelData, "icon")
+            value: Custom.texts[module.modelData] ?? ""
+            maximumWidth: 240
+            button: Custom.option(module.modelData, "click") !== ""
+            onClicked: Custom.click(module.modelData)
+        }
+    }
 
     component Moves: Transition {
         // Also finishes an `add` it interrupts.

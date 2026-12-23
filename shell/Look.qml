@@ -37,7 +37,7 @@ Singleton {
     readonly property int always: whole("workspaces_shown", 0, 9, 0)
 
     /// What the bar can show, with names for the settings.
-    readonly property var modules: ({
+    readonly property var modules: Object.assign(Custom.names.reduce((all, name) => { all[name] = name + " (own)"; return all; }, {}), {
         launcher: "Launcher", workspaces: "Workspaces", title: "Window title", media: "Music", date: "Date", clock: "Clock",
         weather: "Weather", tray: "Tray", recorder: "Recording", privacy: "Microphone, camera, screen in use", tasks: "Programs", awake: "Stay awake", night: "Night light", keyboard: "Keyboard", profile: "Power profile", ai: "AI",
         cpu: "Processor", memory: "Memory", battery: "Battery", brightness: "Brightness", volume: "Volume",
