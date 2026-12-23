@@ -513,13 +513,18 @@ clock = "HH:mm"
 date = "ddd dd MMM"
 left = "workspaces title"
 middle = "date clock"
-right = "tray recorder awake night keyboard profile ai cpu memory battery brightness volume network messages power"
+right = "tray recorder privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
 # also: launcher media weather theme settings
 
 [shell]
 notifications = "top-right"   # top-left, bottom-left, bottom-right
 osd = "bottom"                # or top
 launcher = "bottom"           # top, center
+
+[shell.dock]             # pinned and running programs; also the bar module `tasks`
+show = "never"           # auto: at the lower edge; always
+size = 40
+pinned = "firefox foot"  # desktop ids; right click on an icon pins it
 ```
 
 ### Changing settings from programs: overrides.toml

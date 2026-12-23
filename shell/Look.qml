@@ -39,7 +39,7 @@ Singleton {
     /// What the bar can show, with names for the settings.
     readonly property var modules: ({
         launcher: "Launcher", workspaces: "Workspaces", title: "Window title", media: "Music", date: "Date", clock: "Clock",
-        weather: "Weather", tray: "Tray", recorder: "Recording", awake: "Stay awake", night: "Night light", keyboard: "Keyboard", profile: "Power profile", ai: "AI",
+        weather: "Weather", tray: "Tray", recorder: "Recording", privacy: "Microphone, camera, screen in use", tasks: "Programs", awake: "Stay awake", night: "Night light", keyboard: "Keyboard", profile: "Power profile", ai: "AI",
         cpu: "Processor", memory: "Memory", battery: "Battery", brightness: "Brightness", volume: "Volume",
         network: "Network", messages: "Messages", theme: "Light / dark", settings: "Settings", power: "Power"
     })
@@ -47,7 +47,7 @@ Singleton {
     readonly property var usual: ({
         left: "workspaces title",
         middle: "date clock",
-        right: "tray recorder awake night keyboard profile ai cpu memory battery brightness volume network messages power"
+        right: "tray recorder privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
     })
     /// Group -> names. A name counts once, where it comes first.
     readonly property var order: {
@@ -60,6 +60,13 @@ Singleton {
             });
         return found;
     }
+
+    /// "never", "auto" (comes when the pointer is at the edge) or "always".
+    readonly property var docks: ["never", "auto", "always"]
+    readonly property string dock: one("shell.dock.show", docks, "never")
+    readonly property int dockSize: Math.round(Math.max(24, Math.min(96, Theme.number("shell.dock", "size", 40))))
+    /// Desktop ids of programs that are always there.
+    readonly property var pinned: text("shell.dock.pinned", "").split(/[\s,]+/).filter((id, at, all) => id && all.indexOf(id) === at)
 
     readonly property string notifications: one("shell.notifications", corners, "top-right")
     readonly property string osd: one("shell.osd", ["top", "bottom"], "bottom")

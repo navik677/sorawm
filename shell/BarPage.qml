@@ -56,6 +56,12 @@ ColumnLayout {
         }
     }
     Card {
+        title: "DOCK"
+        Setting { name: "Dock"; detail: "AUTO: at the lower edge"; keys: ["shell.dock.show"]; Pick { key: "shell.dock.show"; names: Look.docks; now: Look.dock } }
+        Setting { visible: Look.dock !== "never"; name: "Size"; keys: ["shell.dock.size"]; Slide { key: "shell.dock.size"; from: 24; to: 96; fallback: 40; unit: " px" } }
+        Setting { visible: Look.dock !== "never"; name: "Pinned programs"; detail: "Right click in the dock pins"; keys: ["shell.dock.pinned"]; Field { value: Config.value("shell.dock.pinned", ""); hint: "firefox foot"; onAccepted: text => Config.set("shell.dock.pinned", text) } }
+    }
+    Card {
         title: "WHAT IS ON IT"
         RowLayout {
             Layout.fillWidth: true

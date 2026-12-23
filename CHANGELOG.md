@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Dock** with pinned and running programs, always there or when the pointer touches the lower edge (`[shell.dock]`, Settings > BAR,
+  `sora-shell dock`); the same icons as the bar module `tasks`.
+- The bar tells when a program uses the microphone or a camera, or sees the screen; a click names it.
 - **All keys at a glance** with `alt+/`; typing searches.
 - **Another wallpaper by itself** every so many minutes: `[wallpaper] change_every`, in Settings > APPEARANCE.
 - **Pinned windows**: `alt+p`, `sora-cli togglepin` or `pinned = true` in a `[[window_rule]]` keep a floating window on the screen on every workspace.

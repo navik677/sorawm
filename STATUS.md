@@ -42,6 +42,8 @@ size). One commit per feature; no push, no merge.
 - Gestures: only tested with made-up events. `pinch` is a command of the user's config, never of a preset.
 - Wi-Fi with a wrong password was tested with a made-up network, VPN and hidden networks with a real NetworkManager without devices.
   A VPN that asks for a password needs it saved in NetworkManager: the shell does not ask.
+- The privacy sign knows what goes through PipeWire: a program that opens the camera device itself, or records through
+  `wlr-screencopy` like `wf-recorder`, is not told.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

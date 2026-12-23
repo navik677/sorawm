@@ -15,6 +15,8 @@ Singleton {
     /// The bar by key: the other way round than the settings say.
     property bool barFlipped: false
     readonly property bool bar: Look.bar !== barFlipped
+    /// The hidden dock, called by key.
+    property bool dock: false
     /// What the launcher starts with.
     property string query: ""
     /// The settings window is open; it is a window and no panel.

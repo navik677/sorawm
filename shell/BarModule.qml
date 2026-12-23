@@ -10,7 +10,7 @@ Loader {
     /// Space for the window title.
     property real room: 300
     readonly property var all: ({
-        launcher, workspaces, title, media, date, clock, weather, tray, recorder, awake, night, keyboard, profile, ai,
+        launcher, workspaces, title, media, date, clock, weather, tray, recorder, privacy, tasks, awake, night, keyboard, profile, ai,
         cpu, memory, battery, brightness, volume, network, messages, theme, settings, power
     })
     visible: item?.shown ?? false
@@ -142,6 +142,21 @@ Loader {
             }
         }
     }
+    // A program listens, films, or sees the screen.
+    Component {
+        id: privacy
+        BarItem {
+            readonly property var used: Privacy.used
+            shown: used.length > 0
+            word: used.map(use => use.word).join(" ")
+            icon: used.map(use => use.icon).join(" ")
+            on: true
+            tint: Theme.alert
+            // Who it is.
+            onClicked: Privacy.tell()
+        }
+    }
+    Component { id: tasks; Tasks { readonly property bool shown: count > 0; size: Look.size - 6; vertical: Look.vertical } }
     Component { id: awake; BarItem { shown: Sora.awake; word: "AWAKE"; icon: "\uf0f4"; on: true; onClicked: Sora.call("awake", "off") } }
     Component { id: night; BarItem { shown: Sora.nightMode !== "off"; word: Look.vertical ? "WRM" : "WARM"; icon: "\uf0eb"; on: Sora.night; onClicked: Sora.call("nightlight", "toggle") } }
     Component { id: recorder; BarItem { shown: Recorder.running; word: "REC"; value: Look.vertical ? "" : Math.floor(Recorder.seconds / 60) + ":" + String(Recorder.seconds % 60).padStart(2, "0"); icon: "\uf111"; on: true; tint: Theme.alert; onClicked: Recorder.toggle() } }
