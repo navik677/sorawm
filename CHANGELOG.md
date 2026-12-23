@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Graphics card** in the left panel, for AMD and Intel.
 - **Own modules on the bar**: `[shell.module.NAME]` shows what a command says, every so many seconds or whenever it says something.
 - **Answer in the notification**, for programs that offer it (chat programs, KDE Connect).
 - **Chat with a language model** (`alt+i`, `sora-shell toggle chat`): a server on this computer that speaks OpenAI's protocol (llama.cpp,

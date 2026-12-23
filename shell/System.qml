@@ -16,6 +16,9 @@ Singleton {
     property real memoryTotal: 0
     property int disk: -1
     property int temperature: -1
+    /// Percent; negative when the driver does not tell.
+    property int gpu: -1
+    property real slept: -1
     /// 0..1, negative without a backlight.
     property real brightness: -1
     property int uptime: 0
@@ -174,7 +177,10 @@ rx=$((rx + $(cat "$d/statistics/rx_bytes"))); tx=$((tx + $(cat "$d/statistics/tx
 echo "rx=$rx"; echo "tx=$tx"
 df -P / | awk 'NR==2{print "disk=" $5+0}'
 for h in /sys/class/hwmon/*; do case $(cat "$h/name") in
-coretemp|k10temp|zenpower|cpu_thermal) echo "temp=$(cat "$h/temp1_input")"; break;; esac; done 2>/dev/null`]
+coretemp|k10temp|zenpower|cpu_thermal) echo "temp=$(cat "$h/temp1_input")"; break;; esac; done 2>/dev/null
+# amdgpu says how busy it is, Intel how long it slept.
+for g in /sys/class/drm/card*/device/gpu_busy_percent; do [ -r "$g" ] && echo "gpu=$(cat "$g")" && exit; done 2>/dev/null
+for g in /sys/class/drm/card*/gt/gt0/rc6_residency_ms; do [ -r "$g" ] && echo "slept=$(cat "$g")" && exit; done 2>/dev/null`]
         stdout: StdioCollector {
             onStreamFinished: {
                 const n = {};
@@ -194,6 +200,12 @@ coretemp|k10temp|zenpower|cpu_thermal) echo "temp=$(cat "$h/temp1_input")"; brea
                     system.sentHistory = system.remember(system.sentHistory, system.sent);
                 }
                 system.traffic = { rx: n.rx, tx: n.tx, time: now };
+                if (n.gpu !== undefined) system.gpu = n.gpu;
+                else if (n.slept !== undefined) {
+                    const awake = (n.uptime - system.uptime) * 1000;
+                    if (system.slept >= 0 && awake > 0) system.gpu = Math.max(0, Math.min(100, Math.round((1 - (n.slept - system.slept) / awake) * 100)));
+                    system.slept = n.slept;
+                }
                 system.uptime = n.uptime;
                 system.load = n.load;
                 system.lastTotal = n.total;

@@ -27,7 +27,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Launcher: web search, actions of the desktop entry, shell actions | yes | partly | yes | done | | |
 | Overview of all workspaces with live windows, drag between them | yes | no | yes (window switcher) | done: `overview.rs` | | |
 | Dashboard: load, traffic, processes | yes | yes | yes | done | | |
-| Dashboard: GPU | no | yes | yes | missing | S | 3 |
+| Dashboard: GPU | no | yes | yes | done for amdgpu and Intel; NVIDIA has no file to read | | |
 | Control center: Wi-Fi, Bluetooth, sliders, quiet, record, theme | yes | yes | yes | done | | |
 | Control center: night light, keep awake, power profile, microphone, screenshot, colour picker, airplane, game mode | yes | yes | yes | done | | |
 | Notifications: popups, actions, list, quiet, critical | yes | yes | yes | done | | |

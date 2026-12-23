@@ -29,6 +29,7 @@ Drawer {
                 title: "SYSTEM"
                 Graph { Layout.fillWidth: true; values: System.cpuHistory; most: 100 }
                 Meter { name: "CPU"; value: System.cpu / 100; warn: System.cpu > 90 }
+                Meter { visible: System.gpu >= 0; name: "GPU"; value: System.gpu / 100; warn: System.gpu > 95 }
                 Meter { name: "MEM"; value: System.memoryTotal ? System.memoryUsed / System.memoryTotal : 0; text: System.memoryUsed.toFixed(1) + "G"; warn: value > 0.9 }
                 Meter { visible: System.disk >= 0; name: "DISK"; value: System.disk / 100; warn: System.disk > 90 }
                 Meter { visible: System.temperature >= 0; name: "TEMP"; value: System.temperature / 100; text: System.temperature + "°"; warn: System.temperature > 85 }
