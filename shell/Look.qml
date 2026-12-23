@@ -39,7 +39,7 @@ Singleton {
     /// What the bar can show, with names for the settings.
     readonly property var modules: Object.assign(Custom.names.reduce((all, name) => { all[name] = name + " (own)"; return all; }, {}), {
         launcher: "Launcher", workspaces: "Workspaces", title: "Window title", media: "Music", date: "Date", clock: "Clock",
-        weather: "Weather", tray: "Tray", recorder: "Recording", privacy: "Microphone, camera, screen in use", tasks: "Programs", awake: "Stay awake", night: "Night light", keyboard: "Keyboard", profile: "Power profile", ai: "AI",
+        weather: "Weather", tray: "Tray", recorder: "Recording", timer: "Timer", privacy: "Microphone, camera, screen in use", tasks: "Programs", awake: "Stay awake", night: "Night light", keyboard: "Keyboard", profile: "Power profile", ai: "AI",
         cpu: "Processor", memory: "Memory", battery: "Battery", brightness: "Brightness", volume: "Volume",
         network: "Network", messages: "Messages", theme: "Light / dark", settings: "Settings", power: "Power"
     })
@@ -47,7 +47,7 @@ Singleton {
     readonly property var usual: ({
         left: "workspaces title",
         middle: "date clock",
-        right: "tray recorder privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
+        right: "tray recorder timer privacy awake night keyboard profile ai cpu memory battery brightness volume network messages power"
     })
     /// Group -> names. A name counts once, where it comes first.
     readonly property var order: {
@@ -68,6 +68,9 @@ Singleton {
     /// Desktop ids of programs that are always there.
     readonly property var pinned: text("shell.dock.pinned", "").split(/[\s,]+/).filter((id, at, all) => id && all.indexOf(id) === at)
 
+    /// The clock on the wallpaper.
+    readonly property var desktops: ["none", "center"].concat(corners)
+    readonly property string desktop: one("shell.desktop_clock", desktops, "none")
     readonly property string notifications: one("shell.notifications", corners, "top-right")
     readonly property string osd: one("shell.osd", ["top", "bottom"], "bottom")
     readonly property string launcher: one("shell.launcher", ["top", "center", "bottom"], "bottom")

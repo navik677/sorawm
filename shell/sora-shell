@@ -1,7 +1,7 @@
 #!/bin/sh
 # sora-shell                 start the shell
 # sora-shell toggle PANEL    launcher, clipboard, emoji, calculator, web, commands,
-#                            dashboard, sidebar, top, session, keys, chat, settings; or theme: light/dark
+#                            dashboard, sidebar, top, session, keys, chat, desk, settings; or theme: light/dark
 # sora-shell snip [WHAT]     choose a part of the screen: copy, edit, text, qr, record,
 #                            colour; or at once: window, screen
 # sora-shell bar             hide the bar, or show it again

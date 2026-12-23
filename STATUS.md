@@ -306,3 +306,11 @@ size). One commit per feature; no push, no merge.
   XWayland, `wlr-screencopy`, blur and rounded corners are implemented).
 - [ ] wlcs conformance gate re-run on a machine with the wlcs binary (last run:
   alpha 0.1, 121 passed + 5 expected failures).
+
+### Where to go on (2026-12-23)
+
+- `shell/Bars.qml` and its line in `shell/Top.qml` (audio visualiser through `cava`) are
+  **not committed and do not work yet**: the same configuration works in a terminal, but
+  in the nested shell no `cava` process is there and the bars stay flat.
+- Then: the other rows of priority 3 in `docs/PARITY.md`, README and its translations for
+  the desk panel and `desktop_clock`, HANDOFF, and phase 3 (every panel in every preset).

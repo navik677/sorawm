@@ -118,6 +118,10 @@ ColumnLayout {
         Setting { name: "Order"; keys: Look.groups.map(group => "shell.bar." + group); Label { text: keys.some(key => Config.changed(key)) ? "Changed" : "As in config.toml"; color: Theme.muted; font.bold: false; readonly property var keys: Look.groups.map(group => "shell.bar." + group) } }
     }
     Card {
+        title: "WALLPAPER"
+        Setting { name: "Clock on it"; detail: "With date and weather"; keys: ["shell.desktop_clock"]; Pick { key: "shell.desktop_clock"; names: Look.desktops; now: Look.desktop } }
+    }
+    Card {
         title: "POPUPS"
         Setting { name: "Notifications"; keys: ["shell.notifications"]; Pick { key: "shell.notifications"; names: Look.corners; now: Look.notifications } }
         Setting { name: "Volume, brightness…"; keys: ["shell.osd"]; Pick { key: "shell.osd"; names: ["top", "bottom"]; now: Look.osd } }

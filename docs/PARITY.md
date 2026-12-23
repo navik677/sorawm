@@ -44,14 +44,14 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Clipboard history: pictures, delete, wipe | yes | yes | yes | done | | |
 | Calendar | yes | yes | yes | done | | |
 | Calendar: events (ics) | no | no | yes | missing | M | 3 |
-| To-do list, timer, notes | yes | no | plugin | missing | M | 3 |
+| To-do list, timer, notes | yes | no | plugin | done: `alt+u` | | |
 | Weather | yes | yes | yes | done | | |
 | Tray with menus | yes | yes | yes | done | | |
 | AI chat | yes | no | plugin | done: OpenAI's protocol, local or OpenRouter; no attachments or tools | | |
 | Translator | yes | no | plugin | missing | S | 3 |
 | Cheat sheet of the keys | yes | no | no | done: `alt+/` | | |
 | On-screen keyboard | yes | no | no | missing; needs virtual-keyboard-v1 | L | 3 |
-| Desktop widgets (clock, weather, media) | yes | yes | yes | missing | M | 3 |
+| Desktop widgets (clock, weather, media) | yes | yes | yes | partial: clock, date and weather; no media, not movable | M | 3 |
 | Screen corners, hot corners | yes | yes | yes | done as edges | | |
 | Anime browser, periodic table, crosshair, FPS limiter | yes | no | no | no: not a part of a desktop | | |
 | Plugins | no | no | yes | no: IPC, `sora-cli subscribe` and the custom module are the interface | | |

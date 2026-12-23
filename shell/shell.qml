@@ -13,6 +13,7 @@ ShellRoot {
             required property var modelData
             Bar { screen: each.modelData }
             Dock { screen: each.modelData }
+            Desktop { screen: each.modelData }
             Edge { screen: each.modelData; opens: "dashboard" }
             Edge { screen: each.modelData; opens: "sidebar"; edge: "right" }
             Edge { screen: each.modelData; opens: "top"; edge: "top" }
@@ -22,6 +23,7 @@ ShellRoot {
     Sidebar {}
     Top {}
     ChatPanel {}
+    DeskPanel {}
     Launcher {}
     Session {}
     Share { id: share }

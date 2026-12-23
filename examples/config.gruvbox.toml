@@ -313,6 +313,13 @@ does = "Chat with a model"
 
 [[bind]]
 keys = "alt"
+key = "u"
+action = "spawn"
+command = "sora-shell toggle desk"
+does = "To do, notes, timer"
+
+[[bind]]
+keys = "alt"
 key = "p"
 action = "togglepin"
 

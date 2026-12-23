@@ -7,7 +7,7 @@ import QtQuick
 Singleton {
     id: panels
 
-    readonly property var names: ["launcher", "dashboard", "sidebar", "top", "session", "keys", "chat"]
+    readonly property var names: ["launcher", "dashboard", "sidebar", "top", "session", "keys", "chat", "desk"]
     property string current: ""
     /// Opened on purpose: stays until it is closed. A panel opened by touching
     /// the edge closes when the pointer leaves it.

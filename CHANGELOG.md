@@ -4,6 +4,8 @@
 
 ### Added
 
+- **To-do list, notes and timer** in a panel (`alt+u`), and the running timer on the bar.
+- **Clock on the wallpaper** with date and weather: `[shell] desktop_clock`, Settings > BAR.
 - **Zoom**: `alt+=` and `alt+-` magnify around the pointer (`zoomin`, `zoomout`, `sora-cli zoom 2`). Screenshots stay as they are.
 - **Graphics card** in the left panel, for AMD and Intel.
 - **Own modules on the bar**: `[shell.module.NAME]` shows what a command says, every so many seconds or whenever it says something.

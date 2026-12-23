@@ -129,6 +129,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("alt", "period", "Emoji", "sora-shell toggle emoji"),
     ("alt", "slash", "All keys", "sora-shell toggle keys"),
     ("alt", "i", "Chat with a model", "sora-shell toggle chat"),
+    ("alt", "u", "To do, notes, timer", "sora-shell toggle desk"),
     ("alt", "comma", "Settings", "sora-shell toggle settings"),
     ("alt", "escape", "Session menu", "sora-shell toggle session"),
     ("alt", "w", "Choose a wallpaper", "sora-wallpaper pick"),
