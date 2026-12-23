@@ -243,7 +243,6 @@ impl App {
             return Ok(());
         }
         self.state.game_mode = on;
-        self.state.set_awake(on);
         self.reload_config().inspect_err(|_| {
             // The file is broken: the effects can at least be switched off.
             if on {

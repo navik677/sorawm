@@ -4,7 +4,7 @@
 //! `GbmGlesBackend`, DrmOutputManager scanout (one `Head` for each display) and
 //! libinput for keyboard/pointer input. Selected with `SORA_BACKEND=drm` or `--drm`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use calloop::LoopHandle;
 use smithay::{
@@ -85,6 +85,31 @@ struct Head {
     lost: bool,
 }
 
+/// A wish to look which displays are plugged in.
+#[derive(Clone, Copy)]
+struct Rescan {
+    /// Ask the displays, not the kernel.
+    probe: bool,
+    since: Instant,
+}
+
+impl Rescan {
+    /// So long frames that are on their way are waited for. One to a display that
+    /// was pulled out may never arrive.
+    const PATIENCE: Duration = Duration::from_millis(300);
+
+    fn new(probe: bool) -> Self {
+        Self {
+            probe,
+            since: Instant::now(),
+        }
+    }
+
+    fn waits(&self) -> bool {
+        self.since.elapsed() < Self::PATIENCE
+    }
+}
+
 /// Live DRM backend state kept in `App`.
 pub struct DrmBackend {
     pub gpus: GpuManager<GbmBackend>,
@@ -94,8 +119,8 @@ pub struct DrmBackend {
     pub libinput: Libinput,
     /// Plugged in input devices, to configure them again.
     pub devices: Vec<smithay::reexports::input::Device>,
-    /// Look which displays are plugged in; true: ask the displays, not the kernel.
-    rescan: Option<bool>,
+    /// Look which displays are plugged in.
+    rescan: Option<Rescan>,
     /// Kept for VT switching.
     pub session: LibSeatSession,
     pub sources: Option<DrmSources>,
@@ -344,7 +369,7 @@ pub fn init(config: &Config) -> Result<DrmInit, Box<dyn std::error::Error>> {
             libinput: libinput_context,
             devices: Vec::new(),
             // The other displays, once there is a compositor to put them in.
-            rescan: Some(false),
+            rescan: Some(Rescan::new(false)),
             sources: Some(DrmSources {
                 device: device_notifier,
                 session: session_notifier,
@@ -394,19 +419,20 @@ impl DrmBackend {
         for head in &mut self.heads {
             head.mode_dirty = true;
         }
-        self.rescan.get_or_insert(false);
+        self.rescan.get_or_insert_with(|| Rescan::new(false));
     }
 
     /// Makes a screen for every display that was plugged in, and takes away those
     /// that are gone. Waits for frames that are on their way.
     pub fn follow_displays(&mut self, state: &mut Sora) {
-        if !self.active || self.heads.iter().any(|head| head.frame_pending) {
-            return;
-        }
-        let Some(probe) = self.rescan.take() else {
+        let Some(rescan) = self.rescan.filter(|_| self.active) else {
             return;
         };
-        let found = match connected(self.output_manager.device(), probe) {
+        if rescan.waits() && self.heads.iter().any(|head| head.frame_pending) {
+            return;
+        }
+        self.rescan = None;
+        let found = match connected(self.output_manager.device(), rescan.probe) {
             Ok(found) => found,
             Err(err) => {
                 tracing::warn!(err, "displays not read");
@@ -419,8 +445,13 @@ impl DrmBackend {
         let plugged = |head: &Head| found.iter().any(|info| info.handle() == head.connector);
         let mut changed = false;
         // Back again, maybe as another display: set up like a new one.
-        for head in &mut self.heads {
-            head.lost &= !plugged(head);
+        for head in self.heads.iter_mut().filter(|head| head.lost) {
+            if plugged(head) {
+                head.lost = false;
+                head.frame_pending = false;
+                head.mode_dirty = true;
+                changed = true;
+            }
         }
         // New ones first: the last screen can only go when there is another.
         for info in &found {
@@ -441,8 +472,17 @@ impl DrmBackend {
             if plugged(head) {
                 return true;
             }
+            if head.lost {
+                return true;
+            }
             changed = true;
             head.lost = !state.remove_screen(&head.screen);
+            if head.lost
+                && let Err(err) = head.output.with_compositor(|compositor| compositor.clear())
+            {
+                // Off, so that the first frame after its return turns it on again.
+                tracing::warn!(?err, "the last display was not turned off");
+            }
             head.lost
         });
         if changed {
@@ -604,7 +644,7 @@ impl DrmBackend {
                         if let (UdevEvent::Changed { .. }, RenderBackend::Drm(drm)) =
                             (event, &mut app.backend)
                         {
-                            drm.rescan = Some(true);
+                            drm.rescan = Some(Rescan::new(true));
                         }
                     })
                     .map_err(|err| err.to_string())
@@ -653,7 +693,7 @@ fn session_event(app: &mut App, event: SessionEvent) {
             }
             drm.active = true;
             // Displays may have come and gone meanwhile.
-            drm.rescan = Some(true);
+            drm.rescan = Some(Rescan::new(true));
             app.state.layout_dirty = true;
             app.state.full_damage = true;
         }
@@ -662,7 +702,9 @@ fn session_event(app: &mut App, event: SessionEvent) {
 
 /// Renders and queues a DRM frame for every screen with damage.
 pub fn render_frames(state: &mut Sora, drm: &mut DrmBackend, start: Instant, render_debug: bool) {
-    if !drm.active {
+    // No new frames while displays are looked for: with several of them there would
+    // always be one on its way.
+    if !drm.active || drm.rescan.is_some() {
         return;
     }
     let DrmBackend {

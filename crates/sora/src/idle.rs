@@ -144,7 +144,7 @@ impl Sora {
     /// Called from the compositor tick, at least once a second.
     pub fn tick_idle(&mut self, inhibited: bool) {
         let now = Instant::now();
-        if inhibited || self.idle.awake {
+        if inhibited || self.idle.awake || self.game_mode {
             // The time starts once the film is over. A screen that is already off
             // stays off: a page in the background must not light up the room.
             self.idle.reset(now);
@@ -234,6 +234,13 @@ mod tests {
         server.state.idle.last_input = long_ago;
         server.state.tick_idle(false);
         assert!(!server.state.screen_off());
+        // A game holds it back too, and leaves what the user chose alone.
+        server.state.set_awake(false);
+        server.state.game_mode = true;
+        server.state.idle.last_input = long_ago;
+        server.state.tick_idle(false);
+        assert!(!server.state.screen_off());
+        assert!(!server.state.idle.awake);
     }
 
     #[test]
