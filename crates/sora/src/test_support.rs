@@ -651,6 +651,7 @@ impl TestServer {
             touch_screens: 0,
             switcher: None,
             overview: None,
+            zoom: None,
             gesture: None,
             focus_history: Vec::new(),
             pointer_pos: smithay::utils::Point::from((0.0, 0.0)),

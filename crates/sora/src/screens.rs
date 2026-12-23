@@ -83,6 +83,7 @@ impl Sora {
     pub fn on_screen<R>(&mut self, index: usize, run: impl FnOnce(&mut Self) -> R) -> R {
         let overview = self.overview.take();
         let switcher = self.switcher.take();
+        let zoom = self.zoom.take();
         let hidden = mem::replace(&mut self.pointer_hidden, true);
         let moved = mem::take(&mut self.pointer_damage);
         self.swap_screen(index);
@@ -90,6 +91,7 @@ impl Sora {
         self.swap_screen(index);
         self.overview = overview;
         self.switcher = switcher;
+        self.zoom = zoom;
         self.pointer_hidden = hidden;
         self.pointer_damage = moved;
         result

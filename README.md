@@ -861,6 +861,7 @@ sent its `app_id` and title).
 | `toggleminimized` | — | Minimize / restore |
 | `focusnext` / `focusprev` | — | Cycle keyboard focus |
 | `overview` | — | All workspaces at once |
+| `zoomin` / `zoomout` | — | Magnify the screen around the pointer |
 | `switchernext` / `switcherprev` | — | Window switcher: live thumbnails of all windows while the modifier is held; release picks, `escape` cancels |
 | `swapnext` / `swapprev` | — | Swap the focused window with its neighbour |
 | `focusleft` / `focusright` / `focusup` / `focusdown` | — | Focus the nearest window in that direction |
@@ -973,6 +974,7 @@ verbatim:
 | `sora-cli activewindow` | `title WxH` | Focused window info (`none` if none) |
 | `sora-cli lock` | `ok` / `error: ...` | Start or restart the locker (never unlocks) |
 | `sora-cli output [NAME]` | `output name=eDP-1 size=… scale=… refresh=… rates=…` | A display, without a name the current one, and its refresh rates |
+| `sora-cli zoom [in\|out\|off\|N]` | `zoom 2.00` | Magnify around the pointer |
 | `sora-cli outputs` | `[{"name":"eDP-1","workspace":0,"focused":true,"x":0,…}]` | All screens as JSON, from left to right |
 | `sora-cli focusoutput [next\|prev\|NAME]` / `movetooutput …` | `ok` / `error: …` | Go to another screen / take the focused window there |
 | `sora-cli theme` | `theme mode=auto scheme=dark` | Theme mode and what it is now |

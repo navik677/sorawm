@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Zoom**: `alt+=` and `alt+-` magnify around the pointer (`zoomin`, `zoomout`, `sora-cli zoom 2`). Screenshots stay as they are.
 - **Graphics card** in the left panel, for AMD and Intel.
 - **Own modules on the bar**: `[shell.module.NAME]` shows what a command says, every so many seconds or whenever it says something.
 - **Answer in the notification**, for programs that offer it (chat programs, KDE Connect).

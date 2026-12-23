@@ -29,6 +29,7 @@ mod switcher;
 mod test_support;
 mod touch;
 mod xwayland;
+mod zoom;
 mod zwlr_toplevel;
 
 use std::{
@@ -325,6 +326,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         touch_screens: 0,
         switcher: None,
         overview: None,
+        zoom: None,
         gesture: None,
         focus_history: Vec::new(),
         pointer_pos: smithay::utils::Point::from((0.0, 0.0)),

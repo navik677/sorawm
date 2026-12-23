@@ -221,7 +221,7 @@ pub struct RenderResources {
     /// plain compositor path instead of producing an empty frame.
     pub programs: Option<ProgramSet>,
     pub backdrop: Option<BackdropCache>,
-    /// The whole picture, while the night light needs it.
+    /// The whole picture, while the night light or the zoom needs it.
     finished: Option<GlesTexture>,
     /// The last frame of one of several nested screens.
     nested: Option<(Size<i32, Physical>, GlesRenderbuffer)>,
@@ -284,6 +284,8 @@ pub struct PreparedScene {
     pub size: Size<i32, Physical>,
     /// The scene in one texture and what it is multiplied with.
     warm: Option<(GlesTexture, [f32; 3])>,
+    /// The part of it that is shown, magnified.
+    part: Option<Rectangle<f64, BufferCoords>>,
 }
 
 /// A full-screen render element used by the DRM output path; its `draw`
@@ -1654,6 +1656,7 @@ pub fn prepare_scene(
         programs,
         size,
         warm: None,
+        part: None,
     })
 }
 
@@ -1666,13 +1669,14 @@ pub fn warm_scene(
     scale: Scale<f64>,
 ) {
     let tint = state.night_tint();
+    let zoomed = state.zoomed_part(prepared.size);
     let Some(resources) = state.render_resources.as_mut() else {
         return;
     };
     let kept = resources.finished.take();
-    let (Some(tint), true) = (tint, prepared.programs.is_some()) else {
+    if (tint.is_none() && zoomed.is_none()) || prepared.programs.is_none() {
         return;
-    };
+    }
     let size = prepared.size;
     let draw = |renderer: &mut GlesRenderer| -> Result<GlesTexture, GlesError> {
         let mut texture = match kept {
@@ -1689,9 +1693,13 @@ pub fn warm_scene(
     match draw(renderer) {
         Ok(texture) => {
             resources.finished = Some(texture.clone());
-            prepared.warm = Some((texture, tint));
+            prepared.warm = Some((texture, tint.unwrap_or([1.0; 3])));
+            prepared.part = zoomed;
         }
-        Err(err) => warn_render_once(err, "night light failed; the picture stays as it is"),
+        Err(err) => warn_render_once(
+            err,
+            "night light or zoom failed; the picture stays as it is",
+        ),
     }
 }
 
@@ -1707,7 +1715,8 @@ pub fn draw_final(
             frame.clear(Color32F::BLACK, &[full]).and_then(|()| {
                 frame.render_texture_from_to(
                     texture,
-                    Rectangle::from_size(texture.size().to_f64()),
+                    (prepared.part)
+                        .unwrap_or_else(|| Rectangle::from_size(texture.size().to_f64())),
                     full,
                     &[full],
                     &[],
@@ -2148,6 +2157,7 @@ mod tests {
         let background = cache.base;
         let prepared = PreparedScene {
             warm: None,
+            part: None,
             scene,
             background: Some(background),
             blurred: None,

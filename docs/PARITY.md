@@ -70,7 +70,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Recording: whole screen | yes | yes | plugin | done | | |
 | Recording: region, sound | yes | yes | plugin | done | | |
 | Night light, by hand and by time | yes | no | yes | done | | |
-| Zoom | yes | no | no | missing | M | 3 |
+| Zoom | yes | no | no | done | | |
 | Brightness of external displays (ddcutil) | yes | yes | yes | missing | S | 3 |
 
 ## Look

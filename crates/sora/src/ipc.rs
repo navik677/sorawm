@@ -494,6 +494,20 @@ fn process(state: &mut Sora, request: &str) -> String {
                 false => "error: no such other screen".to_string(),
             }
         }
+        "zoom" => {
+            match parts.next() {
+                None => {}
+                Some("in") => state.zoom_step(true),
+                Some("out") => state.zoom_step(false),
+                Some("off") => state.set_zoom(1.0),
+                Some(level) => match level.parse() {
+                    Ok(level) => state.set_zoom(level),
+                    Err(_) => return "error: zoom needs in|out|off or a number".to_string(),
+                },
+            }
+            let target = state.zoom.as_ref().map_or(1.0, |zoom| zoom.target);
+            format!("zoom {target:.2}")
+        }
         "overview" => {
             let open = (state.overview.as_ref()).is_some_and(|overview| overview.open());
             match (parts.next(), open) {

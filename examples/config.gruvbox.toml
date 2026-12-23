@@ -194,6 +194,17 @@ keys = "alt"
 key = "o"
 action = "overview"
 
+# Magnify around the pointer.
+[[bind]]
+keys = "alt"
+key = "equal"
+action = "zoomin"
+
+[[bind]]
+keys = "alt"
+key = "minus"
+action = "zoomout"
+
 [[bind]]
 keys = "alt"
 key = "tab"

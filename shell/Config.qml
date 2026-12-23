@@ -20,7 +20,7 @@ Singleton {
     property var binds: []
     /// What it does, in words.
     readonly property var words: ({
-        close: "Close the window", togglefloating: "Float or tile", togglepin: "On all workspaces", focusoutput: "Next screen", movetooutput: "Window to the next screen", togglefullscreen: "Full screen",
+        close: "Close the window", togglefloating: "Float or tile", togglepin: "On all workspaces", zoomin: "Magnify", zoomout: "Magnify less", focusoutput: "Next screen", movetooutput: "Window to the next screen", togglefullscreen: "Full screen",
         toggleminimized: "Minimise", togglemaximized: "Maximise", togglepseudo: "Own size in the tile", togglesplit: "Turn the split",
         layoutnext: "Next layout", exit: "Log out", lock: "Lock", overview: "Overview", switchernext: "Switch window", switcherprev: "Switch window, back",
         focusprev: "Previous window", focusnext: "Next window", swapprev: "Swap with the previous", swapnext: "Swap with the next",

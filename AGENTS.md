@@ -68,6 +68,7 @@ crates/
     night.rs              night light: schedule, colour temperature, fade
     idle.rs               [idle]: lock, screen off, suspend, `awake`
     idle_notify.rs        ext-idle-notify
+    zoom.rs               magnifies the screen around the pointer
     screens.rs            several screens: the current one, crossing, places, unplugging
     overview.rs           all workspaces at once, zoom, dragging windows between them
     gestures.rs           touchpad: swipe, pinch; the rest goes to the programs

@@ -598,6 +598,8 @@ pub struct Sora {
     pub gesture: Option<crate::gestures::Gesture>,
     /// The open overview.
     pub overview: Option<crate::overview::Overview>,
+    /// How much the current screen is magnified; see `zoom.rs`.
+    pub zoom: Option<crate::anim::Spring>,
     /// Windows in the order they last had the focus, the latest at the end.
     pub focus_history: Vec<WindowId>,
     /// Number of touch screens plugged in.

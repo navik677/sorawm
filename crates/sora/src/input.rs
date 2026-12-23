@@ -191,6 +191,8 @@ fn handle_keybind(state: &mut Sora, code: u32) -> bool {
             state.cycle_focus(delta, serial);
         }
         config::Action::Overview => state.toggle_overview(),
+        config::Action::ZoomIn => state.zoom_step(true),
+        config::Action::ZoomOut => state.zoom_step(false),
         config::Action::SwitcherNext => state.switcher_step(1),
         config::Action::SwitcherPrev => state.switcher_step(-1),
         config::Action::SwapNext | config::Action::SwapPrev => {
@@ -268,6 +270,8 @@ pub fn pointer_motion(
     state.pointer_pos = logical;
     state.pointer_hidden = false;
     state.pointer_damage = true;
+    // The picture follows the pointer.
+    state.full_damage |= state.zoom.is_some();
     if state.switcher.is_some() {
         state.switcher_hover(logical);
     } else if state.overview_takes(logical) {

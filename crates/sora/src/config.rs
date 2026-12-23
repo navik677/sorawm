@@ -93,6 +93,8 @@ pub enum Action {
     SwitcherPrev,
     /// All workspaces at once.
     Overview,
+    ZoomIn,
+    ZoomOut,
     ToggleFloating,
     /// Keep the window on the screen on every workspace.
     TogglePin,
@@ -937,6 +939,8 @@ fn parse_bind(table: &toml_edit::Table) -> Option<Bind> {
         "workspaceprev" => Action::WorkspacePrev,
         "exit" => Action::Exit,
         "overview" => Action::Overview,
+        "zoomin" => Action::ZoomIn,
+        "zoomout" => Action::ZoomOut,
         "switchernext" => Action::SwitcherNext,
         "switcherprev" => Action::SwitcherPrev,
         "focusnext" => Action::FocusNext,

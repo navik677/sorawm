@@ -511,6 +511,7 @@ impl Sora {
         self.step_night(dt);
         let mut changed = self.step_switcher(dt);
         changed |= self.step_overview(dt);
+        changed |= self.step_zoom(dt);
         let animations = self.config.animations;
         let focused = self.focused;
         for entry in &mut self.windows {
@@ -594,6 +595,7 @@ impl Sora {
                 &screen.layer_fx,
             )
         }) || self.night_fading()
+            || self.zoom.as_ref().is_some_and(|zoom| !zoom.settled())
             || self.switcher.as_ref().is_some_and(|s| s.visibility() < 1.0)
             || (self.overview.as_ref()).is_some_and(|o| !o.zoom.settled() || !o.open())
             || !self.closing.is_empty()
