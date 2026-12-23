@@ -45,6 +45,12 @@ ColumnLayout {
             Box { implicitHeight: 26; text: "CHOOSE…"; onClicked: Quickshell.execDetached(["sora-wallpaper", "pick"]) }
             Box { implicitHeight: 26; text: "RANDOM"; onClicked: Quickshell.execDetached(["sora-wallpaper", "random"]) }
         }
+        Setting {
+            name: "Another one by itself"
+            detail: "From the folder of the wallpapers"
+            keys: ["wallpaper.change_every"]
+            Choice { options: [[0, "NEVER"], [10, "10 MIN"], [60, "1 H"], [1440, "1 DAY"]].map(([minutes, text]) => ({ text: text, value: minutes })); value: Config.value("wallpaper.change_every", 0); onChosen: value => Config.set("wallpaper.change_every", value) }
+        }
         Repeater {
             model: ["light", "dark"]
             Setting {

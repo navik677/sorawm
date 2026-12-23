@@ -209,6 +209,7 @@ exec-once = [
 directory = "~/Pictures/Wallpapers"
 default = "~/Pictures/wallpaper.png"   # until something is chosen
 # theme = false                        # change only the picture
+# change_every = 60                    # minutes; another one from the folder
 # Runs after every change; $WALLPAPER is the picture.
 # on_change = "notify-send \"$WALLPAPER\""
 

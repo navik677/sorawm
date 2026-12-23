@@ -2,6 +2,7 @@
 // Start it with `sora-shell`; `sora-shell toggle launcher` talks to it.
 import Quickshell
 import Quickshell.Io
+import QtQuick
 
 ShellRoot {
     Bar {}
@@ -13,10 +14,19 @@ ShellRoot {
     Top {}
     Launcher {}
     Session {}
+    Keyboard {}
     Popups {}
     Osd {}
     Polkit {}
     Snip {}
+    // Another wallpaper from the folder now and then.
+    Timer {
+        readonly property int minutes: Math.max(0, Theme.number("wallpaper", "change_every", 0))
+        interval: Math.min(minutes, 10080) * 60000
+        repeat: true
+        running: minutes > 0 && !Sora.game
+        onTriggered: Quickshell.execDetached(["sora-wallpaper", "random"])
+    }
     LazyLoader { active: Panels.settings; Settings {} }
 
     IpcHandler {

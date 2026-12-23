@@ -49,7 +49,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Tray with menus | yes | yes | yes | done | | |
 | AI chat | yes | no | plugin | missing (limits and status only) | M | 2 |
 | Translator | yes | no | plugin | missing | S | 3 |
-| Cheat sheet of the keys | yes | no | no | partial: a page of the settings | S | 2 |
+| Cheat sheet of the keys | yes | no | no | done: `alt+/` | | |
 | On-screen keyboard | yes | no | no | missing; needs virtual-keyboard-v1 | L | 3 |
 | Desktop widgets (clock, weather, media) | yes | yes | yes | missing | M | 3 |
 | Screen corners, hot corners | yes | yes | yes | done as edges | | |
@@ -78,7 +78,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Feature | ii | cae | noc | sora | Size | Prio |
 |---|---|---|---|---|---|---|
 | Wallpaper: picker, video, restore | yes | yes | yes | done | | |
-| Wallpaper: random, change by time | yes | yes | yes | missing | S | 2 |
+| Wallpaper: random, change by time | yes | yes | yes | done | | |
 | Colours from the wallpaper: borders, shell, lock, kitty, fuzzel, btop, dunst | yes | yes | yes | done | | |
 | Colours for GTK 3/4 | yes | yes | yes | done: `sora-wallpaper apps on gtk`; programs that run keep the old ones | | |
 | Colours for Qt 5/6 (KDE, qt6ct) | yes | yes | yes | done with qt5ct and qt6ct | | |

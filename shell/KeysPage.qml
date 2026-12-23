@@ -44,7 +44,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 2
         Repeater {
-            model: Config.binds.filter(bind => (bind.combination + " " + bind.does).toLowerCase().includes(filter.text.trim().toLowerCase()))
+            model: Config.binds.filter(bind => (bind.combination + " " + bind.does + " " + Config.explain(bind)).toLowerCase().includes(filter.text.trim().toLowerCase()))
                 .sort((a, b) => b.changed - a.changed)
             Rectangle {
                 id: row
@@ -56,7 +56,7 @@ ColumnLayout {
                 color: over.containsMouse || waits ? Theme.surface : "transparent"
                 Behavior on color { Tint {} }
                 Label { id: keys; anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter } width: 240; text: row.waits ? "PRESS KEYS…" : page.show(row.modelData.combination); color: row.waits ? Theme.alert : Theme.accent }
-                Label { anchors { left: keys.right; leftMargin: 12; right: mark.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: row.modelData.does; maximumLineCount: 1; font.bold: false }
+                Label { anchors { left: keys.right; leftMargin: 12; right: mark.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: Config.explain(row.modelData); maximumLineCount: 1; font.bold: false }
                 Label { id: mark; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: row.modelData.changed ? "changed" : ""; color: Theme.muted; font { pixelSize: 11; bold: false } }
                 MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; onClicked: { page.recording = row.modelData.combination; listener.forceActiveFocus(); } }
             }

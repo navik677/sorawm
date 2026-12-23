@@ -18,6 +18,21 @@ Singleton {
     property var overrides: ({})
     /// { combination, does, action, changed }
     property var binds: []
+    /// What it does, in words.
+    readonly property var words: ({
+        close: "Close the window", togglefloating: "Float or tile", togglepin: "On all workspaces", togglefullscreen: "Full screen",
+        toggleminimized: "Minimise", togglemaximized: "Maximise", togglepseudo: "Own size in the tile", togglesplit: "Turn the split",
+        layoutnext: "Next layout", exit: "Log out", lock: "Lock", overview: "Overview", switchernext: "Switch window", switcherprev: "Switch window, back",
+        focusprev: "Previous window", focusnext: "Next window", swapprev: "Swap with the previous", swapnext: "Swap with the next",
+        focusleft: "Window to the left", focusright: "Window to the right", focusup: "Window above", focusdown: "Window below",
+        swapleft: "Swap left", swapright: "Swap right", swapup: "Swap up", swapdown: "Swap down", resize: "Resize",
+        workspacenext: "Next workspace", workspaceprev: "Previous workspace", togglespecial: "Special workspace", movetospecial: "To the special workspace"
+    })
+    function explain(bind) {
+        const place = bind.does.match(/^(moveto)?workspace (\d+)$/);
+        if (place) return (place[1] ? "Window to workspace " : "Workspace ") + (Number(place[2]) + 1);
+        return words[bind.does] ?? bind.does;
+    }
     /// Key code -> name.
     property var keys: ({})
     property var presets: []

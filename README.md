@@ -581,8 +581,8 @@ only for you; `[shell] notification_history = false` keeps nothing.
 
 `sora-shell` is also the notification daemon, so do not start dunst or mako with it.
 For binds: `sora-shell toggle PANEL` with `launcher`, `clipboard`, `emoji`,
-`calculator`, `web`, `commands`, `top`, `dashboard` (left), `sidebar` (right) or `session`; also
-`sora-shell quiet`, `clear`, `record`, `close` and `snip`.
+`calculator`, `web`, `commands`, `top`, `dashboard` (left), `sidebar` (right), `session` or `keys`; also
+`sora-shell bar`, `player`, `quiet`, `clear`, `record`, `close` and `snip`.
 
 `sora-shell snip` freezes the screen to choose a part of it: drag a region, click a window
 (arrow keys go through them), or press Enter for everything. The row at the bottom, or Tab, says what
@@ -870,6 +870,8 @@ standalone session via `[[bind]]` entries.
 | `ctrl alt` + `l` | lock the session / restart a crashed locker |
 | `alt` + `d`, `c`, `period` | launcher, clipboard, emoji |
 | `alt` + `a` / `t` / `s` | left, top, right panel |
+| `alt` + `/` | all keys |
+| `alt` + `p` | keep the window on every workspace |
 | `alt` + `b` | hide or show the bar |
 | `alt` + `comma`, `escape` | settings, session menu |
 | `alt` + `w` / `alt shift` + `w` | choose a wallpaper, take a random one |
