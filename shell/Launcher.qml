@@ -308,7 +308,7 @@ Drawer {
                 else if (event.key === Qt.Key_PageDown) list.currentIndex = Math.min(list.count - 1, list.currentIndex + launcher.rows);
                 else event.accepted = false;
             }
-            Label { visible: !search.text; text: "Search   = calc   ; clipboard   : emoji   > commands   ? web   @ translate"; color: Theme.muted; width: parent.width; font { pixelSize: 14; bold: false } }
+            Label { visible: !search.text; text: "Search  =calc  ;copied  :emoji  >run  ?web  @translate"; color: Theme.muted; width: parent.width; font { pixelSize: 14; bold: false } }
         }
     }
 }

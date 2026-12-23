@@ -9,6 +9,7 @@ Box {
     property bool shown: true
 
     flat: Look.style !== "boxes"
+    bare: Look.style === "plain"
     padding: Look.vertical ? 2 : 6
     implicitWidth: Look.vertical ? Look.size - 6 : Math.min(maximumWidth, label.implicitWidth + 14)
     implicitHeight: Look.vertical ? label.implicitHeight + 8 : Look.size - 6

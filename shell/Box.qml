@@ -14,6 +14,8 @@ Rectangle {
     /// Beside the text at least.
     property real padding: 6
     property real maximumWidth: 10000
+    /// Text on nothing but the wallpaper: with an edge, to be read on any picture.
+    property bool bare: false
     signal clicked(var mouse)
     signal scrolled(int step)
 
@@ -30,6 +32,8 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(implicitWidth, box.width - box.padding * 2)
         horizontalAlignment: Text.AlignHCenter
+        style: box.bare && !box.on && !area.containsMouse ? Text.Outline : Text.Normal
+        styleColor: Theme.background
         color: box.on ? Theme.background : box.tint
         Behavior on color { Tint {} }
     }

@@ -130,7 +130,8 @@ PanelWindow {
         Box {
             visible: !snip.editing
             x: Math.max(8, Math.min(parent.width - width - 8, gx.value + gw.value / 2 - width / 2))
-            y: gy.value + gh.value + 32 < parent.height ? gy.value + gh.value + 8 : gy.value + gh.value - 32
+            // Below, above, or inside at the top: never under the tools at the bottom.
+            y: gy.value + gh.value + 100 < parent.height ? gy.value + gh.value + 8 : gy.value > 36 ? gy.value - 30 : gy.value + 8
             button: false
             text: Math.round(snip.marked.width * snip.ratio) + " × " + Math.round(snip.marked.height * snip.ratio)
         }

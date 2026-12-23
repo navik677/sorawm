@@ -194,7 +194,7 @@ Drawer {
                 // Players do not announce that time passes.
                 Timer { interval: 1000; repeat: true; running: panel.visible && (panel.player?.isPlaying ?? false); onTriggered: panel.player.positionChanged() }
             }
-            Box { visible: Songs.possible; text: Songs.listening ? "LISTENING…" : "WHAT SONG IS THIS?"; on: Songs.listening; flat: true; tint: Theme.accentDim; onClicked: Songs.listen() }
+            Box { visible: Songs.possible; Layout.alignment: Qt.AlignHCenter; text: Songs.listening ? "LISTENING…" : "WHAT SONG IS THIS?"; on: Songs.listening; flat: true; tint: Theme.accentDim; onClicked: Songs.listen() }
             Bars { visible: possible && !!panel.player; Layout.fillWidth: true; Layout.preferredHeight: 28; active: panel.open && (panel.player?.isPlaying ?? false) }
             RowLayout {
                 visible: !!panel.player

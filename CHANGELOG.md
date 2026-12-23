@@ -4,6 +4,8 @@
 
 ### Added
 
+- Rounded windows are really cut at the corners: over another window the wallpaper showed there. The overview rounds them, too.
+- The `plain` bar has an edge around its letters, so it can be read on bright wallpapers.
 - **Appointments** in the top panel, from ics files, folders or https addresses: `[shell] calendars`.
 - **Translate** in the launcher: `@` and the words, then Enter (`translate-shell`, or the model of the chat).
 - **Which song is playing**: the launcher and the top panel ask `songrec`.

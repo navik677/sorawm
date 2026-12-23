@@ -60,6 +60,7 @@ Loader {
                     readonly property int far: active ? thick * 2.4 : thick
                     visible: active || used || index < Look.always
                     flat: Look.style !== "boxes"
+                    bare: Look.style === "plain"
                     padding: 2
                     implicitWidth: dot ? (Look.vertical ? thick : far) : Look.vertical ? Look.size - 6 : Look.fontSize + 21
                     implicitHeight: dot ? (Look.vertical ? far : thick) : Look.vertical ? Look.fontSize + 12 : Look.size - 6
