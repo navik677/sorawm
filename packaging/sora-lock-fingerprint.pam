@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Lock screen of the sora compositor: a finger instead of the password.
+# Without this file only the password counts.
+auth required pam_fprintd.so

@@ -44,6 +44,9 @@ size). One commit per feature; no push, no merge.
   A VPN that asks for a password needs it saved in NetworkManager: the shell does not ask.
 - The privacy sign knows what goes through PipeWire: a program that opens the camera device itself, or records through
   `wlr-screencopy` like `wf-recorder`, is not told.
+- Fingerprint: the waiting and retrying is tested, a real sensor is not (nobody is enrolled here).
+- Screen sharing: the dialog was tested, the whole way through xdg-desktop-portal-wlr was not: it needs dmabuf, which only the native
+  session offers.
 - `README.md` is updated with each feature, the three translations in one step
   at the end (texts still change).
 - `[idle]` is off without a config: an update must not start to lock or suspend

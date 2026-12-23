@@ -91,7 +91,7 @@ A row changes its state in the commit that builds it. Order of work: priority, t
 | Feature | ii | cae | noc | sora | Size | Prio |
 |---|---|---|---|---|---|---|
 | Lock screen: PAM, clock, layout | yes | yes | yes | done | | |
-| Lock screen: fingerprint | yes | yes | yes | partial: through PAM, untested | S | 2 |
+| Lock screen: fingerprint | yes | yes | yes | done; untested without an enrolled finger | | |
 | Lock screen: media, notifications, weather | no | yes | yes | no for messages: they may be private; rest missing | M | 3 |
 | Idle: lock, screen off, suspend | hypridle | yes | yes | done: `[idle]` | | |
 | Lock before sleep, whoever asks for it | hypridle | yes | yes | done: `sora-sleep-lock` | | |

@@ -63,6 +63,8 @@ fn main() -> ExitCode {
 /// Results of work done on other threads.
 enum Done {
     Password(bool),
+    /// A known one; others are not told.
+    Finger,
     Picture(image::RgbImage),
 }
 
@@ -135,6 +137,15 @@ fn run() -> Result<(), Box<dyn Error>> {
         });
     }
 
+    if settings.fingerprint {
+        let (done, user) = (done.clone(), user.clone());
+        std::thread::spawn(move || {
+            if auth::finger(&user) {
+                let _ = done.send(Done::Finger);
+            }
+        });
+    }
+
     let mut locker = Locker {
         conn: conn.clone(),
         loop_handle: event_loop.handle(),
@@ -164,7 +175,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let handle = event_loop.handle();
     WaylandSource::new(conn, queue).insert(handle.clone())?;
     handle.insert_source(results, |event, _, locker| match event {
-        ChannelEvent::Msg(Done::Password(true)) => locker.unlock(),
+        ChannelEvent::Msg(Done::Password(true) | Done::Finger) => locker.unlock(),
         ChannelEvent::Msg(Done::Password(false)) => locker.entry.rejected(),
         ChannelEvent::Msg(Done::Picture(picture)) => {
             locker.picture = Some(picture);

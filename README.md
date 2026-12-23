@@ -314,6 +314,7 @@ read each time the screen locks:
 | `show_input` | the password field; typing works without it too |
 | `show_layout` | the layout next to the field |
 | `show_status` | the status line |
+| `fingerprint` | a finger known to `fprintd` unlocks too; needs `/etc/pam.d/sora-lock-fingerprint` |
 | `language` | `en`, `uk`, `es`, `ja`, `de`, `fr`, `pl`; default: the system language |
 | `background` | a picture (PNG, JPEG, WebP) or a colour; default: the wallpaper |
 | `text_color`, `input_color`, `accent_color`, `error_color` | `"#rrggbb"` or `"#rrggbbaa"` |

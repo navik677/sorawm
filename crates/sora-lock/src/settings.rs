@@ -37,6 +37,8 @@ pub struct Settings {
     pub show_input: bool,
     pub show_layout: bool,
     pub show_status: bool,
+    /// A known finger unlocks too, if the computer has a sensor.
+    pub fingerprint: bool,
     /// Drawn alone, or until `picture` is loaded.
     pub background: Color,
     pub picture: Option<PathBuf>,
@@ -61,6 +63,7 @@ impl Default for Settings {
             show_input: true,
             show_layout: true,
             show_status: true,
+            fingerprint: true,
             background: Color::new(0x14, 0x16, 0x1c, 255),
             picture: None,
             own_background: false,
@@ -143,6 +146,7 @@ impl Settings {
             ("show_input", &mut settings.show_input),
             ("show_layout", &mut settings.show_layout),
             ("show_status", &mut settings.show_status),
+            ("fingerprint", &mut settings.fingerprint),
         ] {
             match lock.get(key).map(|value| value.as_bool()) {
                 Some(Some(value)) => *target = value,
@@ -235,6 +239,7 @@ mod tests {
         assert!(!off("show_input").show_input);
         assert!(!off("show_layout").show_layout);
         assert!(!off("show_status").show_status);
+        assert!(!off("fingerprint").fingerprint);
         assert!(off("show_input").show_layout, "switches are independent");
     }
 

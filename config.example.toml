@@ -238,6 +238,7 @@ suspend_on_ac = false     # also while plugged in
 # show_input = true      # the password field
 # show_layout = true     # keyboard layout next to it
 # show_status = true     # wrong password, Caps Lock
+# fingerprint = true     # a finger known to fprintd unlocks too
 # language = "uk"        # en uk es ja de fr pl; default: the system language
 # background = "~/Pictures/wallpaper.png"   # or a colour; default: the wallpaper
 # text_color = "#f2f2f5"
